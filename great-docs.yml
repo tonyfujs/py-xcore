@@ -1,0 +1,106 @@
+# great-docs.yml — documentation site configuration
+# Reference: https://posit-dev.github.io/great-docs/
+#
+# Build with `make docs`, or preview live with `make docs-preview`.
+# Requires Quarto: https://quarto.org/docs/get-started/
+
+# ----------------------------------------------------------------------
+# Package metadata
+# ----------------------------------------------------------------------
+module: "py_xcore"
+display_name: "Py xcore"
+parser: google
+# Introspect the installed package rather than parsing sources statically, so
+# the reference reflects what users actually import. Requires the package to be
+# installed in the environment running the build.
+dynamic: true
+
+# ----------------------------------------------------------------------
+# Repository
+# ----------------------------------------------------------------------
+repo: "https://github.com/WB-DECIS/py-xcore"
+github_style: widget
+
+source:
+  enabled: true
+  branch: main
+  path: "src/py_xcore"
+
+# ----------------------------------------------------------------------
+# Theming — see the great-docs docs for the full palette list
+# ----------------------------------------------------------------------
+navbar_style: sky
+content_style: lilac
+dark_mode_toggle: true
+
+hero:
+  enabled: true
+  tagline: "Python client to the SDMX xcore API"
+  starfield: true
+
+# ----------------------------------------------------------------------
+# Authors and funding
+# ----------------------------------------------------------------------
+authors:
+  - name: "Tony FUJS"
+    role: Maintainer
+    affiliation: "World Bank Group"
+    github: "tonyfujs"
+
+funding:
+  name: "World Bank Group"
+  roles:
+    - Copyright holder
+  homepage: "worldbank.org"
+
+# ----------------------------------------------------------------------
+# Sidebar / discoverability
+# ----------------------------------------------------------------------
+sidebar_filter:
+  enabled: true
+  min_items: 8
+
+tags:
+  enabled: true
+  icons:
+    Getting Started: rocket
+    Workflow: workflow
+    Reference: code
+    AI/LLM: wand-sparkles
+
+nav_icons:
+  navbar:
+    User Guide: book-open
+    Reference: code
+    Changelog: clock
+
+# ----------------------------------------------------------------------
+# AI / LLM artefacts
+# ----------------------------------------------------------------------
+# llms.txt and llms-full.txt are generated automatically at the site root, so
+# agents can read the whole API accurately. SKILL.md is auto-discovered from the
+# repository root; point `skill.file` elsewhere to override.
+markdown_pages: true
+
+changelog:
+  enabled: true
+
+site:
+  show_dates: true
+
+# ----------------------------------------------------------------------
+# API reference structure
+# ----------------------------------------------------------------------
+# DELETE-ME: these entries name the example module's functions. When you remove
+# src/py_xcore/example.py, replace this section with your own public API
+# or `great-docs build` will fail on the missing names.
+reference:
+  desc: >-
+    Public API of Py xcore.
+  sections:
+    - title: Example
+      desc: Placeholder functions shipped by the project template.
+      contents:
+        - greet
+        - summarise_lengths
+        - parse_names

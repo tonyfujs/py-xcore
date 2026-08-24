@@ -1,0 +1,119 @@
+# Releasing Py xcore
+
+Releases are automated. You never edit the version number by hand, and you never
+write the changelog by hand — [python-semantic-release][psr] derives both from
+Conventional Commit messages.
+
+[psr]: https://python-semantic-release.readthedocs.io/
+
+## The short version
+
+Merge to `main`. That is the release.
+
+`.github/workflows/release.yml` then:
+
+1. Reads the commits since the last `v*` tag and computes the next version.
+2. Stamps `project.version` in `pyproject.toml`.
+3. Inserts a new section into `CHANGELOG.md` directly under the
+   `<!-- version list -->` marker.
+4. Commits `chore(release): X.Y.Z [skip ci]` and tags `vX.Y.Z`.
+5. Creates the GitHub Release.
+6. Builds the sdist and wheel **from that tag** with `uv build`, checks the
+   metadata, verifies the wheel is importable, and attaches both to the Release.
+
+If there are no `feat:`, `fix:` or `perf:` commits since the last tag, the run
+succeeds and does nothing. That is the expected outcome of a docs-only merge.
+
+## What each commit type does
+
+| Commit | Version effect | In the changelog? |
+|---|---|---|
+| `fix:` | patch — 0.3.1 → 0.3.2 | yes |
+| `perf:` | patch | yes |
+| `feat:` | minor — 0.3.1 → 0.4.0 | yes |
+| `feat!:` / `BREAKING CHANGE:` footer | **minor** while on 0.x | yes |
+| `docs:` `test:` `chore:` `ci:` `build:` `refactor:` `style:` | none | no |
+
+Breaking changes bump only the minor version because `major_on_zero = false` is
+set while the package is pre-1.0. When you are ready to ship 1.0.0, set
+`major_on_zero = true` in `pyproject.toml` (and optionally drop
+`allow_zero_version`).
+
+Dependabot's dependency bumps land as `build:`/`chore:`/`ci:` and deliberately
+release nothing — when a security fix must reach users, see *Releasing a
+dependency fix* in `SECURITY.md`.
+
+## Dry runs
+
+Always worth doing before your first real release.
+
+**In CI** — Actions → *Release* → *Run workflow* → tick `noop`. It reports the
+version it would produce and changes nothing. Note the workflow only appears in
+the Actions tab once `release.yml` exists on the default branch.
+
+**Locally**:
+
+```bash
+make release-dry
+```
+
+Expect output like `The next version is: 0.4.0!` alongside `[NOP]` lines.
+
+Two things this needs to work: an `origin` remote (it fails with
+`No such remote 'origin'` in a repository that has never been pushed), and a
+branch inside a release group. Since only `main` is configured as a release
+branch, running it from a feature branch reports *"branch ... isn't in any release
+groups; no release will be made"* — that is the configuration working, not a
+fault. To evaluate a feature branch, point a throwaway local `main` at it:
+
+```bash
+git checkout -B main-dryrun-check && uv run --group release python -m semantic_release -v --noop version
+```
+
+## Before the first release
+
+This project does not publish to PyPI. Releases produce a git tag, a GitHub
+Release and attached distributions only. To start publishing, re-run
+`copier update` with `publish_to_pypi=true`, or add the `publish-pypi` job by
+hand.
+
+## Troubleshooting
+
+**"No release will be made"** — usually benign: there are no `feat:`/`fix:`/`perf:`
+commits since the last tag. But confirm that is actually the reason before
+dismissing it, because a genuine defect reports itself identically. Run
+`git describe --tags --abbrev=0 --match 'v[0-9]*'` on `main`: if it fails with
+*"No tags can describe"* while `git tag -l 'v[0-9]*'` lists tags, a release
+commit has been orphaned — see below. The release job stays **green** in that
+state and cuts nothing, so nothing else will alert you.
+
+**A tag exists but `main` cannot see it** — a release commit was orphaned, almost
+always by a branch reset, a force-push, or deleting and re-creating `main`. The
+tag survives while the commit it points at becomes an ancestor of no branch.
+Two things then break at once: `copier update` and `copier copy` resolve to the
+newest **tag**, so consumers keep getting that stale template; and
+semantic-release computes its baseline only from tags *reachable* from the branch
+— so it falls back to `0.0.0`, recomputes a version that already exists, and
+returns silently. Fix it by **merging** the orphaned commit back:
+
+```bash
+git checkout -b restore/release-commit main
+git merge --no-ff <orphaned-sha>
+```
+
+A cherry-pick will not do — only an ancestor relationship makes the tag visible
+to `git describe`. The release workflow now fails fast on this rather than
+staying green.
+
+**Push to `main` rejected** — branch protection is blocking the version commit.
+Add the GitHub Actions app to the ruleset bypass list, or use the
+`GH_RELEASE_TOKEN` PAT route described in `release.yml`. Nothing was tagged, so
+just re-run afterwards.
+
+**The version in `pyproject.toml` looks wrong** — do not fix it by hand. It is
+generated. Check whether a commit was mislabelled (e.g. a feature landed as
+`chore:`), and correct course with the next commit.
+
+**`CHANGELOG.md` lost its history** — the `<!-- version list -->` marker was
+removed or moved. Restore it; new sections are inserted immediately below it and
+anything beneath is left untouched.

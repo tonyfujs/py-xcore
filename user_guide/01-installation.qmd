@@ -1,0 +1,50 @@
+---
+title: "Installation"
+description: "Install py-xcore, and set up an environment for developing it."
+tags: [Getting Started]
+---
+
+# Installation
+
+## Requirements
+
+Py xcore requires **Python 3.11 or newer**.
+
+## Install the package
+
+This package is not published to PyPI. Install it from the repository:
+
+```bash
+pip install git+https://github.com/WB-DECIS/py-xcore.git
+```
+
+Check that it worked:
+
+```bash
+python -c "import py_xcore; print(py_xcore.__version__)"
+```
+
+## Set up a development environment
+
+Clone the repository and let [uv](https://docs.astral.sh/uv/) build the
+environment from the committed lockfile:
+
+```bash
+git clone https://github.com/WB-DECIS/py-xcore.git
+cd py-xcore
+make install
+```
+
+`make install` syncs every dependency group (Quarto included, via
+`quarto-cli`) and installs the git hooks —
+including the `commit-msg` hook that enforces
+[Conventional Commits](https://www.conventionalcommits.org/), which the release
+automation depends on.
+
+Then confirm everything passes:
+
+```bash
+make check    # lint + mypy strict + tests with the coverage gate
+```
+
+Run `make help` to see every available target.

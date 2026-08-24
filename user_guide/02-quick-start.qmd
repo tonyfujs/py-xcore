@@ -1,0 +1,84 @@
+---
+title: "Quick start"
+description: "A short tour of what py-xcore does."
+tags: [Getting Started, Workflow]
+---
+
+# Quick start
+
+::: {.callout-note}
+This chapter documents the placeholder functions that ship with the project
+template. Rewrite it against your own API — see `TEMPLATE-NEXT-STEPS.md` in the
+repository.
+:::
+
+## Greeting a name
+
+`greet()` formats a salutation, stripping surrounding whitespace and rejecting
+an empty name:
+
+```{python}
+from py_xcore import greet
+
+greet("world")
+```
+
+Pass a different salutation with `greeting=`:
+
+```{python}
+greet("world", greeting="Hei")
+```
+
+A blank name is an error rather than a silently odd string:
+
+```{python}
+#| error: true
+greet("   ")
+```
+
+## Measuring a collection of strings
+
+`summarise_lengths()` maps each item to its character count, preserving
+first-seen order:
+
+```{python}
+from py_xcore import summarise_lengths
+
+summarise_lengths(["alpha", "be", "gamma"])
+```
+
+It accepts any iterable, so a generator works and is consumed once:
+
+```{python}
+summarise_lengths(word.upper() for word in ["a", "bb"])
+```
+
+Duplicates collapse into a single entry, because the result is a mapping:
+
+```{python}
+summarise_lengths(["a", "a", "bb"])
+```
+
+## Validating untrusted input
+
+`parse_names()` shows the boundary-validation pattern: data that arrives
+without types — a decoded JSON body, a config value — is checked at runtime,
+with errors that name what was wrong:
+
+```{python}
+from py_xcore import parse_names
+
+parse_names(["ada", "grace"])
+```
+
+A payload of the wrong type is a `TypeError`, not a crash three calls later:
+
+```{python}
+#| error: true
+parse_names(["ada", 1])
+```
+
+## Where to next
+
+- The [API reference](../reference/index.html) documents every public function.
+- The [changelog](../changelog.html) records what changed in each release.

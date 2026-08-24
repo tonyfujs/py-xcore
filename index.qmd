@@ -1,0 +1,55 @@
+---
+title: "Py xcore"
+pagetitle: "Py xcore — Python client to the SDMX xcore API"
+---
+
+# Py xcore
+
+**Python client to the SDMX xcore API**
+
+## Get started
+
+```bash
+pip install git+https://github.com/WB-DECIS/py-xcore.git
+```
+
+```python
+from py_xcore import greet
+
+greet("world")
+# 'Hello, world!'
+```
+
+```{=html}
+<div class="gd-cta-grid">
+  <a class="gd-cta-card" href="user-guide/installation.html">
+    <span class="gd-cta-icon">📦</span>
+    <span class="gd-cta-title">Installation</span>
+    <span class="gd-cta-desc">Install the package and set up a development environment.</span>
+    <span class="gd-cta-arrow">→</span>
+  </a>
+  <a class="gd-cta-card" href="user-guide/quick-start.html">
+    <span class="gd-cta-icon">🚀</span>
+    <span class="gd-cta-title">Quick start</span>
+    <span class="gd-cta-desc">A short tour of the main entry points.</span>
+    <span class="gd-cta-arrow">→</span>
+  </a>
+  <a class="gd-cta-card" href="reference/index.html">
+    <span class="gd-cta-icon">📖</span>
+    <span class="gd-cta-title">API reference</span>
+    <span class="gd-cta-desc">Every public function, generated from the docstrings.</span>
+    <span class="gd-cta-arrow">→</span>
+  </a>
+</div>
+```
+
+## For AI agents
+
+This site publishes [`llms.txt`](llms.txt) and [`llms-full.txt`](llms-full.txt),
+and every page has a Markdown version reachable from its "Copy as Markdown"
+control — so an agent can read the API accurately rather than guessing at it.
+
+## License
+
+Released under the MIT licence. See
+[LICENSE](https://github.com/WB-DECIS/py-xcore/blob/main/LICENSE).

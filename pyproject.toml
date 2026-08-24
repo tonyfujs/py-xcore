@@ -1,0 +1,225 @@
+[project]
+name = "py-xcore"
+# Managed by python-semantic-release — never hand-edit. See RELEASING.md.
+version = "0.0.0"
+description = "Python client to the SDMX xcore API"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Tony FUJS", email = "tonyfujs@gmail.com" }]
+keywords = []
+# Licence classifiers are deliberately absent: PEP 639 supersedes them with the
+# SPDX `license` expression above.
+classifiers = [
+    "Development Status :: 3 - Alpha",
+"Programming Language :: Python :: 3.11",
+"Programming Language :: Python :: 3.12",
+"Programming Language :: Python :: 3.13",
+"Programming Language :: Python :: 3.14",
+"Typing :: Typed",
+    "Operating System :: OS Independent",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/WB-DECIS/py-xcore"
+Repository = "https://github.com/WB-DECIS/py-xcore"
+Documentation = "https://wb-decis.github.io/py-xcore/"
+Changelog = "https://github.com/WB-DECIS/py-xcore/blob/main/CHANGELOG.md"
+Issues = "https://github.com/WB-DECIS/py-xcore/issues"
+
+[build-system]
+requires = ["hatchling>=1.32"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/py_xcore"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "CHANGELOG.md"]
+
+# ----------------------------------------------------------------------
+# Dependency groups (PEP 735). `uv sync` installs `dev` by default;
+# `uv sync --all-groups` installs everything.
+# ----------------------------------------------------------------------
+[dependency-groups]
+dev = [
+    "pytest>=9.1",
+    "pytest-cov>=7.1",
+    "mypy>=2.3",
+    "ruff>=0.16.3",
+    "pre-commit>=4.6",
+    # The pre-commit hooks resolve against this environment rather than
+    # downloading their own, so the hook implementations are dev dependencies
+    # like any other. This is where their version pins live now — they used to
+    # be `rev:` fields in .pre-commit-config.yaml, kept in lockstep with the
+    # `ruff` pin above by hand. Captured in uv.lock, Dependabot updates them.
+    "pre-commit-hooks>=6.0",
+    "conventional-pre-commit>=4.4",
+]
+# great-docs is pinned exactly rather than floated: it is a young, pre-1.0
+# project whose config schema can still change, and an unpinned docs tool
+# silently breaks the site. Dependabot proposes bumps; the docs leg of CI
+# verifies them.
+# quarto-cli is the official Posit-published Quarto binary (source:
+# github.com/quarto-dev/quarto-cli). Taking it as a dependency instead of
+# installing Quarto separately means the Quarto version lives in uv.lock, so a
+# local `make docs` and the CI docs job render byte-identically — and there is
+# one fewer pinned third-party action in the workflow.
+docs = ["great-docs==0.17.0", "quarto-cli==1.10.18"]
+release = ["python-semantic-release>=10.6,<11"]
+security = ["pip-audit>=2.10"]
+
+# ----------------------------------------------------------------------
+# Release automation — see RELEASING.md
+# ----------------------------------------------------------------------
+[tool.semantic_release]
+version_toml = ["pyproject.toml:project.version"]
+allow_zero_version = true # stay on 0.x
+major_on_zero = false     # while on 0.x, breaking changes bump minor; set true to ship 1.0.0
+tag_format = "v{version}"
+commit_message = "chore(release): {version} [skip ci]"
+
+# `uv.lock` records this project's OWN version, so stamping project.version
+# without re-locking leaves the lockfile stale and every later `uv sync --locked`
+# fails ("The lockfile at `uv.lock` needs to be updated"). semantic-release runs
+# build_command after writing the version and before creating the commit, and
+# `assets` are staged into that commit — so this pair keeps the two in step.
+#
+# It is not a packaging step: distributions are still built in a dedicated
+# `build` job in .github/workflows/release.yml, against the newly created tag.
+# Because this needs uv, that workflow runs semantic-release as a CLI on the
+# runner rather than through its Docker container action, which cannot see
+# anything installed on the runner.
+build_command = "uv lock"
+assets = ["uv.lock"]
+
+[tool.semantic_release.branches.main]
+match = "main"
+
+[tool.semantic_release.changelog]
+# "update" inserts new sections under insertion_flag and leaves anything below
+# it untouched, so hand-written history survives.
+mode = "update"
+insertion_flag = "<!-- version list -->"
+# Keep the changelog user-facing: only feat/fix/perf reach it.
+exclude_commit_patterns = [
+    '''chore(?:\([^)]*?\))?: .+''',
+    '''ci(?:\([^)]*?\))?: .+''',
+    '''build(?:\([^)]*?\))?: .+''',
+    '''refactor(?:\([^)]*?\))?: .+''',
+    '''style(?:\([^)]*?\))?: .+''',
+    '''test(?:\([^)]*?\))?: .+''',
+    '''docs(?:\([^)]*?\))?: .+''',
+]
+
+[tool.semantic_release.changelog.default_templates]
+changelog_file = "CHANGELOG.md"
+
+# ----------------------------------------------------------------------
+# Lint and format
+# ----------------------------------------------------------------------
+[tool.ruff]
+src = ["src"]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.ruff.lint]
+select = [
+    "D",   # pydocstyle — docstring conventions
+    "E",   # pycodestyle errors
+    "F",   # pyflakes
+    "I",   # isort — import ordering
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "SIM", # flake8-simplify
+    "RUF", # Ruff-specific rules
+    "N",   # pep8-naming
+    "ANN", # flake8-annotations
+    "S",   # flake8-bandit — security linting without a separate bandit run
+    "T20", # flake8-print — no stray print() in library code
+    "PT",  # flake8-pytest-style
+    "ERA", # eradicate — commented-out code
+    "C90", # mccabe complexity
+]
+ignore = [
+    "D107",   # missing docstring in __init__
+    "D105",   # missing docstring in magic method
+    "ANN401", # allow explicit Any where it is genuinely the right type
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+# Tests do not need docstrings, bare asserts are the point, and annotating
+# every fixture buys nothing.
+"tests/**/*.py" = [
+    "D100",
+    "D101",
+    "D102",
+    "D103",
+    "D104",
+    "D106",
+    "S101",
+    "ANN",
+]
+
+# ----------------------------------------------------------------------
+# Static typing
+# ----------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+# Strict mode over a test suite demands annotations on every fixture and test
+# function — friction with no payoff. Everything else stays strict.
+module = "tests.*"
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+
+# [[tool.mypy.overrides]]
+# # Template for silencing a third-party package that ships no type information:
+# module = ["some_untyped_dep.*"]
+# ignore_missing_imports = true
+
+# ----------------------------------------------------------------------
+# Tests
+# ----------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# --cov is deliberately NOT here: it would make `pytest -k one_test` trip the
+# coverage gate. Use `make cov` (or CI) for a gated, measured run.
+addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
+xfail_strict = true
+markers = [
+    "unit: fast, isolated unit tests (no network)",
+    "integration: tests that need network or external services",
+]
+# Warnings are errors so deprecations surface early. Add targeted ignores here
+# rather than removing the setting, e.g.
+#   "ignore:some message:DeprecationWarning:some_module",
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["src/py_xcore"]
+relative_files = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.",
+]

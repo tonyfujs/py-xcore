@@ -1,0 +1,138 @@
+# CLAUDE.md — Py xcore
+
+## What This Project Is
+
+`py-xcore` — Python client to the SDMX xcore API
+
+Import name: `py_xcore`. Everything public is re-exported from the
+top-level package and listed in `src/py_xcore/__init__.py`'s `__all__`.
+
+<!-- These imports pull the conventions into context. Do not remove them: without
+     them the rules files are documentation nobody reads. -->
+@.claude/rules/python-conventions.md
+@.claude/rules/testing-conventions.md
+@.claude/rules/commit-conventions.md
+
+## Python Environment
+
+- Python 3.11+
+- Package manager: **uv** — `uv sync --all-groups` installs everything
+- Dependency groups (PEP 735): `dev`, `docs`, `release`, `security`
+
+Always run project commands through `uv run` so they use the locked environment,
+never a system Python — and as `uv run python -m <module>` wherever the tool
+provides a module entry point, rather than by its console-script name. The docs
+tools are the exception: `great-docs` and `quarto` have no module form, so the
+`Makefile` calls them as scripts on purpose. `uv` itself must be on `PATH`;
+there is no path override. See `CONTRIBUTING.md` for why.
+
+## Key Commands
+
+Defined once in the `Makefile` — prefer these over retyping the underlying
+commands, and update the `Makefile` rather than inventing new invocations.
+
+- `make check` — lint + typecheck + tests with the coverage gate (what CI runs)
+- `make lint` / `make fmt` — ruff check + format check / auto-fix both
+- `make typecheck` — mypy in strict mode
+- `make test` — unit tests, no coverage gate (so `-k` works)
+- `make cov` — unit tests with coverage, gate enforced
+- `make docs` / `make docs-preview` — build / live-preview the docs site
+- `make audit` — pip-audit over the locked dependencies
+- `make release-dry` — show what the next release would be, changing nothing
+
+Single test: `uv run python -m pytest -k test_name -v`
+
+## Claude Code Commands
+
+- `/test` — run the test suite (accepts pytest flags)
+- `/lint` — ruff lint and format checks
+- `/typecheck` — mypy strict, and help fixing what it finds
+- `/review-pr` — review the current branch's changes against the PR base branch
+- `/add-tests` — generate tests for new or changed functions
+- `/commit` — stage and write a Conventional Commit
+- `/docs` — build the docs and report what broke
+- `/release` — walk the release runbook, dry run first
+
+## Repository Layout
+
+```
+src/py_xcore/
+├── __init__.py    — public API re-exports, __all__, __version__
+├── example.py     — DELETE-ME placeholder (see TEMPLATE-NEXT-STEPS.md)
+└── py.typed       — PEP 561 marker; this package ships its types
+
+tests/
+├── conftest.py           — shared fixtures (NOT pytest_plugins — see the rules)
+├── fixtures/fxtr_*.py    — reusable test data, imported by conftest
+└── test_*.py             — one file per source module
+
+.github/workflows/  — ci, release, docs, security, pr-review
+
+great-docs.yml    — docs site config; reference.sections lists the public API
+index.qmd         — docs landing page
+user_guide/*.qmd  — narrative documentation
+SKILL.md          — API summary published for AI agents consuming this package
+```
+
+## Understanding Dependencies
+
+When you need to know how a dependency actually behaves, read its installed
+source rather than guessing. Locate it with:
+
+```bash
+uv run python -c "import somepackage; print(somepackage.__file__)"
+```
+
+This is almost always faster and more reliable than inferring an API from its
+name, and it is the difference between correct code and plausible code.
+
+## Design Principles
+
+- **Don't reimplement a dependency.** If an upstream library already does it,
+  call it.
+- **Type everything.** mypy runs `--strict` over `src/` and `tests/` (test
+  bodies are exempt from the annotation requirements). The package ships
+  `py.typed`, so annotations are part of the public contract — a wrong annotation
+  is a bug in downstream users' type checking. Static checking is not input
+  validation: untrusted values crossing the public API are narrowed at runtime —
+  see `parse_names()` in the example module.
+- **Pythonic API.** Names and signatures should read naturally to someone who has
+  never seen this package's internals.
+- **Google docstrings** on every public function, enforced by ruff's `D` rules.
+  Accuracy of `Args`/`Returns`/`Raises` is on you, not the linter.
+- **Specific exceptions.** `ValueError`/`TypeError`, never bare `Exception`.
+- **Return new objects** instead of mutating arguments.
+
+## CI/CD
+
+- **`ci.yml`** — ruff lint + format, mypy strict, pytest across every supported
+  Python, then a build that checks metadata and verifies the wheel is importable.
+- **`release.yml`** — on push to `main`, python-semantic-release computes the
+  version from commit messages, tags, and creates the GitHub Release; a separate
+  job builds with `uv build`.
+  **Never hand-edit the version in `pyproject.toml`** — it is generated. See
+  `RELEASING.md`.
+- **`docs.yml`** — builds the great-docs/Quarto site and deploys it to GitHub Pages from `main`.
+- **`security.yml`** — pip-audit over the lockfile, plus zizmor on the workflows.
+
+Actions are pinned to full commit SHAs. If you add a workflow step, pin it the
+same way and add the `# vX.Y.Z` comment.
+
+## What NOT to Do
+
+- Do not hand-edit the version in `pyproject.toml` or write `CHANGELOG.md` by
+  hand — both are generated from commit messages.
+- Do not commit with a non-Conventional message; the `commit-msg` hook will
+  reject it, and the release pipeline depends on it.
+- Do not add `# type: ignore` or `# noqa` to silence a real problem. Fix it, or
+  explain the exemption in a comment.
+- Do not skip tests for new public functions.
+- Do not delete `src/py_xcore/example.py` without also updating
+  `great-docs.yml`'s `reference.sections` — the docs build fails on missing names.
+- Do not add `--cov` to pytest's `addopts`; it would make focused `-k` runs trip
+  the coverage gate. Use `make cov`.
+- Do not replace the local hooks in `.pre-commit-config.yaml` with remote `repo:`
+  entries, and do not call a tool by its console-script name where a module entry
+  point exists. Both reintroduce pip-generated `.exe` launchers, which managed
+  Windows fleets block outright. `great-docs` and `quarto` have no module form
+  and are the documented exceptions — leave the docs targets alone.
