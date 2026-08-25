@@ -1,0 +1,2176 @@
+openapi: "3.1.0"
+
+info:
+  title: xcore SDMX Dissemination API
+  version: "0.1.0-asbuilt"
+  summary: As-built description of the World Bank xcore SDMX REST service.
+  description: |
+    An **as-built** description of the SDMX dissemination service at
+    `idpms-qa.worldbank.org/disseminate/sdmx`, derived empirically from ~285
+    read-only probe requests against the QA instance. It documents what the
+    service **actually does**, not what SDMX 3.0 says it should do.
+
+    Every deviation from the SDMX 3.0 REST standard is catalogued in
+    [`DEVIATIONS.md`](./DEVIATIONS.md) and cross-referenced from the affected
+    operation or parameter via the `x-sdmx-deviation` extension.
+
+    ## Read this before writing a client
+
+    These behaviours are not guessable from the SDMX standard and will silently
+    corrupt results if you assume otherwise.
+
+    1. **`attributes` and `measures` are effectively binary, and fail open to
+       "strip".** `attributes` includes data only for `all` and `dsd`; `measures`
+       only for `all`. **Every** other value — including a typo, and including the
+       standard values `none`, `msd`, `series`, `obs` — silently removes data and
+       still returns `200`. See `D-11`.
+
+    2. **A typo'd dimension in `c[...]` silently broadens the query.**
+       `c[NOSUCHDIM]=X` returns the full unfiltered result set with `200`.
+       Validate dimension ids against `/structure` before filtering. See `D-13`.
+
+    3. **`offset` without `limit` returns zero observations.** Pagination works
+       only as `limit=N&offset=M`. Degenerate values succeed rather than erroring:
+       `limit=0` → 0 rows, `limit=abc` → 0 rows, `limit=-1` → exactly 1 row.
+       See `D-14`.
+
+    4. **Some error bodies are not valid JSON** while advertising
+       `Content-Type: application/json`. The `/data` query-parameter validation
+       layer emits an unquoted pseudo-JSON form, e.g.
+       `{ message: Unknown component ID true in sort param }`. Calling
+       `response.json()` on a non-2xx response **will raise** and mask the real
+       error. Parse defensively. See `D-21`.
+
+    5. **Observation keys are indices whose meaning changes with the query.**
+       Keys such as `"0:0:0:0"` index into `data.structures[].dimensions[].values[]`
+       *of the same response*. That ordering differs between queries, and `limit`
+       prunes the value lists to the returned page. Never cache a code-to-index
+       map across requests, and never union two pages by index. See `D-24`.
+
+    6. **`Content-Type` is a property of the handler, not of your request.**
+       `/data` and `/availability` always return bare `application/json`, never an
+       SDMX media type. `/structure` returns
+       `application/vnd.sdmx.structure+json;version=2.0.0` — except the wildcard
+       artefact-type query, which returns bare `application/json`. Content
+       negotiation is effectively absent: `Accept: application/pdf` returns `200`
+       with JSON. See `D-25` through `D-28`.
+
+    7. **Empty results are `200` or `206`, never `204`.** A `206` here does *not*
+       mean truncation — a genuinely truncating `limit=2` returns `200`. Do not
+       use the status code to detect paging. The `Content-Range` header is
+       unparseable (`values 0-969/97`, `values undefined-NaN/undefined`) and is
+       deliberately not described below. Derive counts from the payload. See `D-19`.
+
+    8. **`+` is not an OR operator.** In a series key, `,` is OR and `+` matches
+       nothing. In `sort`, `+` is form-decoded to a space and produces `406`.
+
+    ## Authentication
+
+    None. The service is anonymous — no `401`, `403` or `WWW-Authenticate` was
+    observed in any probe, and no `securitySchemes` are declared here as a result.
+
+    ## Scope of this document
+
+    All six SDMX 3.0 read resources are described. Three are implemented
+    (`/data`, `/structure`, `/availability`); the rest are documented with the
+    error they actually return, so the gap is visible to client authors and to
+    the API team. Operations carry
+    `x-implementation-status: implemented | partial | not-implemented`.
+
+    **Structure maintenance verbs (`POST`/`PUT`/`DELETE` on `/structure`) are part
+    of SDMX 3.0 but are deliberately absent here: they were never probed.**
+    Documenting an endpoint that was never exercised would be fabrication. See
+    `DEVIATIONS.md`, "Unverified surface".
+
+  contact:
+    name: py-xcore maintainers
+    url: https://github.com/WB-DECIS/py-xcore/issues
+  license:
+    name: MIT
+    identifier: MIT
+
+servers:
+  - url: https://idpms-qa.worldbank.org/disseminate/sdmx
+    description: QA instance. The only instance this document was verified against.
+
+tags:
+  - name: Data
+    description: |
+      Retrieve observations. Implemented, with vendor extensions
+      (`limit`, `offset`, `sort`) that are not part of SDMX 3.0.
+  - name: Structure
+    description: |
+      Retrieve structural metadata. Implemented for 9 of the 35 SDMX artefact
+      types; the rest return `400` or `501`.
+  - name: Availability
+    description: |
+      Report which component values actually carry data. Implemented for the
+      `dataflow` context only.
+  - name: Schema
+    description: Not implemented — every request returns `501`.
+  - name: Metadata
+    description: |
+      Reference metadata. The normative SDMX 3.0 shapes are unroutable. A vendor
+      shape exists but returns an availability message, not reference metadata.
+  - name: Registration
+    description: Not implemented — the whole family is unrouted and returns `400`.
+
+paths:
+
+  # ------------------------------------------------------------------ data ---
+  /data/{context}/{agencyID}/{resourceID}/{version}:
+    parameters:
+      - $ref: '#/components/parameters/DataContext'
+      - $ref: '#/components/parameters/AgencyID'
+      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/Version'
+    get:
+      tags: [Data]
+      operationId: getData
+      summary: Retrieve observations for a dataflow.
+      description: |
+        Returns an SDMX-JSON 2.0.0 data message.
+
+        **Every path segment after `/data` is optional and defaults to `*`.**
+        `/data/dataflow/TN1`, `/data/dataflow` and bare `/data` are all valid and
+        return the whole cube. Those truncations are not enumerated as separate
+        path items here; they behave exactly as this operation with `*` supplied.
+
+        A trailing slash is tolerated and returns a byte-identical payload.
+      parameters:
+        - $ref: '#/components/parameters/DimensionAtObservation'
+        - $ref: '#/components/parameters/Attributes'
+        - $ref: '#/components/parameters/Measures'
+        - $ref: '#/components/parameters/ComponentFilter'
+        - $ref: '#/components/parameters/UpdatedAfter'
+        - $ref: '#/components/parameters/FirstNObservations'
+        - $ref: '#/components/parameters/LastNObservations'
+        - $ref: '#/components/parameters/IncludeHistory'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Format'
+        - $ref: '#/components/parameters/FormatVersion'
+        - $ref: '#/components/parameters/AsOf'
+      responses:
+        '200':
+          $ref: '#/components/responses/DataOk'
+        '206':
+          $ref: '#/components/responses/DataPartial'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/BadParameterValue'
+        '431':
+          $ref: '#/components/responses/UriTooLong'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: implemented
+      x-sdmx-deviation: [D-06, D-11, D-13, D-14, D-19, D-24, D-25]
+
+  /data/{context}/{agencyID}/{resourceID}/{version}/{key}:
+    parameters:
+      - $ref: '#/components/parameters/DataContext'
+      - $ref: '#/components/parameters/AgencyID'
+      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/Version'
+      - $ref: '#/components/parameters/SeriesKey'
+    get:
+      tags: [Data]
+      operationId: getDataByKey
+      summary: Retrieve observations matching a positional series key.
+      description: |
+        As `getData`, filtered by a positional series key.
+
+        **The key covers the non-time dimensions only.** For `TN1:MILLED_RICE(1.0)`
+        that is `REF_AREA.UNIT_MEASURE.FREQ` — `TIME_PERIOD` occupies DSD position
+        3 but is excluded from the key. Filter time with `c[TIME_PERIOD]` instead.
+
+        **Key arity is not validated in either direction** (`D-08`). Supplying too
+        few components wildcards the remainder; supplying too many returns `200`
+        with the extra component silently discarded. Appending a year — the
+        natural mistake — therefore yields an unfiltered series that looks like a
+        successful filtered query.
+      parameters:
+        - $ref: '#/components/parameters/DimensionAtObservation'
+        - $ref: '#/components/parameters/Attributes'
+        - $ref: '#/components/parameters/Measures'
+        - $ref: '#/components/parameters/ComponentFilter'
+        - $ref: '#/components/parameters/UpdatedAfter'
+        - $ref: '#/components/parameters/FirstNObservations'
+        - $ref: '#/components/parameters/LastNObservations'
+        - $ref: '#/components/parameters/IncludeHistory'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Format'
+        - $ref: '#/components/parameters/FormatVersion'
+        - $ref: '#/components/parameters/AsOf'
+      responses:
+        '200':
+          $ref: '#/components/responses/DataOk'
+        '206':
+          $ref: '#/components/responses/DataPartial'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/BadParameterValue'
+        '431':
+          $ref: '#/components/responses/UriTooLong'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: implemented
+      x-sdmx-deviation: [D-07, D-08, D-09]
+
+  # ------------------------------------------------------------- structure ---
+  /structure/{artefactType}/{agencyID}/{resourceID}/{version}:
+    parameters:
+      - $ref: '#/components/parameters/ArtefactType'
+      - $ref: '#/components/parameters/AgencyID'
+      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/Version'
+    get:
+      tags: [Structure]
+      operationId: getStructures
+      summary: Retrieve structural metadata artefacts.
+      description: |
+        Returns an SDMX-JSON 2.0.0 structure message whose `data` object holds one
+        array per artefact type present.
+
+        The `{version}` segment may be omitted entirely
+        (`/structure/dataflow/TN1/MILLED_RICE`), which resolves the latest version.
+
+        **`detail` only has a visible effect when `references` is also set**, which
+        is correct SDMX semantics rather than a defect: `detail` controls the depth
+        of each returned artefact, `references` controls which *other* artefacts
+        are returned at all.
+      parameters:
+        - $ref: '#/components/parameters/Detail'
+        - $ref: '#/components/parameters/References'
+      responses:
+        '200':
+          $ref: '#/components/responses/StructureOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: partial
+      x-sdmx-deviation: [D-04, D-10, D-26, D-31]
+
+  /structure/{artefactType}/{agencyID}/{resourceID}/{version}/{itemID}:
+    parameters:
+      - $ref: '#/components/parameters/ArtefactType'
+      - $ref: '#/components/parameters/AgencyID'
+      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/Version'
+      - $ref: '#/components/parameters/ItemID'
+    get:
+      tags: [Structure]
+      operationId: getStructureItem
+      summary: Retrieve a single item from an item scheme.
+      description: |
+        **Broken: only parentless items resolve** (`D-05`). In codelist
+        `SDMX:CL1(1.0.0)`, code `A` (no parent) returns `200` while code `B`
+        (whose parent is `A`) returns `404`, even though `?detail=full` on the
+        parent scheme proves `B` exists. This makes item queries unusable on any
+        hierarchical codelist.
+
+        Prefer fetching the whole scheme and selecting the item client-side.
+      parameters:
+        - $ref: '#/components/parameters/Detail'
+        - $ref: '#/components/parameters/References'
+      responses:
+        '200':
+          $ref: '#/components/responses/StructureOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: partial
+      x-sdmx-deviation: [D-05]
+
+  # ---------------------------------------------------------- availability ---
+  /availability/{context}/{agencyID}/{resourceID}/{version}:
+    parameters:
+      - $ref: '#/components/parameters/AvailabilityContext'
+      - $ref: '#/components/parameters/AgencyID'
+      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/Version'
+    get:
+      tags: [Availability]
+      operationId: getAvailability
+      summary: Report which component values carry data.
+      description: |
+        Returns a constraint message (`data.dataConstraints[]`) describing the
+        values actually present, plus an observation count in the `sdmx_metrics`
+        annotation.
+
+        Note the annotation's `title` carries the count **as a string**
+        (`"97"`, not `97`).
+      parameters:
+        - $ref: '#/components/parameters/Mode'
+        - $ref: '#/components/parameters/ComponentFilter'
+        - $ref: '#/components/parameters/AvailabilityReferences'
+        - $ref: '#/components/parameters/UpdatedAfterIgnored'
+      responses:
+        '200':
+          $ref: '#/components/responses/AvailabilityOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: partial
+      x-sdmx-deviation: [D-15, D-16, D-17, D-30]
+
+  /availability/{context}/{agencyID}/{resourceID}/{version}/{key}:
+    parameters:
+      - $ref: '#/components/parameters/AvailabilityContext'
+      - $ref: '#/components/parameters/AgencyID'
+      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/Version'
+      - $ref: '#/components/parameters/SeriesKey'
+    get:
+      tags: [Availability]
+      operationId: getAvailabilityByKey
+      summary: Report available values, restricted by a series key.
+      description: |
+        As `getAvailability`, restricted by a positional key.
+
+        **`all` is a trap here**: it is treated as a literal code rather than a
+        wildcard, returning `200` with an observation count of `"0"`. Use `*`.
+
+        An empty result is signalled by all `values` arrays being empty and
+        `TIME_PERIOD.timeRange` pinned to the **1970 epoch**
+        (`1970-01-01T00:00:00.000` … `1970-01-01T00:00:00.999`). That is a
+        sentinel, not a real date range — never show it to a user.
+
+        That same empty response is **schema-invalid** against SDMX-JSON 2.0.0
+        (`D-49`) because it emits `values: []` for each coded dimension.
+      parameters:
+        - $ref: '#/components/parameters/Mode'
+        - $ref: '#/components/parameters/ComponentFilter'
+        - $ref: '#/components/parameters/AvailabilityReferences'
+        - $ref: '#/components/parameters/UpdatedAfterIgnored'
+      responses:
+        '200':
+          $ref: '#/components/responses/AvailabilityOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: partial
+      x-sdmx-deviation: [D-18, D-49]
+
+  /availability/{context}/{agencyID}/{resourceID}/{version}/{key}/{componentID}:
+    parameters:
+      - $ref: '#/components/parameters/AvailabilityContext'
+      - $ref: '#/components/parameters/AgencyID'
+      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/Version'
+      - $ref: '#/components/parameters/SeriesKey'
+      - $ref: '#/components/parameters/ComponentID'
+    get:
+      tags: [Availability]
+      operationId: getAvailabilityByComponent
+      summary: Report available values for one component.
+      description: |
+        Projects the constraint onto a single component. Unlike the series key,
+        `{componentID}` **may** name the time dimension.
+
+        **An unknown component id returns `200` with `keyValues: []`**, not an
+        error — indistinguishable from a component that genuinely has no values.
+      parameters:
+        - $ref: '#/components/parameters/Mode'
+        - $ref: '#/components/parameters/ComponentFilter'
+        - $ref: '#/components/parameters/AvailabilityReferences'
+        - $ref: '#/components/parameters/UpdatedAfterIgnored'
+      responses:
+        '200':
+          $ref: '#/components/responses/AvailabilityOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: partial
+      x-sdmx-deviation: [D-18]
+
+  # ---------------------------------------------------------------- schema ---
+  /schema/{context}/{agencyID}/{resourceID}/{version}:
+    parameters:
+      - $ref: '#/components/parameters/SchemaContext'
+      - $ref: '#/components/parameters/AgencyID'
+      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/Version'
+    get:
+      tags: [Schema]
+      operationId: getSchema
+      summary: "NOT IMPLEMENTED — returns 501 for every request."
+      description: |
+        The SDMX 3.0 `/schema` resource returns the validation rules applying in a
+        given context. **This service has not implemented it.** Every request,
+        however well formed, returns:
+
+        ```json
+        {"message": "schema query not yet implemented!"}
+        ```
+
+        This is an honest `501` — unlike `/data`, which also uses `501` for merely
+        invalid enum values (`D-22`).
+      parameters:
+        - $ref: '#/components/parameters/DimensionAtObservation'
+      responses:
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: not-implemented
+      x-sdmx-deviation: [D-01]
+
+  # -------------------------------------------------------------- metadata ---
+  /metadata/{context}/{agencyID}/{resourceID}/{version}:
+    parameters:
+      - $ref: '#/components/parameters/DataContext'
+      - $ref: '#/components/parameters/AgencyID'
+      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/Version'
+    get:
+      tags: [Metadata]
+      operationId: getMetadataByContext
+      summary: "VENDOR SHAPE — an undocumented alias of /availability."
+      description: |
+        This path is **not** part of SDMX 3.0. It returns `200`, but the body is a
+        constraint message identical to `/availability` — **verified byte-for-byte
+        after removing the per-request `meta` block**.
+
+        It returns no reference metadata whatsoever. Do not use it; call
+        `/availability` instead, which is at least named for what it does.
+
+        See `D-02`.
+      responses:
+        '200':
+          $ref: '#/components/responses/AvailabilityOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: partial
+      x-sdmx-deviation: [D-02]
+
+  /metadata/structure/{structureType}/{agencyID}/{resourceID}/{version}:
+    parameters:
+      - $ref: '#/components/parameters/StructureType'
+      - $ref: '#/components/parameters/AgencyID'
+      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/Version'
+    get:
+      tags: [Metadata]
+      operationId: getMetadataByStructure
+      summary: "NOT IMPLEMENTED — unroutable, returns 501."
+      description: |
+        The normative SDMX 3.0 shape for retrieving reference metadata by the
+        structure it is attached to. **It is unroutable on this service**: the
+        second path segment is parsed as a *context*, and `structure` is not one
+        of the accepted context values, so the request fails with:
+
+        ```json
+        {"message": "'context' param must be one or many of ['datastructure', 'dataflow', 'provisionagreement', '*']"}
+        ```
+
+        `{structureType}` is declared here for documentation only — no value
+        routes successfully.
+      responses:
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: not-implemented
+      x-sdmx-deviation: [D-03]
+
+  /metadata/metadataflow/{agencyID}/{resourceID}/{version}/{providerID}:
+    parameters:
+      - $ref: '#/components/parameters/AgencyID'
+      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/Version'
+      - $ref: '#/components/parameters/ProviderID'
+    get:
+      tags: [Metadata]
+      operationId: getMetadataByMetadataflow
+      summary: "NOT IMPLEMENTED — unroutable, returns 501."
+      description: |
+        The normative SDMX 3.0 shape for retrieving reference metadata by
+        metadataflow. Unroutable for the same reason as
+        `getMetadataByStructure`: `metadataflow` is read as a context.
+      responses:
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: not-implemented
+      x-sdmx-deviation: [D-03]
+
+  /metadata/metadataset/{providerID}/{resourceID}/{version}:
+    parameters:
+      - $ref: '#/components/parameters/ProviderID'
+      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/Version'
+    get:
+      tags: [Metadata]
+      operationId: getMetadataSet
+      summary: "NOT IMPLEMENTED — unroutable, returns 501."
+      description: |
+        The normative SDMX 3.0 shape for retrieving a metadata set by provider.
+        Unroutable: `{providerID}` lands in the context position.
+      parameters:
+        - $ref: '#/components/parameters/Detail'
+      responses:
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: not-implemented
+      x-sdmx-deviation: [D-03]
+
+  # ---------------------------------------------------------- registration ---
+  /registration/id/{registrationID}:
+    parameters:
+      - $ref: '#/components/parameters/RegistrationID'
+    get:
+      tags: [Registration]
+      operationId: getRegistrationById
+      summary: "NOT IMPLEMENTED — unrouted, returns 400."
+      description: |
+        The `/registration` family is entirely unrouted. The server never looks
+        past the first path segment and replies:
+
+        ```json
+        {"message": "resource \"registration\" is not an artefact name"}
+        ```
+
+        Note this is a **`400`, not a `501`** — the service cannot distinguish
+        "resource I do not implement" from "resource that does not exist"
+        (`D-20`).
+      responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: not-implemented
+      x-sdmx-deviation: [D-20]
+
+  /registration/provider/{agencyID}/{providerID}:
+    parameters:
+      - $ref: '#/components/parameters/AgencyID'
+      - $ref: '#/components/parameters/ProviderID'
+    get:
+      tags: [Registration]
+      operationId: getRegistrationByProvider
+      summary: "NOT IMPLEMENTED — unrouted, returns 400."
+      description: As `getRegistrationById` — the whole family is unrouted.
+      responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: not-implemented
+      x-sdmx-deviation: [D-20]
+
+  /registration/{context}/{agencyID}/{resourceID}/{version}:
+    parameters:
+      - $ref: '#/components/parameters/DataContext'
+      - $ref: '#/components/parameters/AgencyID'
+      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/Version'
+    get:
+      tags: [Registration]
+      operationId: getRegistrationByContext
+      summary: "NOT IMPLEMENTED — unrouted, returns 400."
+      description: As `getRegistrationById` — the whole family is unrouted.
+      responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: not-implemented
+      x-sdmx-deviation: [D-20]
+
+components:
+
+  # =================================================================== path ===
+  parameters:
+
+    DataContext:
+      name: context
+      in: path
+      required: true
+      description: |
+        The artefact type the query is resolved against. Accepted values are
+        `datastructure`, `dataflow`, `provisionagreement` and `*`.
+
+        Only `dataflow` and `*` return data on this service — `datastructure` and
+        `provisionagreement` are accepted tokens with nothing registered against
+        them, so they return `404`.
+
+        **An unrecognised value returns `501`, not `400`** (`D-22`).
+      schema:
+        type: string
+        examples: [dataflow]
+    AvailabilityContext:
+      name: context
+      in: path
+      required: true
+      description: |
+        **`dataflow` is the only working value.** `datastructure` and
+        `provisionagreement` return `501` — even though the error text emitted for
+        an unrecognised context advertises them as legal (`D-15`).
+      schema:
+        type: string
+        examples: [dataflow]
+    SchemaContext:
+      name: context
+      in: path
+      required: true
+      description: |
+        In SDMX 3.0 this accepts six values (`datastructure`, `dataflow`,
+        `provisionagreement`, `metadatastructure`, `metadataflow`,
+        `metadataprovisionagreement`). Immaterial here — the operation returns
+        `501` regardless.
+      schema:
+        type: string
+        examples: [dataflow]
+
+    AgencyID:
+      name: agencyID
+      in: path
+      required: true
+      description: |
+        Maintenance agency, `*` for any, or a comma-separated union
+        (`TN1,ECB`).
+
+        **A union silently drops members that do not resolve** (`D-09`): `TN1,ECB`
+        returns the full `TN1` result set with `200` even though no `ECB` exists.
+        `404` is returned only when *no* member resolves.
+      schema:
+        type: string
+        pattern: '^[^/?#]+$'
+        examples: [TN1]
+    ResourceID:
+      name: resourceID
+      in: path
+      required: true
+      description: |
+        Artefact id, `*` for any, or a comma-separated union. Same silent-drop
+        semantics as `agencyID` (`D-09`).
+      schema:
+        type: string
+        pattern: '^[^/?#]+$'
+        examples: [MILLED_RICE]
+    Version:
+      name: version
+      in: path
+      required: true
+      description: |
+        **Use a literal version, `*`, or omit the segment. Nothing else is safe.**
+
+        The service validates this segment as a semver *range*, and does so
+        **before percent-decoding**, producing a grammar that is neither SDMX nor
+        stock semver (`D-04`):
+
+        | Value | Result |
+        |---|---|
+        | `1.0` | works |
+        | `*` | works |
+        | `~` | works |
+        | *(segment omitted)* | works — resolves the latest version |
+        | `1.0.0` | `404` on `/data` — no normalisation against the stored `1.0` |
+        | `+` | `404` — the SDMX "latest stable" operator resolves to nothing |
+        | `~1.0.0` | `400 Invalid SemVer Range: ~1.0.0` |
+        | `1.0+` | `400 Invalid SemVer Range: 1.0+` |
+        | `%2B` | `400 Invalid SemVer Range: %2B` — the *encoded* form is echoed |
+
+        **Never percent-encode this segment.** To request the latest version, omit
+        the segment rather than using `+`.
+      schema:
+        type: string
+        pattern: '^(\*|~|[0-9]+(\.[0-9]+){1,2}\+?)$'
+        examples: ["1.0"]
+
+    SeriesKey:
+      name: key
+      in: path
+      required: true
+      description: |
+        Positional, dot-separated key over the **non-time** dimensions in DSD
+        order. For `TN1:MILLED_RICE(1.0)` that is `REF_AREA.UNIT_MEASURE.FREQ`
+        (`TIME_PERIOD` is DSD position 3 but excluded).
+
+        Grammar:
+
+        - `.` separates components
+        - an empty component is a wildcard — `.TONES.A` matches every `REF_AREA`
+        - `,` is **OR** within a component — `ASIKHM005,ASIKHM016` returns the
+          union (verified: 4 + 4 = 8 observations)
+        - `*` alone matches everything
+        - **`+` is NOT OR.** It is taken as a literal character and matches
+          nothing, returning `200` with an empty observations map (`D-07`)
+
+        Arity is unvalidated in both directions (`D-08`).
+      schema:
+        type: string
+        pattern: '^[^/?#]*$'
+        examples: ["ASIKHM005.TONES.A"]
+
+    ArtefactType:
+      name: artefactType
+      in: path
+      required: true
+      description: |
+        SDMX artefact type, or `*` for all. **`all` is rejected** with
+        `400 resource "all" is not an artefact name` — only `*` works, which is
+        the reverse of what most SDMX clients emit (`D-10`).
+
+        Three response classes, which a client must distinguish:
+
+        - **Populated** — `dataflow`, `datastructure`, `codelist`,
+          `conceptscheme`, `agencyscheme`, `categoryscheme`, `categorisation`,
+          `contentconstraint`, `metadatastructure`, and `*`.
+        - **Recognised but empty (`404`)** — `hierarchy`, `hierarchicalcodelist`,
+          `provisionagreement`, `dataproviderscheme`. Indistinguishable from a
+          genuine miss: a valid type with an unknown agency returns the same `404`.
+        - **Not in the vocabulary (`400`)** — 20 further SDMX types including
+          `dataconstraint`, `metadataflow`, `structuremap`, `valuelist`,
+          `organisationunitscheme` and `all`.
+        - **`501`** — `rulesetscheme`, the only type reported as unimplemented.
+
+        Deliberately not an `enum`: the supported set will grow.
+      schema:
+        type: string
+        examples: [dataflow]
+    StructureType:
+      name: structureType
+      in: path
+      required: true
+      description: |
+        The structure type the reference metadata is attached to
+        (`datastructure`, `dataflow`, `codelist`, …). **Documentation only** — no
+        value routes successfully, because this segment lands in the position the
+        service parses as a `{context}`.
+      schema:
+        type: string
+        examples: [datastructure]
+    ItemID:
+      name: itemID
+      in: path
+      required: true
+      description: |
+        Id of an item within an item scheme. **Only parentless items resolve**
+        (`D-05`) — a child code returns `404` even when it demonstrably exists.
+      schema:
+        type: string
+        pattern: '^[^/?#]+$'
+        examples: [A]
+    ComponentID:
+      name: componentID
+      in: path
+      required: true
+      description: |
+        Component to project the availability result onto. May name the time
+        dimension. An unknown id returns `200` with `keyValues: []` rather than an
+        error (`D-18`).
+      schema:
+        type: string
+        examples: [REF_AREA]
+    ProviderID:
+      name: providerID
+      in: path
+      required: true
+      description: Data/metadata provider reference. Documentation only — the enclosing operations are unroutable.
+      schema:
+        type: string
+        examples: ["*"]
+    RegistrationID:
+      name: registrationID
+      in: path
+      required: true
+      description: Registration id. Documentation only — the enclosing operation is unrouted.
+      schema:
+        type: string
+        examples: ["1"]
+
+  # ================================================================== query ===
+    DimensionAtObservation:
+      name: dimensionAtObservation
+      in: query
+      required: false
+      description: |
+        Controls how observations are packaged: `AllDimensions` for a flat map,
+        or a dimension id (e.g. `TIME_PERIOD`) to group into series.
+
+        **This parameter is not cosmetic even when the default output already
+        looks flat.** Passing `AllDimensions` explicitly switches an internal code
+        path and changes four other behaviours (`D-06`):
+
+        | | omitted | `=AllDimensions` |
+        |---|---|---|
+        | `sort` | `406` | honoured |
+        | `Content-Range` total | `undefined` | `97` |
+        | `limit=0` status | `200` | `206` |
+        | dimension value order | sorted | storage order |
+
+        **The only parameter on this service that rejects a bad value** — an
+        unknown dimension returns `406` (with a malformed body, see `D-21`).
+      schema:
+        type: string
+        examples: [AllDimensions]
+
+    Attributes:
+      name: attributes
+      in: query
+      required: false
+      description: |
+        **Effectively binary, and fails open to "strip" (`D-11`).**
+
+        Observed rule: `all` and `dsd` include attributes; **every** other value
+        excludes them — `none`, `msd`, `series`, `obs`, and any typo alike. A
+        misspelling therefore loses data silently with a `200`.
+
+        `obs` deserves particular care. It returns
+        `attributes: {dataSet: [], series: [], dimensionGroup: [], observation: []}`
+        and drops `SOURCE`. In `TN1:MILLED_RICE(1.0)` the DSD declares `SOURCE`
+        with an `attributeRelationship` of `dataflow`, so excluding it from an
+        observation-level request is defensible — but the *same response* presents
+        `SOURCE` under `attributes.observation`. The message and the DSD disagree
+        with each other; that inconsistency, not the filtering, is the defect.
+
+        SDMX 3.0 default is `all`, which matches the observed behaviour.
+      schema:
+        type: string
+        default: all
+        examples: [all]
+    Measures:
+      name: measures
+      in: query
+      required: false
+      description: |
+        **Effectively binary (`D-12`).** Only `all` includes measures; every other
+        value — including a typo — strips them, leaving position 0 of each
+        observation array occupied by the first *attribute*. A positional decoder
+        that assumes the measure is always first will misread the payload.
+      schema:
+        type: string
+        default: all
+        examples: [all]
+
+    ComponentFilter:
+      name: c
+      in: query
+      required: false
+      style: deepObject
+      explode: true
+      description: |
+        Component filter, sent as `c[COMPONENT_ID]=operand`, e.g.
+        `?c[REF_AREA]=ASIKHM001&c[TIME_PERIOD]=ge:2016`.
+
+        **The operand grammar differs by component type** — one syntax does not
+        serve both (`D-13`):
+
+        - **Coded dimensions** take a bare value, with `,` for OR:
+          `c[REF_AREA]=ASIKHM001,ASIKHM002`.
+        - **The time dimension requires a range operator**:
+          `c[TIME_PERIOD]=2017` returns
+          `400 malformed start TIME_PERIOD condition, operator is required`, and
+          `eq:` is explicitly rejected (`400 wrong operator: eq is not accepted`).
+          Use `ge:` / `le:` / `gt:` / `lt:`.
+
+        **An unknown component id is silently ignored**, returning the full
+        unfiltered result set with `200`. A typo therefore broadens the query to
+        everything rather than erroring. Validate ids against `/structure` first.
+
+        Raw `[` / `]` and their percent-encoded forms `%5B` / `%5D` behave
+        identically, so encoding is safe but not required.
+
+        Values are always strings: the operand is a delimited token, and
+        `deepObject` with array or nested-object values is undefined behaviour.
+      schema:
+        type: object
+        additionalProperties:
+          type: string
+        examples:
+          - REF_AREA: ASIKHM001
+            TIME_PERIOD: "ge:2016"
+
+    UpdatedAfter:
+      name: updatedAfter
+      in: query
+      required: false
+      description: |
+        Return only what changed after this instant. **Honoured on `/data`** — a
+        future cutoff yields an empty `dataSets` array.
+
+        Both `...Z` and a percent-encoded offset (`%2B01:00`) parse. A malformed
+        value returns `406 {"message": "Invalid date 'NOTADATE' for updatedAfter"}`
+        — valid JSON, unlike the `/data` parameter-validation errors.
+      schema:
+        type: string
+        format: date-time
+        examples: ["2020-01-01T00:00:00Z"]
+    UpdatedAfterIgnored:
+      name: updatedAfter
+      in: query
+      required: false
+      description: |
+        **Accepted, format-validated, then silently ignored on `/availability`**
+        (`D-17`). A cutoff four years in the future still returns the complete
+        result set — verified byte-identical after stripping the `meta` block.
+
+        A malformed value still returns `406`, which makes the parameter look
+        functional. It is not. Do not rely on it.
+      schema:
+        type: string
+        format: date-time
+        examples: ["2020-01-01T00:00:00Z"]
+
+    FirstNObservations:
+      name: firstNObservations
+      in: query
+      required: false
+      description: |
+        Keep the first N observations of each series. Honoured and counted per
+        series — `=1` returns 26 observations for 26 series, not 1.
+      schema:
+        type: integer
+        minimum: 1
+        examples: [1]
+    LastNObservations:
+      name: lastNObservations
+      in: query
+      required: false
+      description: |
+        Keep the last N observations of each series. Honoured, mirroring
+        `firstNObservations` from the other end of the time range.
+      schema:
+        type: integer
+        minimum: 1
+        examples: [1]
+
+    IncludeHistory:
+      name: includeHistory
+      in: query
+      required: false
+      description: |
+        **Accepted and silently ignored (`D-16`).** Part of SDMX 3.0, but `=true`
+        returns a single dataSet with no vintages and no `validTo` — a payload
+        that differs from the default only by the echoed query string.
+
+        Documented rather than omitted because a client author will otherwise try
+        it and assume it worked.
+      schema:
+        type: boolean
+        default: false
+        examples: [false]
+
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: |
+        Maximum observations to return. **Not part of SDMX 3.0** — a vendor
+        extension (SDMX-REST added it in 2.2.x).
+
+        Honoured, but degenerate values succeed rather than erroring (`D-14`):
+        `limit=0` → 0 rows, `limit=abc` → 0 rows with `200`, `limit=-1` → exactly
+        1 row. A client that passes an unvalidated value sees "no data exists".
+
+        **`limit` also prunes `data.structures[].dimensions[].values[]` to the
+        returned page**, so two pages cannot be merged by observation-key index.
+      schema:
+        type: integer
+        minimum: 1
+        examples: [100]
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: |
+        Observations to skip. **Not part of SDMX 3.0** — a vendor extension.
+
+        **Only functional together with `limit` (`D-14`).** Sent alone it returns
+        zero observations — `?offset=5` yields `206` with an empty map, and even
+        `?offset=0` yields nothing. Always send `limit=N&offset=M`.
+      schema:
+        type: integer
+        minimum: 0
+        examples: [0]
+    Sort:
+      name: sort
+      in: query
+      required: false
+      description: |
+        Sort key, as a single component id with an optional `:asc` / `:desc`
+        suffix. **Not part of SDMX 3.0** — a vendor extension.
+
+        Two hard constraints (`D-23`):
+
+        1. **Requires an explicit `dimensionAtObservation=AllDimensions`.**
+           Without it the request fails with
+           `406 { message: sort query param is not supported to extract series! }`.
+        2. **Single component only.** SDMX joins sort components with `+`, but
+           this service form-decodes `+` to a space and then reports
+           `Unknown component ID REF_AREA TIME_PERIOD in sort param`.
+           Percent-encoding as `%2B` merely embeds a literal `+` in the id.
+           There is no working multi-component form.
+      schema:
+        type: string
+        examples: ["REF_AREA:desc"]
+
+    Format:
+      name: format
+      in: query
+      required: false
+      description: |
+        Non-normative SDMX extension selecting the response format without an
+        `Accept` header. **Only `csv` does anything** (`D-29`); `xml`, `jsondata`
+        and any other value silently fall back to JSON with no error.
+
+        `?format=csv` returns SDMX-CSV 2.0 with
+        `Content-Disposition: attachment; filename=TN1_MILLED_RICE_1_0.csv`. This
+        is the recommended way to request CSV — the `Accept` route needs the exact
+        vendor string and is easy to get wrong.
+
+        On `/structure`, `format=xml` returns **`500`** with a leaked Node
+        `TypeError` and an `application/xml` Content-Type on a JSON body (`D-31`).
+      schema:
+        type: string
+        examples: [csv]
+    FormatVersion:
+      name: formatVersion
+      in: query
+      required: false
+      description: |
+        **Accepted and silently ignored (`D-16`)** — both alone and alongside
+        `format=csv`, where the output is byte-identical (10302 bytes, same header
+        row) regardless of the value requested.
+      schema:
+        type: string
+        examples: ["2.0.0"]
+
+    AsOf:
+      name: asOf
+      in: query
+      required: false
+      deprecated: true
+      description: |
+        **Do not send this parameter. It returns `404` and breaks the request.**
+
+        `asOf` is *not* part of SDMX 3.0 — it was introduced in SDMX-REST 2.2.x for
+        SDMX 3.1. Its failure here is therefore not a standards deviation, but it
+        is a trap: the service neither ignores it (as it does every other unknown
+        parameter) nor reports it as unsupported. It returns a bare
+        `404 {"message": "Not Found"}`, indistinguishable from a missing dataflow.
+
+        Marked `deprecated` so generators discourage its use.
+      schema:
+        type: string
+        format: date-time
+        examples: ["2019-01-01T00:00:00Z"]
+
+    Detail:
+      name: detail
+      in: query
+      required: false
+      description: |
+        How much of each matching artefact to return. The service leaks its own
+        vocabulary in the `400` it returns for a bad value: `full`, `allstubs`,
+        `referencestubs`, `allcompletestubs`, `referencecompletestubs`,
+        `referencepartial`, `raw`, `partialraw`.
+
+        **Only the stub family has an observable effect, and only when
+        `references` is also set** — with the default `references=none` a stub
+        request is byte-identical to `full`, which is correct SDMX semantics.
+        Under `references=descendants`, `referencestubs` cut the payload 29-fold
+        while returning the same artefact set.
+
+        `raw` is accepted and has no effect in any configuration tested.
+        `allcompletestubs` and `referencecompletestubs` could not be distinguished
+        from their non-`complete` counterparts, because they differ only by
+        carrying all language variants and this service publishes one language.
+      schema:
+        type: string
+        default: full
+        examples: [referencestubs]
+    References:
+      name: references
+      in: query
+      required: false
+      description: |
+        Which *other* artefacts to return alongside the match. Vocabulary, again
+        leaked by the `400`: `none`, `parents`, `parentsandsiblings`, `ancestors`,
+        `children`, `descendants`, `all`, or a specific artefact type.
+
+        **Fully and correctly implemented** — the set relations hold exactly:
+        `parentsandsiblings ⊃ parents`, `descendants ⊃ children`, and
+        `all = parentsandsiblings ∪ descendants`. Naming an artefact type filters
+        to it (`references=codelist`).
+
+        `ancestors` was not exercised.
+      schema:
+        type: string
+        default: none
+        examples: [descendants]
+    AvailabilityReferences:
+      name: references
+      in: query
+      required: false
+      description: |
+        **`none` is the only accepted value on `/availability`** (`D-30`); anything
+        else returns
+        `400 {"message": "references query parameter only supports values 'none'!"}`.
+
+        Availability therefore never returns the referenced codelists, so
+        resolving a code to its label needs a separate `/structure` call.
+      schema:
+        type: string
+        default: none
+        examples: [none]
+    Mode:
+      name: mode
+      in: query
+      required: false
+      description: |
+        `exact` reports the values matching the current filter; `available`
+        reports the values still selectable if that dimension's own filter were
+        lifted — which is what makes a cascading query form work without dead
+        ends.
+
+        **Correctly implemented**, and the enum is properly enforced: a bad value
+        returns
+        `400 {"message": "mode query parameter only supports values ['exact', 'available']"}`.
+      schema:
+        type: string
+        enum: [exact, available]
+        default: exact
+        examples: [available]
+
+  # =============================================================== responses ===
+  responses:
+
+    DataOk:
+      description: |
+        An SDMX-JSON 2.0.0 data message.
+
+        **Returned for empty results too** — a query matching nothing yields `200`
+        with `"observations": {}` and a complete `structures`/`meta` envelope.
+        This service never returns `204` (`D-19`).
+
+        The `Content-Type` is bare `application/json`, never an SDMX data media
+        type (`D-25`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/DataMessage'
+          examples:
+            flat:
+              summary: 97 observations, flat presentation
+              externalValue: ./examples/data-flat.json
+            series:
+              summary: Grouped into 26 series by TIME_PERIOD
+              externalValue: ./examples/data-series.json
+            empty:
+              summary: No match — note this is 200, not 204
+              externalValue: ./examples/data-empty.json
+        application/vnd.sdmx.data+csv:
+          schema:
+            type: string
+          examples:
+            csv:
+              summary: SDMX-CSV 2.0, via ?format=csv
+              externalValue: ./examples/data.csv
+
+    DataPartial:
+      description: |
+        Same body as `200`. **`206` does not indicate truncation on this service**
+        (`D-19`): a genuinely truncating `limit=2` returns `200`, while degenerate
+        combinations such as `offset` alone, or `limit=0` with an explicit
+        `dimensionAtObservation`, return `206` with an *empty* map.
+
+        Treat `206` exactly as `200`. The `Content-Range` header is unparseable
+        and is deliberately not described.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/DataMessage'
+
+    StructureOk:
+      description: |
+        An SDMX-JSON 2.0.0 structure message.
+
+        `Content-Type` is `application/vnd.sdmx.structure+json;version=2.0.0` for a
+        single artefact type — **except for the wildcard `*` query, which returns
+        bare `application/json`** (`D-26`). Dispatching on media type therefore
+        mishandles precisely the query that returns everything.
+      content:
+        application/vnd.sdmx.structure+json:
+          schema:
+            $ref: '#/components/schemas/StructureMessage'
+          examples:
+            dataflow:
+              summary: A single dataflow
+              externalValue: ./examples/structure-dataflow.json
+            datastructure:
+              summary: The DSD, with components
+              externalValue: ./examples/structure-datastructure.json
+            withReferences:
+              summary: references=all — nine artefact arrays
+              externalValue: ./examples/structure-references-all.json
+        application/json:
+          schema:
+            $ref: '#/components/schemas/StructureMessage'
+
+    AvailabilityOk:
+      description: |
+        A constraint message reporting which values carry data.
+
+        `Content-Type` is bare `application/json` — no SDMX media type is ever
+        emitted for this resource (`D-27`).
+
+        **`meta.schema` names the *data*-message schema even though the body is a
+        constraint message** (`D-32`). Do not validate against the advertised URL;
+        it is wrong, and in the `/data` case it is also a dead link.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AvailabilityMessage'
+          examples:
+            exact:
+              summary: Full availability for the dataflow
+              externalValue: ./examples/availability-exact.json
+            empty:
+              summary: No match — note the 1970-epoch sentinel timeRange
+              externalValue: ./examples/availability-empty.json
+
+    BadRequest:
+      description: |
+        Malformed request. Used for an unknown resource or artefact-type segment
+        (where SDMX would use `404`, `D-20`), a failed version-range validation,
+        and `c[TIME_PERIOD]` syntax errors.
+
+        **The body may not be valid JSON (`D-21`).** Two shapes occur, both served
+        as `application/json`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            vocabulary:
+              summary: Well-formed — the service leaks its own enum
+              value:
+                message: "detail must be included within '[full, allstubs, referencestubs, allcompletestubs, referencecompletestubs, referencepartial, raw, partialraw]'"
+            semver:
+              summary: Well-formed — version-range validation, pre-decoding
+              value:
+                message: "Invalid SemVer Range: ~1.0.0"
+            malformed:
+              summary: "MALFORMED — unquoted key and value; json.loads raises"
+              value:
+                message: "{ message: malformed start TIME_PERIOD condition, operator is required }"
+
+    NotFound:
+      description: |
+        **Completely undifferentiated (`D-33`).** An unknown agency, an unknown
+        dataflow, an unknown version and the `asOf` parameter all produce the
+        byte-identical 23-byte body below. A client cannot tell which segment
+        failed, and must not try to.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            notFound:
+              summary: The only 404 body this service produces
+              externalValue: ./examples/error-notfound.json
+
+    BadParameterValue:
+      description: |
+        **Not content negotiation.** This service uses `406` for *bad query
+        parameter values*, inverting the standard meaning (`D-28`) — an
+        unsatisfiable `Accept` returns `200`, not `406`.
+
+        **The body may not be valid JSON (`D-21`).** The `/data` parameter
+        validation layer emits an unquoted pseudo-JSON form, while
+        `updatedAfter` errors from the same status class are well formed. The
+        shape cannot be predicted from the status code.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            wellFormed:
+              summary: Well-formed — updatedAfter validation
+              value:
+                message: "Invalid date 'NOTADATE' for updatedAfter"
+            malformed:
+              summary: "MALFORMED — this is the literal body; it does not parse"
+              externalValue: ./examples/error-malformed.txt
+
+    UriTooLong:
+      description: |
+        **`431`, not the SDMX-specified `414`** (`D-34`), with a **zero-byte body
+        and no `Content-Type`** — Node's request-line limit rather than an
+        application-level check. Observed above roughly 16 000 characters of path;
+        4 000 characters still returns `200`.
+
+    NotImplemented:
+      description: |
+        **Overloaded (`D-22`).** Used both for genuinely unimplemented features
+        (`/schema`, `/structure/rulesetscheme`, non-`dataflow` availability
+        contexts) *and* for plain invalid enum values, such as an unrecognised
+        `{context}` on `/data`. Never read `501` as "the server lacks this
+        capability" without inspecting the message.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            genuinelyUnimplemented:
+              summary: /schema — an honest 501
+              externalValue: ./examples/error-notimplemented.json
+            invalidEnumValue:
+              summary: An invalid context value, reported as 501
+              value:
+                message: "'context' param must be one or many of ['datastructure', 'dataflow', 'provisionagreement', '*']"
+
+    ServerError:
+      description: |
+        Unhandled server fault. Observed once, on `/structure?format=xml`, which
+        leaks a Node `TypeError` **and** sets `Content-Type: application/xml` on a
+        JSON body (`D-31`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            leakedTypeError:
+              summary: A partially wired XML path
+              value:
+                message: "Cannot read properties of undefined (reading 'structure')"
+
+    UnexpectedError:
+      description: |
+        Any other response. Assume the body is `{"message": string}` but **do not
+        assume it parses** — see `D-21` — and be ready for a zero-byte body.
+
+        Clients should also retry once on an empty or short read: a probe observed
+        a single request return zero bytes with no status line, where the
+        identical retry succeeded (`D-35`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  # ================================================================= schemas ===
+  schemas:
+
+    Error:
+      type: object
+      title: Error
+      description: |
+        The service's only error shape. **Not RFC 9457** — there is no `type`,
+        `title`, `status`, `detail`, `code` or `errors[]`, and the SDMX-JSON
+        `errors` envelope never appears. The HTTP status plus this free-text
+        string are the only discriminators available, so error handling must
+        match on substrings.
+
+        **This schema describes the intent, not a guarantee.** Some `400` and
+        `406` bodies are unquoted pseudo-JSON that no JSON parser accepts, and
+        `431` returns nothing at all. See `D-21`.
+      properties:
+        message:
+          type: string
+          description: Human-readable, unstable, and not machine-parseable.
+      required: [message]
+      examples:
+        - message: Not Found
+
+    LocalisedText:
+      type: object
+      title: LocalisedText
+      description: |
+        Language-tagged text, keyed by BCP 47 tag.
+
+        **Read the keys of this object to learn the available languages** — not
+        `meta.contentLanguages`, which merely echoes whatever `Accept-Language`
+        was sent, including a nonexistent one, while the payload stays English
+        (`D-36`).
+      additionalProperties:
+        type: string
+      examples:
+        - en: Milled rice
+
+    Link:
+      type: object
+      title: Link
+      properties:
+        href:
+          type: string
+          description: Absolute URL. On `meta.links[0]` this echoes the request URI verbatim.
+        rel:
+          type: string
+          description: Relation type, e.g. `self`, `structure`, `dataflow`.
+        urn:
+          type: string
+          description: SDMX URN of the referenced artefact.
+        uri:
+          type: string
+        type:
+          type: string
+
+    Annotation:
+      type: object
+      title: Annotation
+      description: |
+        A standard SDMX annotation carrying a **proprietary vocabulary**. The
+        array is heterogeneous — `{type, text, texts}` and `{id, title, type}`
+        objects sit side by side — so every field must be treated as optional.
+
+        Vendor `type` values observed:
+
+        | `type` | Meaning |
+        |---|---|
+        | `sdmx_metrics` | `id: obs_count`, observation count in `title` **as a string** |
+        | `NonProductionDataflow` | `text: "true"` — a stringified boolean |
+        | `METADATA` | MSD URN in `title` |
+        | `ORDER` | sort key, as a string |
+        | `ReleaseVersion` | release marker |
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+          description: Note `sdmx_metrics` puts a *number* here, as a string.
+        type:
+          type: string
+        text:
+          type: string
+        texts:
+          $ref: '#/components/schemas/LocalisedText'
+
+    Sender:
+      type: object
+      title: Sender
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+
+    Meta:
+      type: object
+      title: Meta
+      description: Message envelope metadata.
+      properties:
+        id:
+          type: string
+          description: Fresh UUID per request — which is why ETags are useless here (`D-37`).
+        schema:
+          type: string
+          description: |
+            **Unreliable (`D-32`).** `/data` advertises a `raw.githubusercontent.com`
+            URL that is a **404**, and disagrees with the sibling `$schema` field.
+            `/availability` names the *data*-message schema for a *constraint*
+            body. Do not fetch or validate against this value.
+        prepared:
+          type: string
+          format: date-time
+        test:
+          type: boolean
+        contentLanguages:
+          type: array
+          items:
+            type: string
+          description: |
+            **Cosmetic (`D-36`).** Echoes the `Accept-Language` request header —
+            including languages the service does not have — while the payload
+            stays English. Read the keys of a `names` object instead.
+        sender:
+          $ref: '#/components/schemas/Sender'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+        server:
+          type: string
+          description: |
+            Vendor extension, present on **every** response with the value `sXs`.
+            Not defined by SDMX-JSON 2.0.0; tolerated only because that schema
+            leaves objects open.
+          x-sdmx-vendor-extension: true
+
+    VendorDatasetRef:
+      type: object
+      title: VendorDatasetRef
+      description: |
+        **Vendor extension — exposes internal database identity (`D-38`).** Carries
+        the backing store's primary key (a MongoDB ObjectId) and an internal note
+        as the description. Not part of SDMX-JSON at any version.
+
+        Its presence reveals that a dataflow may be backed by more than one
+        physical dataset, and that `/data` silently picks one of them.
+      x-sdmx-vendor-extension: true
+      properties:
+        _id:
+          type: string
+          description: MongoDB ObjectId of the backing dataset.
+        name:
+          type: string
+        description:
+          type: string
+
+    Format:
+      type: object
+      title: Format
+      description: Representation facets of a component.
+      properties:
+        dataType:
+          type: string
+        isSequence:
+          type: boolean
+        isMultiLingual:
+          type: boolean
+        maxLength:
+          type: integer
+        minLength:
+          type: integer
+        maxValue:
+          type: number
+        minValue:
+          type: number
+        startTime:
+          type: string
+        endTime:
+          type: string
+        sentinelValues:
+          type: array
+          items:
+            type: object
+
+    ComponentValue:
+      type: object
+      title: ComponentValue
+      description: |
+        One admissible value of a component. Resolve polymorphically in the order
+        `id` → `value` → `values` → `name`: coded components carry `id`, non-coded
+        ones carry `value`, multi-valued ones carry `values`.
+
+        **A `values` array may contain `null` entries** — an observation
+        referencing that index means "no value reported".
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        names:
+          $ref: '#/components/schemas/LocalisedText'
+        description:
+          type: string
+        descriptions:
+          $ref: '#/components/schemas/LocalisedText'
+        value:
+          description: Literal value for a non-coded component.
+        values:
+          type: array
+          items: {}
+        parent:
+          type: string
+        order:
+          type: integer
+        start:
+          type: string
+        end:
+          type: string
+        annotations:
+          type: array
+          items:
+            type: integer
+          description: Indexes into the enclosing structure's `annotations` array.
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+
+    Component:
+      type: object
+      title: Component
+      description: A dimension, attribute or measure as presented in a data message.
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        names:
+          $ref: '#/components/schemas/LocalisedText'
+        description:
+          type: string
+        descriptions:
+          $ref: '#/components/schemas/LocalisedText'
+        keyPosition:
+          type: integer
+          description: |
+            The DSD sort order used to build a REST key. **A sort key, not an
+            array index** — it can be non-contiguous, and sizing anything by
+            `max(keyPosition)+1` breaks on real messages.
+        roles:
+          type: array
+          items:
+            type: string
+        format:
+          $ref: '#/components/schemas/Format'
+        default:
+          description: Value assumed when a trailing attribute position is omitted.
+        isMandatory:
+          type: boolean
+        relationship:
+          type: object
+          description: |
+            Attribute attachment. Note `TN1:MILLED_RICE(1.0)` declares `SOURCE`
+            with a `dataflow` relationship while presenting it under
+            `attributes.observation` — the DSD and the message disagree (`D-11`).
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComponentValue'
+          description: |
+            Present ⇒ the component is referenced **by index into this array**
+            from `observations`. Absent ⇒ values appear literally in place.
+            Dimensions always have it; measures and attributes vary.
+        isTimeDimension:
+          type: boolean
+          description: Vendor convenience flag, not defined by SDMX-JSON.
+          x-sdmx-vendor-extension: true
+
+    ComponentsByLevel:
+      type: object
+      title: ComponentsByLevel
+      description: |
+        Components grouped by the level they are attached to in *this message*.
+        The placement reflects the query (notably `dimensionAtObservation`), not
+        the DSD.
+
+        **All four keys are always present on `attributes`**, emptied rather than
+        removed — verified under `attributes=obs`, which returns
+        `{dataSet: [], series: [], dimensionGroup: [], observation: []}`.
+      properties:
+        dataSet:
+          type: array
+          items:
+            $ref: '#/components/schemas/Component'
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/Component'
+        dimensionGroup:
+          type: array
+          items:
+            $ref: '#/components/schemas/Component'
+        observation:
+          type: array
+          items:
+            $ref: '#/components/schemas/Component'
+
+    MeasuresByLevel:
+      type: object
+      title: MeasuresByLevel
+      description: |
+        Measures, always at observation level.
+
+        **Deliberately has no `default`.** An absent `measures` key means one
+        implicit `OBS_VALUE` in position 0 (the SDMX backward-compatibility rule);
+        a present-but-empty `measures` means genuinely zero measures. Those are
+        different, and a falsiness test conflates them.
+      properties:
+        observation:
+          type: array
+          items:
+            $ref: '#/components/schemas/Component'
+
+    DataStructureDescription:
+      type: object
+      title: DataStructureDescription
+      description: One entry of `data.structures[]` — the key to decoding every observation.
+      properties:
+        name:
+          type: string
+        names:
+          $ref: '#/components/schemas/LocalisedText'
+        description:
+          type: string
+        descriptions:
+          $ref: '#/components/schemas/LocalisedText'
+        dimensions:
+          $ref: '#/components/schemas/ComponentsByLevel'
+        attributes:
+          $ref: '#/components/schemas/ComponentsByLevel'
+        measures:
+          $ref: '#/components/schemas/MeasuresByLevel'
+        annotations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Annotation'
+        dataSets:
+          type: array
+          items:
+            type: integer
+          description: Reverse index into `data.dataSets[]`.
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+        resourceType:
+          type: string
+          description: Vendor extension, e.g. `dataflow`.
+          x-sdmx-vendor-extension: true
+        agencyID:
+          type: string
+          description: Vendor extension at this position — not defined on a structure description.
+          x-sdmx-vendor-extension: true
+        id:
+          type: string
+          description: Vendor extension at this position.
+          x-sdmx-vendor-extension: true
+        version:
+          type: string
+          description: Vendor extension at this position.
+          x-sdmx-vendor-extension: true
+        dataset:
+          $ref: '#/components/schemas/VendorDatasetRef'
+
+    ObservationsMap:
+      type: object
+      title: ObservationsMap
+      description: |
+        Observations keyed by colon-joined dimension **indices**, e.g. `"0:0:0:0"`.
+
+        Deliberately loosely typed, because no static type is correct here:
+
+        - Each value is a positional array laid out as
+          `[all measures…] ++ [all observation-level attributes…] ++ [annotation indexes…]`,
+          resolved against **this response's** `data.structures[]` block.
+        - Its length is caller-controlled via `measures=` and `attributes=`, and
+          may be **shorter** than measures + attributes: trailing attributes are
+          omitted when unset. Empty arrays occur — under `attributes=none`, an
+          observation whose measure is null collapses to `[]`.
+        - Element types are mixed: numbers, strings and nulls in one array.
+
+        **The keys are indices, and their meaning is query-dependent (`D-24`).**
+        They index into `data.structures[].dimensions[].values[]`, whose ordering
+        changes between queries; `limit` additionally prunes those value lists to
+        the returned page. Decode against the same response, never a cached map,
+        and never merge two pages by index.
+
+        `propertyNames` is documentation — most generators discard it.
+      propertyNames:
+        pattern: '^[0-9]+(:[0-9]+)*$'
+      additionalProperties:
+        type: array
+        minItems: 0
+        items:
+          anyOf:
+            - type: number
+            - type: string
+            - type: 'null'
+      examples:
+        - "0:0:0:0": [198984, "MAFF_Agricultural Statistics_2014"]
+
+    Series:
+      type: object
+      title: Series
+      description: |
+        Series keyed by colon-joined indices over `structure.dimensions.series`.
+        Present only when `dimensionAtObservation` names a dimension; a dataSet is
+        either grouped (`series`) or flat (`observations`), never both.
+      additionalProperties:
+        type: object
+        properties:
+          attributes:
+            type: array
+            items: {}
+          annotations:
+            type: array
+            items:
+              type: integer
+          observations:
+            $ref: '#/components/schemas/ObservationsMap'
+
+    DataSet:
+      type: object
+      title: DataSet
+      properties:
+        structure:
+          type: integer
+          default: 0
+          description: Index into `data.structures[]`.
+        action:
+          type: string
+          description: |
+            Observed value is `Information`, which SDMX-JSON 2.1 deprecates in
+            favour of `Merge`. Legal in 2.0.0.
+        validFrom:
+          type: string
+          format: date-time
+        validTo:
+          type: string
+          format: date-time
+        observations:
+          $ref: '#/components/schemas/ObservationsMap'
+        series:
+          $ref: '#/components/schemas/Series'
+        attributes:
+          type: array
+          items: {}
+          description: Positional over `structure.attributes.dataSet`.
+        dimensionGroupAttributes:
+          type: object
+          additionalProperties:
+            type: array
+            items: {}
+        annotations:
+          type: array
+          items:
+            type: integer
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+        dataset:
+          $ref: '#/components/schemas/VendorDatasetRef'
+
+    DataMessage:
+      type: object
+      title: DataMessage
+      description: |
+        SDMX-JSON 2.0.0 data message. Validates cleanly against the normative
+        2.0.0 schema — see `docs/api/schemas/`.
+      properties:
+        $schema:
+          type: string
+          description: |
+            Advertised as the **2.1** schema URL while `meta.schema` advertises
+            **2.0.0**. The two disagree in every data response (`D-32`).
+        meta:
+          $ref: '#/components/schemas/Meta'
+        data:
+          type: object
+          properties:
+            dataSets:
+              type: array
+              items:
+                $ref: '#/components/schemas/DataSet'
+            structures:
+              type: array
+              items:
+                $ref: '#/components/schemas/DataStructureDescription'
+        errors:
+          type: array
+          items:
+            type: object
+          description: Defined by SDMX-JSON but never observed on this service.
+
+    MaintainableArtefact:
+      type: object
+      title: MaintainableArtefact
+      description: |
+        Common fields of any maintainable SDMX artefact. Type-specific bodies
+        (`dataStructureComponents`, `codes`, `concepts`, …) are intentionally not
+        transcribed — see this document's README for why the deep artefact
+        hierarchy is left open.
+      properties:
+        id:
+          type: string
+        agencyID:
+          type: string
+        version:
+          type: string
+        name:
+          type: string
+        names:
+          $ref: '#/components/schemas/LocalisedText'
+        description:
+          type: string
+        descriptions:
+          $ref: '#/components/schemas/LocalisedText'
+        isExternalReference:
+          type: boolean
+        isFinal:
+          type: boolean
+          description: |
+            Emitted on every maintainable artefact. **Not defined by SDMX-JSON
+            2.0.0** — tolerated only because that schema leaves objects open
+            (`D-39`).
+          x-sdmx-vendor-extension: true
+        validFrom:
+          type: string
+        validTo:
+          type: string
+        structure:
+          type: string
+          description: URN of the referenced structure (on a dataflow).
+        annotations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Annotation'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+      additionalProperties: true
+
+    StructureMessage:
+      type: object
+      title: StructureMessage
+      description: |
+        SDMX-JSON 2.0.0 structure message. The `data` object holds one array per
+        artefact type actually present — nine were observed on this service.
+
+        **Note `contentConstraints` (`D-40`)**: the normative 2.0.0 array name is
+        `dataConstraints`, which is what `/availability` returns. `/structure`
+        returns the same artefacts under `contentConstraints`. The service uses
+        two different names for one artefact type on two endpoints.
+
+        Arrays are typed as `MaintainableArtefact` rather than per-type schemas.
+      properties:
+        $schema:
+          type: string
+        meta:
+          $ref: '#/components/schemas/Meta'
+        data:
+          type: object
+          description: |
+            Only the arrays this service actually emits are named. Any other SDMX
+            artefact array may appear and is permitted — this object is
+            deliberately open.
+          properties:
+            dataflows:
+              type: array
+              items:
+                $ref: '#/components/schemas/MaintainableArtefact'
+            dataStructures:
+              type: array
+              items:
+                $ref: '#/components/schemas/MaintainableArtefact'
+            codelists:
+              type: array
+              items:
+                $ref: '#/components/schemas/MaintainableArtefact'
+            conceptSchemes:
+              type: array
+              items:
+                $ref: '#/components/schemas/MaintainableArtefact'
+            agencySchemes:
+              type: array
+              items:
+                $ref: '#/components/schemas/MaintainableArtefact'
+            categorySchemes:
+              type: array
+              items:
+                $ref: '#/components/schemas/MaintainableArtefact'
+            categorisations:
+              type: array
+              items:
+                $ref: '#/components/schemas/MaintainableArtefact'
+            metadataStructures:
+              type: array
+              items:
+                $ref: '#/components/schemas/MaintainableArtefact'
+            contentConstraints:
+              type: array
+              items:
+                $ref: '#/components/schemas/DataConstraint'
+              description: Non-normative name for `dataConstraints` — see `D-40`.
+            dataConstraints:
+              type: array
+              items:
+                $ref: '#/components/schemas/DataConstraint'
+          additionalProperties: true
+        errors:
+          type: array
+          items:
+            type: object
+
+    TimePeriodBound:
+      type: object
+      title: TimePeriodBound
+      properties:
+        period:
+          type: string
+          description: |
+            A **naive local timestamp with no timezone**, and of inconsistent
+            precision across artefacts — `2014-01-01T00:00:00.000` on some,
+            `2014-01-01T00:00:00` on others (`D-41`). Not an RFC 3339 instant;
+            do not parse it as one without normalising.
+        isInclusive:
+          type: boolean
+
+    TimeRange:
+      type: object
+      title: TimeRange
+      properties:
+        startPeriod:
+          $ref: '#/components/schemas/TimePeriodBound'
+        endPeriod:
+          $ref: '#/components/schemas/TimePeriodBound'
+
+    KeyValue:
+      title: KeyValue
+      description: |
+        One component's admissible values within a cube region. **Two mutually
+        exclusive shapes** — a coded component carries `values`, the time
+        dimension carries `timeRange`.
+
+        Entries are ordered `TIME_PERIOD, REF_AREA, UNIT_MEASURE, FREQ` — **not**
+        DSD position order — and the value lists are unsorted. **Key by `id`,
+        never by array position.**
+
+        **`values` may arrive empty, which SDMX-JSON 2.0.0 forbids** (`D-49`):
+        `CubeRegionKeyType` requires `minItems: 1`, but an availability query
+        matching nothing emits `values: []` for every coded dimension. This is the
+        service's only outright schema violation. `minItems` is deliberately not
+        asserted below, so that this description stays true to what is returned.
+      oneOf:
+        - type: object
+          title: CodedKeyValue
+          properties:
+            id:
+              type: string
+            values:
+              type: array
+              items:
+                type: string
+          required: [id, values]
+        - type: object
+          title: TimeRangeKeyValue
+          properties:
+            id:
+              type: string
+            timeRange:
+              $ref: '#/components/schemas/TimeRange'
+          required: [id, timeRange]
+
+    CubeRegion:
+      type: object
+      title: CubeRegion
+      properties:
+        isIncluded:
+          type: boolean
+          description: Read this one.
+        include:
+          type: boolean
+          description: |
+            Duplicate legacy spelling of `isIncluded`, emitted on the same object
+            (`D-42`). Prefer `isIncluded`.
+          x-sdmx-vendor-extension: true
+        keyValues:
+          type: array
+          items:
+            $ref: '#/components/schemas/KeyValue'
+
+    DataConstraint:
+      type: object
+      title: DataConstraint
+      description: |
+        An autogenerated actual-data constraint. This is what `/availability`
+        returns.
+
+        **`agencyID` is hardcoded to `"SDMX"`**, not the owning agency of the
+        dataflow (`D-43`), and `name` differs from `names.en`
+        (`"Autogenerated data constraints"` vs
+        `"Autogenerated content constraint"`).
+      properties:
+        id:
+          type: string
+        agencyID:
+          type: string
+          description: Always `SDMX`, regardless of the dataflow's real agency.
+        version:
+          type: string
+        name:
+          type: string
+        names:
+          $ref: '#/components/schemas/LocalisedText'
+        role:
+          type: string
+        type:
+          type: string
+        annotations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Annotation'
+          description: |
+            Carries the observation count as
+            `{id: "obs_count", title: "97", type: "sdmx_metrics"}` — a **string**,
+            not a number.
+        cubeRegions:
+          type: array
+          items:
+            $ref: '#/components/schemas/CubeRegion'
+        constraintAttachment:
+          type: object
+          properties:
+            dataflows:
+              type: array
+              items:
+                type: string
+                description: URN.
+
+    AvailabilityMessage:
+      type: object
+      title: AvailabilityMessage
+      description: |
+        The `/availability` response. Structurally a constraint message, but note
+        it has **no `$schema` key** — unlike data and structure messages — and its
+        `meta.schema` names the data-message schema (`D-32`).
+      properties:
+        meta:
+          $ref: '#/components/schemas/Meta'
+        data:
+          type: object
+          properties:
+            dataConstraints:
+              type: array
+              items:
+                $ref: '#/components/schemas/DataConstraint'
+        errors:
+          type: array
+          items:
+            type: object

@@ -12,7 +12,7 @@
 # module entry point, so those two keep their console scripts.
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint fmt typecheck test cov docs docs-preview audit release-dry check
+.PHONY: help install lint fmt typecheck test cov openapi contract docs docs-preview audit release-dry check
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -39,6 +39,20 @@ test: ## Run unit tests (no coverage gate, so -k works as expected)
 cov: ## Run unit tests with coverage and enforce the gate
 	uv run python -m pytest -m "not integration" --cov --cov-report=term-missing --cov-report=xml
 
+# Validates the as-built API description in docs/api/. Offline and fast, so it is
+# part of `check` and therefore runs in CI. oas_lint.py is the checker bundled
+# with the `openapi` agent skill in docs/openapi/ — it catches the semantic
+# problems (dangling refs, unused components, path/parameter mismatches) that a
+# conformance validator does not. It is a bare script with no module entry point.
+openapi: ## Validate the OpenAPI description in docs/api (offline)
+	uv run --group spec python -m openapi_spec_validator docs/api/openapi.yaml
+	uv run --group spec python docs/openapi/scripts/oas_lint.py docs/api/openapi.yaml --min-severity error
+
+# Deliberately NOT part of `check`: it needs the network, and the default test
+# lane is offline by contract (see .claude/rules/testing-conventions.md).
+contract: ## Replay every documented request against the live QA service (needs network)
+	uv run --group spec python -m pytest -m integration -v
+
 # great-docs has no `python -m` entry point (its CLI is a bare click group with
 # no __main__), and neither has quarto, which great-docs shells out to. Both
 # therefore stay console scripts. This is a docs-only path — it never runs on
@@ -63,4 +77,4 @@ audit: ## Audit locked dependencies for known vulnerabilities
 release-dry: ## Show the version the next release would produce, changing nothing
 	uv run --group release python -m semantic_release -v --noop version
 
-check: lint typecheck cov ## Everything CI runs, in one command
+check: lint typecheck openapi cov ## Everything CI runs, in one command

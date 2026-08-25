@@ -1,0 +1,965 @@
+{
+  "generated_from": {
+    "commit": "23cdeecafc27ed189185be89c06a3c17c625d613",
+    "openapi_version": "2.2.2",
+    "path": "api/sdmx-rest.yaml",
+    "sha256": "2c172ea3a80567939d828b6f5bfb8fea3530387a2786542a186bdc5786084911",
+    "title": "SDMX RESTful API, v2.2.2"
+  },
+  "note": "GENERATED FILE -- do not hand-edit. Regenerate with scripts/extract_grammar.py",
+  "paths": {
+    "/availability/{context}/{agencyID}/{resourceID}/{version}/{key}/{componentID}": {
+      "literal_prefix": [
+        "availability"
+      ],
+      "media_types": [
+        "application/vnd.sdmx.structure+json;version=1.0.0",
+        "application/vnd.sdmx.structure+json;version=2.0.0",
+        "application/vnd.sdmx.structure+json;version=2.1.0",
+        "application/vnd.sdmx.structure+xml;version=2.1",
+        "application/vnd.sdmx.structure+xml;version=3.0.0",
+        "application/vnd.sdmx.structure+xml;version=3.1.0"
+      ],
+      "query": {
+        "c": {
+          "multi": false,
+          "param": "c",
+          "type": "object"
+        },
+        "mode": {
+          "default": "exact",
+          "enum": [
+            "exact",
+            "available"
+          ],
+          "multi": false,
+          "param": "mode",
+          "type": "string"
+        },
+        "references": {
+          "enum": [
+            "none",
+            "all",
+            "datastructure",
+            "conceptscheme",
+            "codelist",
+            "dataproviderscheme",
+            "dataflow",
+            "valuelist"
+          ],
+          "multi": true,
+          "param": "acreferences",
+          "type": "string"
+        },
+        "reportingYearStartDay": {
+          "multi": false,
+          "param": "reportingYearStartDay",
+          "pattern": "^\\-\\-\\d{2}\\-\\d{2}$",
+          "type": "string"
+        },
+        "updatedAfter": {
+          "multi": false,
+          "param": "updatedAfter",
+          "type": "string"
+        }
+      },
+      "resource": "availability",
+      "slots": [
+        {
+          "enum": [
+            "datastructure",
+            "dataflow",
+            "provisionagreement"
+          ],
+          "multi": false,
+          "name": "context",
+          "param": "specificDataContext",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "agencyID",
+          "param": "agencies",
+          "pattern": "^\\*|[A-Za-z][A-Za-z\\d_-]*(\\.[A-Za-z][A-Za-z\\d_-]*)*$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "resourceID",
+          "param": "resourceIDs",
+          "pattern": "^\\*|[A-Za-z\\d_@$-]+$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "version",
+          "param": "versions",
+          "pattern": "^(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))(,(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))))*)$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "key",
+          "param": "key",
+          "pattern": "^(\\*|\\S+)$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "componentID",
+          "param": "componentID",
+          "pattern": "^\\*|[A-Za-z][A-Za-z\\d_-]*$",
+          "type": "string"
+        }
+      ]
+    },
+    "/data/{context}/{agencyID}/{resourceID}/{version}/{key}": {
+      "literal_prefix": [
+        "data"
+      ],
+      "media_types": [
+        "application/vnd.sdmx.data+csv;version=1.0.0",
+        "application/vnd.sdmx.data+csv;version=2.0.0",
+        "application/vnd.sdmx.data+csv;version=2.1.0",
+        "application/vnd.sdmx.data+json;version=1.0.0",
+        "application/vnd.sdmx.data+json;version=2.0.0",
+        "application/vnd.sdmx.data+json;version=2.1.0",
+        "application/vnd.sdmx.data+xml;version=3.0.0",
+        "application/vnd.sdmx.data+xml;version=3.1.0",
+        "application/vnd.sdmx.genericdata+xml;version=2.1",
+        "application/vnd.sdmx.generictimeseriesdata+xml;version=2.1",
+        "application/vnd.sdmx.structurespecificdata+xml;version=2.1",
+        "application/vnd.sdmx.structurespecifictimeseriesdata+xml;version=2.1"
+      ],
+      "query": {
+        "asOf": {
+          "multi": false,
+          "param": "asOf",
+          "type": "string"
+        },
+        "attributes": {
+          "multi": true,
+          "param": "attributes",
+          "type": "string"
+        },
+        "c": {
+          "multi": false,
+          "param": "c",
+          "type": "object"
+        },
+        "dimensionAtObservation": {
+          "multi": false,
+          "param": "dimensionAtObservation",
+          "pattern": "^[A-Za-z][A-Za-z\\d_-]*$",
+          "type": "string"
+        },
+        "firstNObservations": {
+          "multi": false,
+          "param": "firstNObservations",
+          "type": "integer"
+        },
+        "includeHistory": {
+          "default": false,
+          "multi": false,
+          "param": "includeHistory",
+          "type": "boolean"
+        },
+        "lastNObservations": {
+          "multi": false,
+          "param": "lastNObservations",
+          "type": "integer"
+        },
+        "limit": {
+          "multi": false,
+          "param": "limit",
+          "type": "integer"
+        },
+        "measures": {
+          "multi": true,
+          "param": "measures",
+          "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "multi": false,
+          "param": "offset",
+          "type": "integer"
+        },
+        "reportingYearStartDay": {
+          "multi": false,
+          "param": "reportingYearStartDay",
+          "pattern": "^\\-\\-\\d{2}\\-\\d{2}$",
+          "type": "string"
+        },
+        "sort": {
+          "multi": false,
+          "param": "sort",
+          "pattern": "^(([A-Za-z0-9_@$\\-]+(:(asc|desc))?(\\+[A-Za-z0-9_@$\\-]+(:(asc|desc))*)*)|((\\*)+(:(asc|desc))?)){1}$",
+          "type": "string"
+        },
+        "updatedAfter": {
+          "multi": false,
+          "param": "updatedAfter",
+          "type": "string"
+        }
+      },
+      "resource": "data",
+      "slots": [
+        {
+          "enum": [
+            "datastructure",
+            "dataflow",
+            "provisionagreement",
+            "*"
+          ],
+          "multi": false,
+          "name": "context",
+          "param": "dataContext",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "agencyID",
+          "param": "agencies",
+          "pattern": "^\\*|[A-Za-z][A-Za-z\\d_-]*(\\.[A-Za-z][A-Za-z\\d_-]*)*$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "resourceID",
+          "param": "resourceIDs",
+          "pattern": "^\\*|[A-Za-z\\d_@$-]+$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "version",
+          "param": "versions",
+          "pattern": "^(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))(,(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))))*)$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "key",
+          "param": "key",
+          "pattern": "^(\\*|\\S+)$",
+          "type": "string"
+        }
+      ]
+    },
+    "/metadata/metadataflow/{agencyID}/{resourceID}/{version}/{providerID}": {
+      "literal_prefix": [
+        "metadata",
+        "metadataflow"
+      ],
+      "media_types": [
+        "application/vnd.sdmx.genericmetadata+xml;version=2.1",
+        "application/vnd.sdmx.metadata+csv;version=1.0.0",
+        "application/vnd.sdmx.metadata+csv;version=2.1.0",
+        "application/vnd.sdmx.metadata+json;version=2.0.0",
+        "application/vnd.sdmx.metadata+json;version=2.1.0",
+        "application/vnd.sdmx.metadata+xml;version=3.0.0",
+        "application/vnd.sdmx.metadata+xml;version=3.1.0",
+        "application/vnd.sdmx.structurespecificmetadata+xml;version=2.1"
+      ],
+      "query": {
+        "asOf": {
+          "multi": false,
+          "param": "asOf",
+          "type": "string"
+        },
+        "detail": {
+          "default": "full",
+          "enum": [
+            "allstubs",
+            "full"
+          ],
+          "multi": false,
+          "param": "metaDetail",
+          "type": "string"
+        }
+      },
+      "resource": "metadata",
+      "slots": [
+        {
+          "multi": true,
+          "name": "agencyID",
+          "param": "agencies",
+          "pattern": "^\\*|[A-Za-z][A-Za-z\\d_-]*(\\.[A-Za-z][A-Za-z\\d_-]*)*$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "resourceID",
+          "param": "resourceIDs",
+          "pattern": "^\\*|[A-Za-z\\d_@$-]+$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "version",
+          "param": "versions",
+          "pattern": "^(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))(,(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))))*)$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "providerID",
+          "param": "providers",
+          "pattern": "^\\*|[A-Za-z][A-Za-z\\d_-]*(\\.[A-Za-z][A-Za-z\\d_-]*)*$",
+          "type": "string"
+        }
+      ]
+    },
+    "/metadata/metadataset/{providerID}/{resourceID}/{version}": {
+      "literal_prefix": [
+        "metadata",
+        "metadataset"
+      ],
+      "media_types": [
+        "application/vnd.sdmx.genericmetadata+xml;version=2.1",
+        "application/vnd.sdmx.metadata+csv;version=1.0.0",
+        "application/vnd.sdmx.metadata+csv;version=2.1.0",
+        "application/vnd.sdmx.metadata+json;version=2.0.0",
+        "application/vnd.sdmx.metadata+json;version=2.1.0",
+        "application/vnd.sdmx.metadata+xml;version=3.0.0",
+        "application/vnd.sdmx.metadata+xml;version=3.1.0",
+        "application/vnd.sdmx.structurespecificmetadata+xml;version=2.1"
+      ],
+      "query": {
+        "asOf": {
+          "multi": false,
+          "param": "asOf",
+          "type": "string"
+        },
+        "detail": {
+          "default": "full",
+          "enum": [
+            "allstubs",
+            "full"
+          ],
+          "multi": false,
+          "param": "metaDetail",
+          "type": "string"
+        }
+      },
+      "resource": "metadata",
+      "slots": [
+        {
+          "multi": true,
+          "name": "providerID",
+          "param": "providers",
+          "pattern": "^\\*|[A-Za-z][A-Za-z\\d_-]*(\\.[A-Za-z][A-Za-z\\d_-]*)*$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "resourceID",
+          "param": "resourceIDs",
+          "pattern": "^\\*|[A-Za-z\\d_@$-]+$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "version",
+          "param": "versions",
+          "pattern": "^(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))(,(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))))*)$",
+          "type": "string"
+        }
+      ]
+    },
+    "/metadata/structure/{structureType}/{agencyID}/{resourceID}/{version}": {
+      "literal_prefix": [
+        "metadata",
+        "structure"
+      ],
+      "media_types": [
+        "application/vnd.sdmx.genericmetadata+xml;version=2.1",
+        "application/vnd.sdmx.metadata+csv;version=1.0.0",
+        "application/vnd.sdmx.metadata+csv;version=2.1.0",
+        "application/vnd.sdmx.metadata+json;version=2.0.0",
+        "application/vnd.sdmx.metadata+json;version=2.1.0",
+        "application/vnd.sdmx.metadata+xml;version=3.0.0",
+        "application/vnd.sdmx.metadata+xml;version=3.1.0",
+        "application/vnd.sdmx.structurespecificmetadata+xml;version=2.1"
+      ],
+      "query": {
+        "asOf": {
+          "multi": false,
+          "param": "asOf",
+          "type": "string"
+        },
+        "detail": {
+          "default": "full",
+          "enum": [
+            "allstubs",
+            "full"
+          ],
+          "multi": false,
+          "param": "metaDetail",
+          "type": "string"
+        }
+      },
+      "resource": "metadata",
+      "slots": [
+        {
+          "enum": [
+            "datastructure",
+            "metadatastructure",
+            "dataflow",
+            "metadataflow",
+            "provisionagreement",
+            "process",
+            "categorisation",
+            "dataconstraint",
+            "metadataconstraint",
+            "conceptscheme",
+            "codelist",
+            "categoryscheme",
+            "hierarchy",
+            "hierarchyassociation",
+            "agencyscheme",
+            "dataproviderscheme",
+            "dataconsumerscheme",
+            "organisationunitscheme",
+            "transformationscheme",
+            "rulesetscheme",
+            "userdefinedoperatorscheme",
+            "customtypescheme",
+            "namepersonalisationscheme",
+            "vtlmappingscheme",
+            "valuelist",
+            "structuremap",
+            "representationmap",
+            "conceptschememap",
+            "categoryschememap",
+            "organisationschememap",
+            "reportingtaxonomymap",
+            "metadataproviderscheme",
+            "reportingtaxonomy",
+            "metadataprovisionagreement",
+            "*"
+          ],
+          "multi": false,
+          "name": "structureType",
+          "param": "structureType",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "agencyID",
+          "param": "agencies",
+          "pattern": "^\\*|[A-Za-z][A-Za-z\\d_-]*(\\.[A-Za-z][A-Za-z\\d_-]*)*$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "resourceID",
+          "param": "resourceIDs",
+          "pattern": "^\\*|[A-Za-z\\d_@$-]+$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "version",
+          "param": "versions",
+          "pattern": "^(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))(,(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))))*)$",
+          "type": "string"
+        }
+      ]
+    },
+    "/registration/id/{registrationID}": {
+      "literal_prefix": [
+        "registration",
+        "id"
+      ],
+      "media_types": [
+        "application/vnd.sdmx.genericmetadata+xml;version=2.1",
+        "application/vnd.sdmx.metadata+csv;version=1.0.0",
+        "application/vnd.sdmx.metadata+csv;version=2.1.0",
+        "application/vnd.sdmx.metadata+json;version=2.0.0",
+        "application/vnd.sdmx.metadata+json;version=2.1.0",
+        "application/vnd.sdmx.metadata+xml;version=3.0.0",
+        "application/vnd.sdmx.metadata+xml;version=3.1.0",
+        "application/vnd.sdmx.structurespecificmetadata+xml;version=2.1"
+      ],
+      "query": {},
+      "resource": "registration",
+      "slots": [
+        {
+          "multi": true,
+          "name": "registrationID",
+          "param": "resourceIDs",
+          "pattern": "^\\*|[A-Za-z\\d_@$-]+$",
+          "type": "string"
+        }
+      ]
+    },
+    "/registration/provider/{agencyID}/{providerID}": {
+      "literal_prefix": [
+        "registration",
+        "provider"
+      ],
+      "media_types": [
+        "application/vnd.sdmx.genericmetadata+xml;version=2.1",
+        "application/vnd.sdmx.metadata+csv;version=1.0.0",
+        "application/vnd.sdmx.metadata+csv;version=2.1.0",
+        "application/vnd.sdmx.metadata+json;version=2.0.0",
+        "application/vnd.sdmx.metadata+json;version=2.1.0",
+        "application/vnd.sdmx.metadata+xml;version=3.0.0",
+        "application/vnd.sdmx.metadata+xml;version=3.1.0",
+        "application/vnd.sdmx.structurespecificmetadata+xml;version=2.1"
+      ],
+      "query": {
+        "updatedAfter": {
+          "multi": false,
+          "param": "updatedAfterReg",
+          "type": "string"
+        },
+        "updatedBefore": {
+          "multi": false,
+          "param": "updatedBeforeReg",
+          "type": "string"
+        }
+      },
+      "resource": "registration",
+      "slots": [
+        {
+          "multi": true,
+          "name": "agencyID",
+          "param": "agencies",
+          "pattern": "^\\*|[A-Za-z][A-Za-z\\d_-]*(\\.[A-Za-z][A-Za-z\\d_-]*)*$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "providerID",
+          "param": "resourceIDs",
+          "pattern": "^\\*|[A-Za-z\\d_@$-]+$",
+          "type": "string"
+        }
+      ]
+    },
+    "/registration/{context}/{agencyID}/{resourceID}/{version}": {
+      "literal_prefix": [
+        "registration"
+      ],
+      "media_types": [
+        "application/vnd.sdmx.genericmetadata+xml;version=2.1",
+        "application/vnd.sdmx.metadata+csv;version=1.0.0",
+        "application/vnd.sdmx.metadata+csv;version=2.1.0",
+        "application/vnd.sdmx.metadata+json;version=2.0.0",
+        "application/vnd.sdmx.metadata+json;version=2.1.0",
+        "application/vnd.sdmx.metadata+xml;version=3.0.0",
+        "application/vnd.sdmx.metadata+xml;version=3.1.0",
+        "application/vnd.sdmx.structurespecificmetadata+xml;version=2.1"
+      ],
+      "query": {
+        "updatedAfter": {
+          "multi": false,
+          "param": "updatedAfterReg",
+          "type": "string"
+        },
+        "updatedBefore": {
+          "multi": false,
+          "param": "updatedBeforeReg",
+          "type": "string"
+        }
+      },
+      "resource": "registration",
+      "slots": [
+        {
+          "enum": [
+            "datastructure",
+            "dataflow",
+            "provisionagreement",
+            "*"
+          ],
+          "multi": false,
+          "name": "context",
+          "param": "dataContext",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "agencyID",
+          "param": "agencies",
+          "pattern": "^\\*|[A-Za-z][A-Za-z\\d_-]*(\\.[A-Za-z][A-Za-z\\d_-]*)*$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "resourceID",
+          "param": "resourceIDs",
+          "pattern": "^\\*|[A-Za-z\\d_@$-]+$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "version",
+          "param": "versions",
+          "pattern": "^(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))(,(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))))*)$",
+          "type": "string"
+        }
+      ]
+    },
+    "/schema/{context}/{agencyID}/{resourceID}/{version}": {
+      "literal_prefix": [
+        "schema"
+      ],
+      "media_types": [
+        "application/vnd.sdmx.schema+json;version=2.1.0",
+        "application/vnd.sdmx.schema+xml;version=2.1",
+        "application/vnd.sdmx.schema+xml;version=3.0.0",
+        "application/vnd.sdmx.schema+xml;version=3.1.0",
+        "application/vnd.sdmx.structure+json;version=1.0.0",
+        "application/vnd.sdmx.structure+json;version=2.0.0",
+        "application/vnd.sdmx.structure+json;version=2.1.0",
+        "application/vnd.sdmx.structure+xml;version=2.1",
+        "application/vnd.sdmx.structure+xml;version=3.0.0",
+        "application/vnd.sdmx.structure+xml;version=3.1.0"
+      ],
+      "query": {
+        "asOf": {
+          "multi": false,
+          "param": "asOf",
+          "type": "string"
+        },
+        "deletion": {
+          "default": false,
+          "multi": false,
+          "param": "deletion",
+          "type": "boolean"
+        },
+        "dimensionAtObservation": {
+          "multi": false,
+          "param": "dimensionAtObservation",
+          "pattern": "^[A-Za-z][A-Za-z\\d_-]*$",
+          "type": "string"
+        }
+      },
+      "resource": "schema",
+      "slots": [
+        {
+          "enum": [
+            "datastructure",
+            "metadatastructure",
+            "dataflow",
+            "metadataflow",
+            "provisionagreement",
+            "metadataprovisionagreement"
+          ],
+          "multi": false,
+          "name": "context",
+          "param": "context",
+          "type": "string"
+        },
+        {
+          "multi": false,
+          "name": "agencyID",
+          "param": "agencyID",
+          "pattern": "^[A-Za-z][A-Za-z\\d_-]*(\\.[A-Za-z][A-Za-z\\d_-]*)*$",
+          "type": "string"
+        },
+        {
+          "multi": false,
+          "name": "resourceID",
+          "param": "resourceID",
+          "pattern": "^[A-Za-z\\d_@$-]+$",
+          "type": "string"
+        },
+        {
+          "multi": false,
+          "name": "version",
+          "param": "version",
+          "pattern": "^\\+|~|(0|[1-9]\\d*[\\+~]?|[\\+~]?)\\.(0|[1-9]\\d*[\\+~]?|[\\+~]?)\\.?(0|[1-9]\\d*[\\+~]?|[\\+~]?)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+          "type": "string"
+        }
+      ]
+    },
+    "/structure/{itemSchemeType}/{agencyID}/{resourceID}/{version}/{itemID}": {
+      "literal_prefix": [
+        "structure"
+      ],
+      "media_types": [
+        "application/vnd.sdmx.structure+json;version=1.0.0",
+        "application/vnd.sdmx.structure+json;version=2.0.0",
+        "application/vnd.sdmx.structure+json;version=2.1.0",
+        "application/vnd.sdmx.structure+xml;version=2.1",
+        "application/vnd.sdmx.structure+xml;version=3.0.0",
+        "application/vnd.sdmx.structure+xml;version=3.1.0"
+      ],
+      "query": {
+        "asOf": {
+          "multi": false,
+          "param": "asOf",
+          "type": "string"
+        },
+        "detail": {
+          "default": "full",
+          "enum": [
+            "full",
+            "allstubs",
+            "referencestubs",
+            "allcompletestubs",
+            "referencecompletestubs",
+            "referencepartial",
+            "raw"
+          ],
+          "multi": false,
+          "param": "structDetail",
+          "type": "string"
+        },
+        "references": {
+          "enum": [
+            "none",
+            "parents",
+            "parentsandsiblings",
+            "ancestors",
+            "children",
+            "descendants",
+            "all",
+            "datastructure",
+            "metadatastructure",
+            "categoryscheme",
+            "conceptscheme",
+            "codelist",
+            "hierarchy",
+            "hierarchyassociation",
+            "agencyscheme",
+            "dataproviderscheme",
+            "dataconsumerscheme",
+            "organisationunitscheme",
+            "dataflow",
+            "metadataflow",
+            "reportingtaxonomy",
+            "provisionagreement",
+            "structureset",
+            "process",
+            "categorisation",
+            "dataconstraint",
+            "metadataconstraint",
+            "transformationscheme",
+            "rulesetscheme",
+            "userdefinedoperatorscheme",
+            "customtypescheme",
+            "namepersonalisationscheme",
+            "namealiasscheme",
+            "valuelist",
+            "structuremap",
+            "representationmap",
+            "conceptschememap",
+            "categoryschememap",
+            "organisationschememap",
+            "reportingtaxonomymap"
+          ],
+          "multi": true,
+          "param": "references",
+          "type": "string"
+        }
+      },
+      "resource": "structure",
+      "slots": [
+        {
+          "enum": [
+            "conceptscheme",
+            "codelist",
+            "categoryscheme",
+            "agencyscheme",
+            "dataproviderscheme",
+            "dataconsumerscheme",
+            "organisationunitscheme",
+            "transformationscheme",
+            "rulesetscheme",
+            "userdefinedoperatorscheme",
+            "customtypescheme",
+            "namepersonalisationscheme",
+            "vtlmappingscheme",
+            "valuelist",
+            "*"
+          ],
+          "multi": false,
+          "name": "itemSchemeType",
+          "param": "itemSchemeType",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "agencyID",
+          "param": "agencies",
+          "pattern": "^\\*|[A-Za-z][A-Za-z\\d_-]*(\\.[A-Za-z][A-Za-z\\d_-]*)*$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "resourceID",
+          "param": "resourceIDs",
+          "pattern": "^\\*|[A-Za-z\\d_@$-]+$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "version",
+          "param": "versions",
+          "pattern": "^(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))(,(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))))*)$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "itemID",
+          "param": "items",
+          "type": "string"
+        }
+      ]
+    },
+    "/structure/{structureType}/{agencyID}/{resourceID}/{version}": {
+      "literal_prefix": [
+        "structure"
+      ],
+      "media_types": [
+        "application/vnd.sdmx.structure+json;version=1.0.0",
+        "application/vnd.sdmx.structure+json;version=2.0.0",
+        "application/vnd.sdmx.structure+json;version=2.1.0",
+        "application/vnd.sdmx.structure+xml;version=2.1",
+        "application/vnd.sdmx.structure+xml;version=3.0.0",
+        "application/vnd.sdmx.structure+xml;version=3.1.0"
+      ],
+      "query": {
+        "asOf": {
+          "multi": false,
+          "param": "asOf",
+          "type": "string"
+        },
+        "detail": {
+          "default": "full",
+          "enum": [
+            "full",
+            "allstubs",
+            "referencestubs",
+            "allcompletestubs",
+            "referencecompletestubs",
+            "referencepartial",
+            "raw"
+          ],
+          "multi": false,
+          "param": "structDetail",
+          "type": "string"
+        },
+        "references": {
+          "enum": [
+            "none",
+            "parents",
+            "parentsandsiblings",
+            "ancestors",
+            "children",
+            "descendants",
+            "all",
+            "datastructure",
+            "metadatastructure",
+            "categoryscheme",
+            "conceptscheme",
+            "codelist",
+            "hierarchy",
+            "hierarchyassociation",
+            "agencyscheme",
+            "dataproviderscheme",
+            "dataconsumerscheme",
+            "organisationunitscheme",
+            "dataflow",
+            "metadataflow",
+            "reportingtaxonomy",
+            "provisionagreement",
+            "structureset",
+            "process",
+            "categorisation",
+            "dataconstraint",
+            "metadataconstraint",
+            "transformationscheme",
+            "rulesetscheme",
+            "userdefinedoperatorscheme",
+            "customtypescheme",
+            "namepersonalisationscheme",
+            "namealiasscheme",
+            "valuelist",
+            "structuremap",
+            "representationmap",
+            "conceptschememap",
+            "categoryschememap",
+            "organisationschememap",
+            "reportingtaxonomymap"
+          ],
+          "multi": true,
+          "param": "references",
+          "type": "string"
+        }
+      },
+      "resource": "structure",
+      "slots": [
+        {
+          "enum": [
+            "datastructure",
+            "metadatastructure",
+            "dataflow",
+            "metadataflow",
+            "provisionagreement",
+            "process",
+            "categorisation",
+            "dataconstraint",
+            "metadataconstraint",
+            "conceptscheme",
+            "codelist",
+            "categoryscheme",
+            "hierarchy",
+            "hierarchyassociation",
+            "agencyscheme",
+            "dataproviderscheme",
+            "dataconsumerscheme",
+            "organisationunitscheme",
+            "transformationscheme",
+            "rulesetscheme",
+            "userdefinedoperatorscheme",
+            "customtypescheme",
+            "namepersonalisationscheme",
+            "vtlmappingscheme",
+            "valuelist",
+            "structuremap",
+            "representationmap",
+            "conceptschememap",
+            "categoryschememap",
+            "organisationschememap",
+            "reportingtaxonomymap",
+            "metadataproviderscheme",
+            "reportingtaxonomy",
+            "metadataprovisionagreement",
+            "*"
+          ],
+          "multi": false,
+          "name": "structureType",
+          "param": "structureType",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "agencyID",
+          "param": "agencies",
+          "pattern": "^\\*|[A-Za-z][A-Za-z\\d_-]*(\\.[A-Za-z][A-Za-z\\d_-]*)*$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "resourceID",
+          "param": "resourceIDs",
+          "pattern": "^\\*|[A-Za-z\\d_@$-]+$",
+          "type": "string"
+        },
+        {
+          "multi": true,
+          "name": "version",
+          "param": "versions",
+          "pattern": "^(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))(,(\\+|~(\\.0){0,2}|\\*(\\.0){0,2}|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?|(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}(-(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*))(\\.(([A-Za-z-][A-Za-z0-9-]*)|([A-Za-z0-9-]+[A-Za-z-][A-Za-z0-9-]*)|(0|[1-9][0-9]*)))*)?|\\+\\.0\\.0|[1-9]\\d*(\\.\\+\\.0|\\+(\\.(0|[1-9]\\d*)){2}|\\.(0|[1-9]\\d*)(\\.\\+|\\+\\.(0|[1-9]\\d*)|\\.(0|[1-9]\\d*)\\+))|(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*)){1,2}|\\.(\\*|~)(\\.0)?|\\.(0|[1-9]\\d*)((\\*|~)(\\.(0|[1-9]\\d*))?|\\.(0|[1-9]\\d*)?(\\*|~)))))*)$",
+          "type": "string"
+        }
+      ]
+    }
+  }
+}

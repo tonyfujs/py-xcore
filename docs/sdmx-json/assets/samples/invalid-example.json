@@ -1,0 +1,83 @@
+{
+  "meta": {
+    "id": "INVALID-EXAMPLE",
+    "prepared": "2026-01-01T00:00:00Z",
+    "test": true,
+    "contentLanguages": ["en"],
+    "sender": {"id": "SDMX-JSON-SKILL"}
+  },
+  "x-comment": "Hand-made NEGATIVE fixture for validate_message.py --self-test. Every dataSet below violates a tier-1 rule that the JSON Schema alone cannot catch.",
+  "data": {
+    "structures": [
+      {
+        "name": "Deliberately abused toy structure",
+        "links": [
+          {
+            "urn": "urn:sdmx:org.sdmx.infomodel.datastructure.Dataflow=EXAMPLE:TOY(1.0.0)",
+            "rel": "dataflow"
+          }
+        ],
+        "dimensions": {
+          "dataSet": [
+            {"id": "FREQ", "keyPosition": 0, "values": [{"id": "A"}]}
+          ],
+          "series": [
+            {"id": "AREA", "keyPosition": 1, "values": [{"id": "KH"}, {"id": "LA"}]}
+          ],
+          "observation": [
+            {"id": "TIME_PERIOD", "keyPosition": 2, "values": [{"id": "2024"}, {"id": "2025"}]}
+          ]
+        },
+        "measures": {
+          "observation": [{"id": "OBS_VALUE"}]
+        },
+        "attributes": {
+          "dataSet": [],
+          "dimensionGroup": [],
+          "series": [],
+          "observation": [
+            {"id": "OBS_STATUS", "values": [{"id": "A"}]}
+          ]
+        },
+        "annotations": [],
+        "dataSets": [0, 1, 2]
+      }
+    ],
+    "dataSets": [
+      {
+        "structure": 0,
+        "action": "Overwrite",
+        "series": {
+          "5": {
+            "observations": {
+              "0": [1.0, 0]
+            }
+          }
+        }
+      },
+      {
+        "structure": 0,
+        "action": "Merge",
+        "dimensionGroupAttributes": {
+          "0:1": [null]
+        },
+        "observations": {
+          "0:0": [2.0, 4],
+          "1": [3.0, 0, 7]
+        }
+      },
+      {
+        "structure": 9,
+        "action": "Merge",
+        "series": {
+          "0": {
+            "observations": {"0": [1.0]}
+          }
+        },
+        "observations": {
+          "0": [1.0]
+        }
+      }
+    ]
+  }
+}

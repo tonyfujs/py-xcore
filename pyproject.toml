@@ -70,6 +70,23 @@ dev = [
 docs = ["great-docs==0.17.0", "quarto-cli==1.10.18"]
 release = ["python-semantic-release>=10.6,<11"]
 security = ["pip-audit>=2.10"]
+# Tooling for the as-built API description in docs/api/. Kept out of `dev` so a
+# contributor who only touches src/ does not pay for it, but installed by
+# `uv sync --all-groups` and therefore present in CI.
+#   openapi-spec-validator — conformance of docs/api/openapi.yaml itself
+#   jsonschema[format]     — captured payloads vs the spec and vs SDMX-JSON 2.0.0
+#   pyyaml                 — parsing the description
+#   httpx                  — the live contract tests in `make contract`
+# The two stub packages are required, not optional: mypy runs --strict over
+# tests/, and neither jsonschema nor pyyaml ships inline types.
+spec = [
+    "openapi-spec-validator>=0.7",
+    "jsonschema[format]>=4.18",
+    "pyyaml>=6.0",
+    "httpx>=0.28",
+    "types-PyYAML>=6.0",
+    "types-jsonschema>=4.18",
+]
 
 # ----------------------------------------------------------------------
 # Release automation — see RELEASING.md
@@ -124,6 +141,15 @@ changelog_file = "CHANGELOG.md"
 src = ["src"]
 target-version = "py311"
 line-length = 88
+# Vendored agent-skill scripts. They are verbatim third-party copies (see each
+# skill's SKILL.md and PROVENANCE.md), so linting them would mean either editing
+# code we do not own or carrying hundreds of permanent violations. docs/api/ is
+# deliberately NOT excluded — anything we write there should be linted.
+extend-exclude = [
+    "docs/openapi/",
+    "docs/sdmx-api/",
+    "docs/sdmx-json/",
+]
 
 [tool.ruff.format]
 docstring-code-format = true

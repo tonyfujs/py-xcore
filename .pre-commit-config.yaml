@@ -47,6 +47,19 @@ repos:
         entry: uv run --no-sync python -m pre_commit_hooks.trailing_whitespace_fixer
         language: system
         types: [text]
+        # Byte-verbatim trees: responses captured from the live xcore API, the
+        # vendored normative SDMX-JSON schemas, and the vendored agent skills.
+        # Their exact bytes are the point — error-malformed.txt is the literal
+        # body of a 406 that must not parse, and the PROVENANCE.md files assert
+        # the schemas are unmodified copies. Whitespace fixing falsifies both.
+        # Mirrored by `-text` in .gitattributes and `extend-exclude` in
+        # pyproject.toml's [tool.ruff].
+        exclude: |
+          (?x)^(
+            docs/api/examples/.*|
+            docs/api/schemas/.*|
+            docs/(openapi|sdmx-api|sdmx-json)/.*
+          )$
         stages: [pre-commit, pre-push, manual]
 
       - id: end-of-file-fixer
@@ -54,6 +67,19 @@ repos:
         entry: uv run --no-sync python -m pre_commit_hooks.end_of_file_fixer
         language: system
         types: [text]
+        # Byte-verbatim trees: responses captured from the live xcore API, the
+        # vendored normative SDMX-JSON schemas, and the vendored agent skills.
+        # Their exact bytes are the point — error-malformed.txt is the literal
+        # body of a 406 that must not parse, and the PROVENANCE.md files assert
+        # the schemas are unmodified copies. Whitespace fixing falsifies both.
+        # Mirrored by `-text` in .gitattributes and `extend-exclude` in
+        # pyproject.toml's [tool.ruff].
+        exclude: |
+          (?x)^(
+            docs/api/examples/.*|
+            docs/api/schemas/.*|
+            docs/(openapi|sdmx-api|sdmx-json)/.*
+          )$
         stages: [pre-commit, pre-push, manual]
 
       - id: check-yaml

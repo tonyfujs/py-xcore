@@ -8,9 +8,12 @@ modules, import them here (as below) or move ``pytest_plugins`` to a conftest.py
 at the repository root.
 """
 
+from typing import Any
+
 import pytest
 
 from tests.fixtures.fxtr_example import SAMPLE_WORDS
+from tests.fixtures.fxtr_openapi import load_spec
 
 
 @pytest.fixture
@@ -21,3 +24,14 @@ def sample_words() -> list[str]:
     tests, no matter how cheap it is to build.
     """
     return list(SAMPLE_WORDS)
+
+
+@pytest.fixture(scope="session")
+def openapi_spec() -> dict[str, Any]:
+    """The as-built xcore OpenAPI description, parsed once.
+
+    Session-scoped because it is genuinely expensive to parse and every consumer
+    treats it as read-only. Nothing in the suite mutates it; if a test ever needs
+    to, it must copy first.
+    """
+    return load_spec()

@@ -31,11 +31,15 @@ there is no path override. See `CONTRIBUTING.md` for why.
 Defined once in the `Makefile` — prefer these over retyping the underlying
 commands, and update the `Makefile` rather than inventing new invocations.
 
-- `make check` — lint + typecheck + tests with the coverage gate (what CI runs)
+- `make check` — lint + typecheck + OpenAPI validation + tests with the coverage
+  gate (what CI runs)
 - `make lint` / `make fmt` — ruff check + format check / auto-fix both
 - `make typecheck` — mypy in strict mode
 - `make test` — unit tests, no coverage gate (so `-k` works)
 - `make cov` — unit tests with coverage, gate enforced
+- `make openapi` — validate `docs/api/openapi.yaml` (offline; part of `check`)
+- `make contract` — replay every documented request against the live QA service
+  (needs network; deliberately **not** part of `check`)
 - `make docs` / `make docs-preview` — build / live-preview the docs site
 - `make audit` — pip-audit over the locked dependencies
 - `make release-dry` — show what the next release would be, changing nothing
@@ -68,11 +72,37 @@ tests/
 
 .github/workflows/  — ci, release, docs, security, pr-review
 
+docs/api/           — as-built description of the upstream xcore SDMX API
+├── openapi.yaml    — OpenAPI 3.1, what the service actually does
+├── DEVIATIONS.md   — 49 numbered deviations from SDMX 3.0, with evidence
+├── examples/       — response payloads captured verbatim from the QA service
+└── schemas/        — vendored normative SDMX-JSON 2.0.0 schemas (the baseline)
+
+docs/openapi/, docs/sdmx-api/, docs/sdmx-json/
+                    — vendored third-party agent skills; excluded from ruff
+
 great-docs.yml    — docs site config; reference.sections lists the public API
 index.qmd         — docs landing page
 user_guide/*.qmd  — narrative documentation
 SKILL.md          — API summary published for AI agents consuming this package
 ```
+
+## The Upstream API
+
+`py_xcore` wraps the SDMX service at
+`https://idpms-qa.worldbank.org/disseminate/sdmx`, which ships **no documentation
+of its own**. `docs/api/` is that documentation, reconstructed by probing.
+
+**Read `docs/api/DEVIATIONS.md` before writing client code against it.** The
+service is a partial SDMX 3.0 implementation with six behaviours that return
+wrong data with a `200` and no warning — notably `attributes`/`measures` failing
+open to discarding data, a typo'd `c[...]` dimension silently broadening the
+query to everything, and `offset` without `limit` returning nothing. Correct SDMX
+knowledge is not enough to avoid them.
+
+The baseline for "deviation" is SDMX-REST **v2.0.0** and SDMX-JSON **2.0.0**, not
+the 3.1 material bundled in `docs/sdmx-json/` — validating against 3.1 reports
+3–9 spurious errors per payload. See `docs/api/schemas/PROVENANCE.md`.
 
 ## Understanding Dependencies
 

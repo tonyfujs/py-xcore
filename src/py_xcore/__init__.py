@@ -1,4 +1,4 @@
-"""Python client to the SDMX xcore API"""
+"""Python client to the SDMX xcore API."""
 
 from importlib.metadata import PackageNotFoundError, version
 

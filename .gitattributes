@@ -1,0 +1,36 @@
+# Line-ending policy.
+#
+# `core.autocrlf = true` is set in this clone, which would rewrite LF to CRLF on
+# checkout for every text file. That is wrong here for two reasons: .editorconfig
+# pins `end_of_line = lf`, and several trees below must survive a round trip
+# byte-for-byte. Attributes beat config, so this file is the single source of
+# truth and the repo behaves identically on Windows, macOS and Linux.
+
+# Normalise to LF in the index and check out LF everywhere.
+* text=auto eol=lf
+
+# ---------------------------------------------------------------------------
+# Byte-verbatim trees — NO end-of-line conversion of any kind.
+#
+# These are captured or vendored artefacts whose exact bytes are the point:
+#   docs/api/examples/  — responses captured verbatim from the live xcore API.
+#                         error-malformed.txt in particular is the literal body
+#                         of a 406 that must NOT parse as JSON; appending a
+#                         newline changes what was actually received.
+#   docs/api/schemas/   — verbatim copies of the normative SDMX-JSON 2.0.0
+#                         schemas; PROVENANCE.md asserts they are unmodified.
+#   docs/{openapi,sdmx-api,sdmx-json}/
+#                       — vendored third-party agent skills, likewise verbatim.
+#
+# `-text` disables conversion while keeping them diffable.
+# ---------------------------------------------------------------------------
+docs/api/examples/**      -text
+docs/api/schemas/**       -text
+docs/openapi/**           -text
+docs/sdmx-api/**          -text
+docs/sdmx-json/**         -text
+
+# uv.lock is generated, but it stays diffable on purpose: CONTRIBUTING.md calls
+# it the reproducible build record, and reviewers need to read dependency
+# changes. `linguist-generated` only collapses it by default in the GitHub UI.
+uv.lock                   linguist-generated=true
