@@ -7,3 +7,7 @@ hand, and never remove the marker below: new releases are inserted directly
 underneath it.
 
 <!-- version list -->
+
+## v0.1.0 (2026-08-25)
+
+- Initial Release
