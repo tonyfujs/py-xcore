@@ -8,6 +8,7 @@ derived.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -84,6 +85,48 @@ KNOWN_SCHEMA_VIOLATION: tuple[str, str, int] = (
 #: Deliberately not a ``.json`` file: it is the literal body of a 406 and it does
 #: not parse. See D-21.
 MALFORMED_ERROR_PATH: Path = EXAMPLES_DIR / "error-malformed.txt"
+
+#: Deviations that ``openapi.yaml`` deliberately does not cite, because each is
+#: about a verb or path the description does not model at all: ``HEAD`` (D-44),
+#: ``OPTIONS`` (D-45) and the bare service root (D-48). Anything else missing is a
+#: gap — that is what :class:`TestDeviationRegister` guards.
+UNCITED_BY_DESIGN: frozenset[str] = frozenset({"D-44", "D-45", "D-48"})
+
+#: Severity labels the register's legend defines. Any other value on an entry
+#: heading is a typo, and the summary table would silently omit it.
+SEVERITIES: tuple[str, ...] = ("data-loss", "breaking", "unimplemented", "cosmetic")
+
+
+def deviation_entries() -> dict[str, str]:
+    """Parse the deviation register's entry headings.
+
+    Each heading has the shape ``### D-nn — summary · severity``.
+
+    Returns:
+        Mapping of deviation id to its severity label, in document order.
+    """
+    text = DEVIATIONS_PATH.read_text(encoding="utf-8")
+    return dict(re.findall(r"^### (D-\d{2}) — .*?· (\S+)\s*$", text, re.MULTILINE))
+
+
+def deviation_summary_table() -> dict[str, tuple[int, list[str]]]:
+    """Parse the register's summary table.
+
+    Returns:
+        Mapping of severity label to its claimed count and claimed member ids.
+    """
+    text = DEVIATIONS_PATH.read_text(encoding="utf-8")
+    rows = re.findall(
+        r"^\|\s*\*\*(" + "|".join(SEVERITIES) + r")\*\*\s*\|\s*(\d+)\s*\|([^|]*)\|",
+        text,
+        re.MULTILINE,
+    )
+    return {sev: (int(count), re.findall(r"D-\d{2}", ids)) for sev, count, ids in rows}
+
+
+def cited_deviations() -> set[str]:
+    """Deviation ids referenced anywhere in the OpenAPI description."""
+    return set(re.findall(r"D-\d{2}", SPEC_PATH.read_text(encoding="utf-8")))
 
 
 def load_spec() -> dict[str, Any]:

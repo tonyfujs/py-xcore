@@ -47,7 +47,12 @@ from tests.fixtures.fxtr_openapi import (
     QA_DATAFLOW,
     QA_TOTAL_OBSERVATIONS,
     QA_VERSION,
+    SEVERITIES,
     SPEC_PATH,
+    UNCITED_BY_DESIGN,
+    cited_deviations,
+    deviation_entries,
+    deviation_summary_table,
     load_example,
     load_sdmx_schema,
     observation_attribute_ids,
@@ -202,6 +207,53 @@ class TestCapturedExamples:
         raw = MALFORMED_ERROR_PATH.read_text(encoding="utf-8")
         with pytest.raises(json.JSONDecodeError, match="property name enclosed"):
             json.loads(raw)
+
+
+class TestDeviationRegister:
+    """Keeps DEVIATIONS.md and openapi.yaml honest about each other.
+
+    The register's counts used to be hand-maintained and its ids hand-cited, so
+    both went stale the moment an entry moved. These assertions recompute from
+    the documents themselves.
+    """
+
+    def test_every_deviation_is_cited_or_explicitly_exempt(self) -> None:
+        registered = set(deviation_entries())
+        orphans = registered - cited_deviations() - UNCITED_BY_DESIGN
+        assert not orphans, (
+            f"registered but never cited in openapi.yaml: {sorted(orphans)}. "
+            "Cite them, or add them to UNCITED_BY_DESIGN with a reason."
+        )
+
+    def test_spec_cites_no_unregistered_deviation(self) -> None:
+        dangling = cited_deviations() - set(deviation_entries())
+        assert not dangling, (
+            f"openapi.yaml cites ids the register does not define: {sorted(dangling)}. "
+            "An entry was renumbered, relocated or withdrawn."
+        )
+
+    def test_exemptions_are_all_real_entries(self) -> None:
+        # A stale exemption would silently suppress a genuine orphan.
+        registered = set(deviation_entries())
+        assert registered >= UNCITED_BY_DESIGN, sorted(UNCITED_BY_DESIGN - registered)
+
+    def test_every_entry_uses_a_defined_severity(self) -> None:
+        bad = {d: s for d, s in deviation_entries().items() if s not in SEVERITIES}
+        assert not bad, f"entries with an unknown severity label: {bad}"
+
+    @pytest.mark.parametrize("severity", SEVERITIES)
+    def test_summary_table_matches_the_entries(self, severity: str) -> None:
+        actual = sorted(d for d, s in deviation_entries().items() if s == severity)
+        table = deviation_summary_table()
+        assert severity in table, f"summary table has no {severity} row"
+        claimed_count, claimed_ids = table[severity]
+
+        assert sorted(claimed_ids) == actual, (
+            f"{severity}: table lists {sorted(claimed_ids)}, entries say {actual}"
+        )
+        assert claimed_count == len(actual), (
+            f"{severity}: table claims {claimed_count}, entries say {len(actual)}"
+        )
 
 
 #: ``(id, path, params, allowed statuses, expected Content-Type prefix, schema)``
@@ -474,3 +526,25 @@ class TestDocumentedDeviations:
         assert response.status_code == 500
         assert response.headers["content-type"].startswith("application/xml")
         assert "message" in response.json()
+
+    def test_data_defaults_to_flat_packaging(self) -> None:
+        # D-51. SDMX 3.0 expects the time dimension to be at observation level by
+        # default when the DSD has one; this service packages flat instead.
+        default = _get(DATA_PATH).json()
+        data_set = default["data"]["dataSets"][0]
+
+        assert observation_count(default) == QA_TOTAL_OBSERVATIONS
+        assert "observations" in data_set, "default response is no longer flat"
+        assert "series" not in data_set, (
+            "the service now groups by default — D-51 may be fixed; re-check it"
+        )
+
+        grouped = _get(DATA_PATH, {"dimensionAtObservation": "TIME_PERIOD"}).json()
+        assert "series" in grouped["data"]["dataSets"][0]
+
+    def test_availability_rejects_trailing_segment_omission(self) -> None:
+        # D-50. Trailing path segments are omissible per the standard, and this
+        # service honours that on /data and /structure but not on /availability.
+        assert _get("/data").status_code == 200
+        assert _get("/structure").status_code == 200
+        assert _get("/availability").status_code == 501
