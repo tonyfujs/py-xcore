@@ -1,71 +1,48 @@
 ---
 name: py-xcore
 description: >-
-  Python client to the SDMX xcore API Use when working with py-xcore: calling its
-  public API, or writing code against it.
+  Python client to the SDMX xcore API. Use when calling the xcore SDMX service at
+  idpms-qa.worldbank.org, or writing code against this package.
 ---
 
 # py-xcore
 
-Python client to the SDMX xcore API
+Python client to the SDMX xcore API.
 
-<!--
-DELETE-ME: this file documents the placeholder example module. Rewrite it for
-your own API.
+## Status
 
-great-docs auto-discovers SKILL.md from the repository root and publishes it with
-the site, so consumers' AI agents get accurate, curated usage guidance instead of
-inferring your API from its name. Keep it short and example-led — it is read by
-agents, not browsed by people.
--->
+**The client is not written yet.** `py_xcore` currently exports only the
+placeholder functions the project template shipped with (`greet`,
+`summarise_lengths`, `parse_names`); they are scaffolding, they have nothing to do
+with SDMX, and nothing should be built against them.
 
-## Installation
+What exists today is the **documentation of the upstream API**, in `docs/api/`.
+That is the useful part of this repository, and it is what the client will be
+written against.
 
-```bash
-pip install git+https://github.com/WB-DECIS/py-xcore.git
-```
+## The upstream API
 
-## Public API
+`docs/api/` is an as-built description of the SDMX service at
+`https://idpms-qa.worldbank.org/disseminate/sdmx`, reconstructed by probing
+because the service ships no documentation of its own.
 
-Everything is re-exported from the top-level `py_xcore` package.
+| File | What it is |
+|---|---|
+| `docs/api/openapi.yaml` | OpenAPI 3.1 description of what the service actually does |
+| `docs/api/DEVIATIONS.md` | Numbered deviations from SDMX 3.0, with evidence and severity |
+| `docs/api/examples/` | Response payloads captured verbatim from the live service |
+| `docs/api/schemas/` | Vendored normative SDMX-JSON 2.0.0 schemas — the baseline |
 
-### `greet(name, greeting="Hello") -> str`
+**Read `DEVIATIONS.md` before writing any code against this service.** It is a
+partial SDMX 3.0 implementation with six behaviours that return wrong data with a
+`200` and no warning — `attributes` and `measures` fail open to discarding data, a
+typo'd dimension in `c[…]` silently broadens the query to everything, `offset`
+without `limit` returns nothing, and observation-key indices shift between
+queries. Correct SDMX knowledge is not enough to avoid them.
 
-Formats a salutation. Strips surrounding whitespace from `name`. Raises
-`ValueError` if `name` is empty or whitespace-only.
-
-```python
-from py_xcore import greet
-
-greet("world")  # 'Hello, world!'
-greet("world", greeting="Hei")  # 'Hei, world!'
-```
-
-### `summarise_lengths(items) -> dict[str, int]`
-
-Maps each string in `items` to its length, preserving first-seen order.
-Accepts any iterable and consumes it once, so generators are fine. Duplicate
-items collapse to one entry.
-
-```python
-from py_xcore import summarise_lengths
-
-summarise_lengths(["alpha", "be"])  # {'alpha': 5, 'be': 2}
-```
-
-### `parse_names(raw) -> list[str]`
-
-Validates an untrusted payload (a decoded JSON body, a config value) as a list
-of strings and returns a new list. Raises `TypeError` naming the offending
-index and actual type if `raw` is not a list or an element is not a string;
-raises `ValueError` if the list is empty.
-
-```python
-from py_xcore import parse_names
-
-parse_names(["ada", "grace"])  # ['ada', 'grace']
-parse_names(["ada", 1])  # TypeError: names[1] must be a str, got int
-```
+The baseline for "deviation" is SDMX-REST **v2.0.0** and SDMX-JSON **2.0.0** — not
+the 3.1 material in `docs/sdmx-json/`, which reports 3–9 spurious errors per
+payload. See `docs/api/schemas/PROVENANCE.md`.
 
 ## Conventions worth knowing
 

@@ -32,6 +32,11 @@ first-hand re-verification pass of every entry published here. Each entry quotes
 the exact URL and the exact response. Captured payloads are in
 [`examples/`](./examples/).
 
+**Entry ids are stable, not ordered.** A `D-nn` id is assigned once and never
+reused, so entries appear in the section where they belong rather than in numeric
+order, and a relocated or withdrawn entry leaves its number retired. Do not read a
+gap or an out-of-sequence id as an error.
+
 Only one dataflow exists on the QA instance — `TN1:MILLED_RICE(1.0)`, 97
 observations, annotated `NonProductionDataflow=true`. Conclusions that depend on
 multiple artefacts existing are flagged as such.
@@ -50,14 +55,18 @@ multiple artefacts existing are flagged as such.
 | Severity | Count | Entries |
 |---|---|---|
 | **data-loss** | 6 | D-08, D-11, D-12, D-13, D-14, D-24 |
-| **breaking** | 17 | D-04, D-05, D-07, D-09, D-10, D-18, D-19, D-20, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49 |
-| **unimplemented** | 7 | D-01, D-02, D-03, D-15, D-16, D-17, D-30 |
-| **cosmetic** | 19 | D-06, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48 |
+| **breaking** | 17 | D-04, D-05, D-09, D-18, D-19, D-20, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51 |
+| **unimplemented** | 6 | D-01, D-02, D-03, D-15, D-17, D-30 |
+| **cosmetic** | 20 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48 |
 
-**Fix these six first.** They are the only ones that corrupt results silently:
-`D-11`, `D-12` (parameters that fail open to discarding data), `D-13` (a typo'd
-dimension broadens the query to everything), `D-14` (`offset` alone returns
-nothing), `D-08` (key arity unvalidated), `D-24` (index instability across pages).
+49 entries. **Fix these six first** — they are the only ones that corrupt
+results silently: `D-11`, `D-12` (parameters that fail open to discarding data),
+`D-13` (a typo'd dimension broadens the query to everything), `D-14` (`offset`
+alone returns nothing), `D-08` (over-long keys silently truncated), `D-24`
+(index instability across pages).
+
+The counts and membership above are recomputed from the entry headings by
+`tests/test_openapi_contract.py`, so they cannot drift.
 
 ---
 
@@ -135,26 +144,18 @@ Held on 5/5 attempts. Renders item queries useless on any hierarchical codelist 
 25 of 26 codes in `CL_PROVINCES` are children. Workaround: fetch the scheme and
 select client-side.
 
-### D-07 — `+` is not the OR operator in a series key · breaking
-**SDMX 3.0:** `+` is the OR/AND joiner in key and filter expressions and must be
-sent unencoded.
-**Observed:** `+` is taken literally and matches nothing; `,` is the OR operator.
+### D-08 — over-long keys are silently truncated · data-loss
+**SDMX 3.0:** trailing components may be omitted — "any dimension value omitted at
+the end of the Key is assumed as equivalent to a wildcard" (`sdmx-rest` v2.0.0
+`doc/data.md:18`). The standard says nothing about a key with **too many**
+components.
+**Observed:** the extra component is discarded and the query runs unfiltered.
 ```
-GET /data/dataflow/TN1/MILLED_RICE/1.0/ASIKHM005+ASIKHM016.TONES.A
-200  "observations": { }
-GET /data/dataflow/TN1/MILLED_RICE/1.0/ASIKHM005,ASIKHM016.TONES.A
-200  8 observations   (4 + 4 — verified arithmetically)
-```
-An SDMX-conformant client emitting `+` gets a silent empty result, not an error.
-
-### D-08 — key arity is unvalidated in both directions · data-loss
-**Observed:** too few components wildcard the remainder; too many are silently
-discarded.
-```
-GET .../1.0/ASIKHM005.TONES       -> 200, 4 obs  (missing FREQ wildcarded)
+GET .../1.0/ASIKHM005.TONES       -> 200, 4 obs  (FREQ wildcarded — REQUIRED behaviour)
 GET .../1.0/ASIKHM005.TONES.A.2014 -> 200, 4 obs  (the "2014" silently dropped)
 ```
-The second is the dangerous one. Appending a time value — the natural mistake,
+Only the second is a deviation; the first is mandated, and an earlier revision of
+this entry wrongly counted it. Appending a time value — the natural mistake,
 since `TIME_PERIOD` *is* DSD position 3 — returns the unfiltered 4-year series
 looking exactly like a successful filtered query. Filter time with
 `c[TIME_PERIOD]` instead; the key covers non-time dimensions only.
@@ -167,17 +168,19 @@ GET /data/dataflow/BOGUSAG,ALSOBOGUS/.../1.0 -> 404
 `404` only when *no* member resolves. A client cannot learn that half its request
 was ignored.
 
-### D-10 — `all` is not a wildcard; only `*` is · breaking
-**SDMX 3.0:** `*` is the 3.x wildcard (`all` was the 2.1 idiom).
-**Observed:** the service is stricter than the standard in one place and looser in
-another.
+### D-50 — `/availability` alone rejects trailing-segment omission · breaking
+**SDMX 3.0:** "Default values do not need to be supplied if they are the last
+element in the path" (`sdmx-rest` v2.0.0 `doc/availability.md`), and every
+availability path parameter defaults to `*`.
+**Observed:** the service honours that on two resources and not the third.
 ```
-GET /structure/all/*/*        -> 400 {"message":"resource \"all\" is not an artefact name"}
-GET /availability/dataflow/TN1/MILLED_RICE/1.0/all  -> 200, obs_count "0"
+GET /data          -> 200  (the whole flat dataset)
+GET /structure     -> 200  (dataflows)
+GET /availability  -> 501  {"message":"'context' param must be one or many of
+                            ['datastructure', 'dataflow', 'provisionagreement', '*']"}
 ```
-The second is worse: on `/availability` `all` is treated as a **literal code**, so
-it returns a successful-looking empty result rather than an error. Many SDMX
-clients still emit `all`.
+The `501` is doubly wrong: the omission is legal, and the error names `*` as an
+acceptable value while `D-15` records that `*` is refused when actually supplied.
 
 ### D-06 — `dimensionAtObservation=AllDimensions` has four undocumented side effects · cosmetic
 The default `/data` response is already flat with `AllDimensions`-style keys, so
@@ -191,16 +194,49 @@ internal code path:
 | `limit=0` status | `200` | `206` |
 | dimension value order | sorted | storage order |
 
-Not a standards deviation in itself, but it silently changes results and explains
-several otherwise-contradictory behaviours. Always send it explicitly.
+It also silently changes results and explains several otherwise-contradictory
+behaviours, so always send it explicitly.
+
+The *default packaging* this entry describes is a separate, genuine deviation —
+see `D-51`. An earlier revision of D-06 disclaimed it ("not a standards deviation
+in itself"); that was wrong.
+
+### D-51 — `/data` defaults to flat packaging where the standard defaults to the time dimension · breaking
+**SDMX 3.0:** `dimensionAtObservation` has no fixed default — the parameter table
+gives "Depends on DSD", and the service "is expected to default to TimeDimension,
+if the DSD has one" (`sdmx-rest` v2.0.0 `doc/data.md:23`). `TN1:MILLED_RICE(1.0)`
+has one: `TIME_PERIOD`, at DSD position 3.
+**Observed:** the default is `AllDimensions`-style flat packaging.
+```
+GET /data/dataflow/TN1/MILLED_RICE/1.0                            (no parameters)
+200  97 observations, dataSets[0].observations present, `series` ABSENT
+
+GET /data/dataflow/TN1/MILLED_RICE/1.0?dimensionAtObservation=TIME_PERIOD
+200  26 series, dimensions split series=[REF_AREA,UNIT_MEASURE,FREQ] / observation=[TIME_PERIOD]
+```
+A conformant client that omits the parameter and expects a time-series view gets a
+flat message instead — with no error, and no signal in the envelope. It must read
+`dataSets[].series` vs `dataSets[].observations` to find out.
+
+**Send `dimensionAtObservation` explicitly on every request.** That is good advice
+against this service regardless (`D-06`), but here it is the only way to get the
+packaging the standard would have given you by default.
+
+Scope note: the standard's verb is "is expected to", not MUST, so a service that
+documented a different default would be defensible. This one documents nothing.
 
 ---
 
 ## C. Query parameters
 
 ### D-11 — `attributes` fails open to discarding data · data-loss
-**SDMX 3.0:** `attributes` ∈ `dsd | msd | dataset | series | obs | all | none`,
-default `all`; each selects an attachment level.
+**SDMX 3.0:** `attributes` ∈ `dsd | msd | dataset | series | obs | all | none |
+{attribute_id}`, **default `dsd`** (`sdmx-rest` v2.0.0 `doc/data.md:24` — only
+`measures` defaults to `all`). The options are not all attachment levels: `dsd`
+and `msd` select by *where the attribute is defined*, `all`/`none` are totals, and
+`{attribute_id}` names components directly. The `{attribute_id}` form is the
+sharpest untested case of the defect below — a *legal* component id may well strip
+too.
 **Observed:** binary, and any unrecognised value strips attributes silently.
 ```
 GET .../1.0                  -> attributes.observation=['SOURCE'], obs arrays len 2
@@ -210,8 +246,11 @@ GET .../1.0?attributes=obs   -> [],         len [0,1]
 GET .../1.0?attributes=TYPO  -> [],         len [0,1]     <- identical to 'obs'
 ```
 Effective rule: `∈ {all, dsd}` includes, **everything else strips**. A misspelled
-value therefore loses data with a `200` and no warning. `msd`, `series` and `obs`
-— all standard values — behave as `none`.
+value therefore loses data with a `200` and no warning.
+
+`msd` and `series` returning nothing is weak evidence: this dataflow has no
+reference-metadata attributes and no series-level attributes, so an empty result
+may simply be correct. See "Unverified surface". `obs` is the load-bearing case.
 
 `obs` deserves a fair reading. `TN1:MILLED_RICE(1.0)` declares `SOURCE` with an
 `attributeRelationship` of `dataflow`, so excluding it from an *observation-level*
@@ -308,15 +347,17 @@ The two messages contradict each other: the second advertises values the first
 refuses. The context segment is also **mandatory** here, unlike every other
 resource.
 
-### D-16 — `includeHistory` and `formatVersion` are accepted and ignored · unimplemented
-`includeHistory` **is** part of SDMX 3.0.
-```
-GET .../1.0?includeHistory=true
-200  97 observations, ONE dataSet, no validTo, no vintages
-     (differs from baseline only by the echoed query string in meta.links[0])
-```
-`formatVersion` is ignored both alone and with `format=csv`, where output is
-byte-identical (10 302 bytes, same header row) whatever version is requested.
+### D-16 — `formatVersion` is accepted and ignored · cosmetic
+`formatVersion` is part of the documented **non-normative** `format=` extension
+(v2.0.0 `doc/extend.md`: "not a normative part of the standard"), so this is an
+extension defect rather than missing standard surface — the same class as `D-29`.
+
+Ignored both alone and alongside `format=csv`, where the output is byte-identical
+(10 302 bytes, same header row) whatever version is requested.
+
+`includeHistory` **is** SDMX 3.0 surface, but this fixture cannot test it — see
+"Unverified surface". An earlier revision filed it here as "accepted and ignored";
+that conclusion was not supported by the evidence.
 
 ### D-17 — `/availability?updatedAfter=` is format-validated then ignored · unimplemented
 ```
@@ -359,8 +400,22 @@ On `/structure`, `format=xml` returns `500` instead — see `D-31`.
 
 ## D. Status codes and the error model
 
+**The normative requirement, stated once.** SDMX-JSON 2.0.0 defines an error
+message precisely: a top-level **`errors[]`** array of status-message objects,
+each with a **required numeric `code`** (data schema `:25-29,187-194`; structure
+schema `:399-437`). The member is `errors`; `statusInformation` appears in neither
+2.0.0 schema.
+
+Measured against that: **no error body this service emits is a conformant
+SDMX-JSON error message.** `{"message": …}` is the wrong container, it carries no
+machine-readable code, and one shape (`D-21`) is not parseable JSON at all. Every
+entry below is a consequence of that single fact.
+
 ### D-19 — empty results are `200`/`206`, never `204`; `206` does not mean truncation · breaking
-**SDMX 3.0:** `204 No Content` for a query that matches nothing.
+**SDMX 3.0:** a query that matches nothing **should** return `204 No Content` — a
+recommendation, not a requirement. Neither `206` nor `Content-Range` appears
+anywhere in SDMX-REST at any version, so the paging half below is measured against
+HTTP semantics, not SDMX.
 **Observed:** `204` was never produced by any probe. An empty result is `200` with
 `"observations": {}` and a complete envelope.
 
@@ -378,15 +433,23 @@ the total: `values undefined-NaN/undefined`, `values 0-969/97`, `values 0--1/97`
 `values 90-99/97` for 7 rows. No single formula fits. **Derive counts from the
 payload.** It is deliberately not described in `openapi.yaml`.
 
-### D-20 — `400` where SDMX specifies `404`, and the whole `/registration` family is unrouted · breaking
+### D-20 — `400` where SDMX specifies `404` · breaking
+**SDMX 3.0:** `404` is normative surface — `api/sdmx-rest.yaml:23` merges a `'404'`
+response into all eight GET operations via `x-commons.common_responses`, defined at
+`components.responses` (`:807`).
+**Observed:** an unknown first path segment is a `400`, whatever follows it.
 ```
-GET /registration/id/1              -> 400 {"message":"resource \"registration\" is not an artefact name"}
-GET /registration/provider/TN1/all  -> 400 (identical)
-GET /nosuchresource/dataflow/...    -> 400 (identical pattern)
+GET /nosuchresource/dataflow/TN1/MILLED_RICE/1.0
+400  {"message":"resource \"nosuchresource\" is not an artefact name"}
 ```
 The server never looks past segment 1, so it cannot distinguish "a resource I have
 not implemented" (`501`) from "not a resource at all" (`400`) from "artefact does
 not exist" (`404`).
+
+Scope note: `/registration` returns the same `400`, but that is **not** counted
+here. The resource does not exist in SDMX-REST v2.0.0 — it was introduced at
+v2.1.0 (which still targets SDMX 3.0) — so against this register's baseline there
+is nothing for the service to have implemented. See "What is not a deviation".
 
 ### D-21 — some error bodies are not valid JSON · breaking
 **The single most important entry for a client author.** The `/data`
@@ -437,7 +500,10 @@ return the byte-identical 23-byte body:
 ```
 {"message":"Not Found"}
 ```
-A client cannot report which part of the request was wrong.
+A client cannot report which part of the request was wrong — and, per the section
+preamble, has no `code` to branch on either. Severity is `breaking` on that
+grounding: the normative envelope exists precisely so a client can discriminate,
+and here there is nothing to discriminate with.
 
 ### D-31 — `/structure?format=xml` returns `500` with a mismatched `Content-Type` · breaking
 ```
@@ -479,8 +545,10 @@ the query that returns everything.
 ### D-27 — `/availability` never returns an SDMX media type · cosmetic
 Always bare `application/json`.
 
-### D-47 — `Accept: …data+json;version=1.0.0` silently changes the payload shape · breaking
-The response `data` object switches from `structures` (an array, SDMX-JSON 2.x) to
+### D-47 — the SDMX-JSON 1.0 payload shape is served unlabelled · breaking
+Serving the 1.0 shape for `Accept: application/vnd.sdmx.data+json;version=1.0.0` is
+*correct* negotiation — it is a registered format. The deviation is that the switch
+is **unlabelled**: the response `data` object switches from `structures` (an array, SDMX-JSON 2.x) to
 `structure` (a single object, SDMX-JSON 1.0) — **with no change to any response
 header.** Both are labelled `application/json`. A client must sniff
 `data.structures` vs `data.structure` to know what it received.
@@ -521,7 +589,13 @@ gzip, by contrast, works correctly end to end (`Content-Encoding: gzip`,
 ### D-36 — `Accept-Language` is cosmetic and misleading · cosmetic
 `meta.contentLanguages` echoes whatever was requested — including a nonexistent
 `zz` — while the payload stays English (`names={"en": "Milled rice"}` in every
-case). No `406` for an unsatisfiable language.
+case).
+
+The normative hook is not the missing `406` — that rule lives in a non-normative
+extension. It is the field's own definition: SDMX-JSON 2.0.0 defines
+`meta.contentLanguages` as the languages **used anywhere in the message** (data
+schema `:61`). Echoing a language the payload does not contain — `zz` included —
+contradicts the definition outright.
 **Read the keys of a `names` object; never trust `meta.contentLanguages`.**
 
 ### D-48 — no service root or discovery document; the root leaks a JS `undefined` · cosmetic
@@ -609,14 +683,21 @@ independent of the standard.
 ### D-32 — schema self-description is wrong on every response · cosmetic
 | Endpoint | `$schema` | `meta.schema` |
 |---|---|---|
-| `/data` | `json.sdmx.org/2.1/…` | `raw.githubusercontent.com/…/2.0.0/…` |
-| `/structure` | `json.sdmx.org/2.1/…` | same, while the header says `version=2.0.0` |
-| `/availability` | *(absent)* | names the **data**-message schema for a **constraint** body |
+| `/data` | `json.sdmx.org/2.1/…data-schema.json` | `raw.githubusercontent.com/…/`**`master`**`/data-message/tools/schemas/2.0.0/…` |
+| `/structure` | `json.sdmx.org/2.1/…structure-schema.json` | identical to `$schema` |
+| `/availability`, `/metadata` alias | *(absent)* | `raw.githubusercontent.com/…/`**`sdmx3.0.0`**`/data-message/…` — a **data** schema for a **constraint** body |
 
-Two different versions are declared in one document, and **the URL `/data`
-advertises is a 404** — that path does not exist on the `sdmx3.0.0` branch. No
-schema declaration on this API is usable. Version-detect structurally instead
-(`data.structures` array ⇒ 2.x; `data.structure` object ⇒ 1.0).
+Three distinct values, not one. Two independent defects:
+
+- **`/data` declares two different versions in one document** — `$schema` says 2.1,
+  `meta.schema` says 2.0.0. `/structure` does not: its two URLs agree.
+- **Both `raw.githubusercontent.com` URLs are dead** — `master` and `sdmx3.0.0`
+  alike return `404` (checked 2026-08-26). The `/data` value is a faithful echo of
+  the normative 2.0.0 schema's own declared `id`; upstream moved the file, so this
+  half is inherited rather than invented.
+
+No schema declaration on this API is usable. Version-detect structurally instead
+(`data.structures` array ⇒ 2.x; `data.structure` object ⇒ 1.0 — see `D-47`).
 
 ### D-40 — `contentConstraints` on `/structure` vs `dataConstraints` on `/availability` · cosmetic
 The same artefact type is returned under two different array names by two
@@ -638,8 +719,28 @@ Related: an **empty** availability result pins the range to the 1970 epoch
 (`1970-01-01T00:00:00.000` … `1970-01-01T00:00:00.999`) with `obs_count "0"`.
 That is a sentinel — never display it as a real date range.
 
-### D-42 — `cubeRegions[]` carries both `isIncluded` and `include` · cosmetic
-Duplicated legacy and current spellings on the same object. Read `isIncluded`.
+### D-42 — `cubeRegions[]` carries a non-normative `isIncluded` alongside `include` · cosmetic
+**Read `include`, and fall back to `isIncluded` only when it is absent.**
+
+`include` is the normative key: SDMX-JSON 2.0.0 defines it on `CubeRegionType`
+(the `cubeRegions[]` item, with `"default": true`) and on `CubeRegionKeyType`
+(the `keyValues[]` item). `isIncluded` is defined at exactly one place in the
+whole schema — `DataKeySetType` — which is a different type. 2.1 is identical.
+
+Three consequences, in order of how much they cost:
+
+1. `isIncluded` is the key SDMX-JSON **2.1 will reject**, because 2.1 closes these
+   objects with `unevaluatedProperties: false`. A client keyed on it breaks on the
+   service's next upgrade.
+2. Only `include` carries `"default": true`. A client reading `isIncluded` also
+   loses the defaulting rule and has to invent one.
+3. The two are **not** always emitted together. Of the three constraints in
+   `examples/structure-references-all.json`, the third carries `isIncluded`
+   alone — so a client keyed on `include` still needs the fallback.
+
+Earlier revisions of this register advised reading `isIncluded`. That was wrong;
+`openapi.yaml` carried the same inversion in its `x-sdmx-vendor-extension` marker.
+Both are corrected.
 
 ### D-43 — `dataConstraints[].agencyID` is hardcoded to `"SDMX"` · cosmetic
 Not the owning agency of the dataflow (`TN1`). Also `name`
@@ -658,12 +759,15 @@ not, against the SDMX 3.0 baseline.
 
 | Not a deviation | Why |
 |---|---|
-| `isSequence` / `isMultiLingual` on a time-dimension format | Legal in SDMX-JSON 2.0.0; removed in 2.1. |
-| `type: "Dimension"` / `"TimeDimension"` on DSD components | Same — 2.0.0 only. |
-| `position` on `timeDimension` | Same — 2.0.0 only. |
-| `action: "Information"` on a dataSet | Legal in 2.0.0; deprecated in 2.1 in favour of `Merge`. |
+| `isSequence` / `isMultiLingual` on a time-dimension format | **Tolerated, not defined.** Both keys exist in 2.0.0 *and* 2.1, on the same four text-format definitions — but never on `TimeTextFormatType`, which is where the service emits them. 2.0.0 accepts them only because it leaves objects open; 2.1 rejects them via `unevaluatedProperties: false`. |
+| `type: "Dimension"` / `"TimeDimension"` on DSD components | **Tolerated, not defined.** A component `type` property exists in *neither* version. Same open-object mechanism. |
+| `position` on `timeDimension` | **Tolerated, not defined.** `position` is defined on `DimensionType` at *both* versions and on `TimeDimensionType` at *neither*. Same mechanism. |
+| `action: "Information"` on a dataSet | Legal in 2.0.0; deprecated in 2.1 in favour of `Merge`. (2.1 *retains* it in the enum — deprecation is stated in the SDMX-JSON 2.1 field guide, not by a schema keyword.) |
+| The `/registration` family being unrouted | **`/registration` is not in SDMX-REST v2.0.0.** `doc/registration.md` does not exist at that tag, which declares 8 paths across 5 resources. The resource arrived at v2.1.0. Its `400` is still worth knowing (`D-20` covers the status-code shape), but it is not a missing v2.0.0 feature. |
 | `asOf` returning `404` | **`asOf` does not exist in SDMX 3.0.** Introduced in SDMX-REST 2.2.x. Still a trap (it neither works nor is ignored), but not a deviation. |
-| `limit`, `offset`, `sort` | Not in SDMX-REST 2.0.0 either — vendor extensions. Their defects are listed as extension defects (`D-14`, `D-23`). |
+| `limit`, `offset`, `sort`, `reportingYearStartDay` | Post-baseline standard surface, first appearing in SDMX-REST **2.2.x** — zero occurrences across the whole v2.0.0 tag. Not "vendor extensions": they are the same standard, a later revision. Their defects are listed as extension defects (`D-14`, `D-23`). |
+| `+` not acting as OR inside a key (was `D-07`) | At v2.0.0 the key is a `style: simple` array: `,` separates whole keys, and `+` has **no key semantics at all** (it is the AND joiner *inside* `c[…]`, and OR only for `providerRef`). A literal non-match is correct. v2.0.0 states no key-encoding rule either way, so "must be sent unencoded" had no normative basis. |
+| `all` rejected as an artefact type, and literal inside a key (was `D-10`) | Both responses are conformant. `all` is not in the v2.0.0 `structureType` enum, so `400` is right; in `/availability/…/1.0/all` the token lands in the `{key}` slot, where the grammar makes it a literal dimension value, so an empty match is right. A **legacy-client compatibility trap** — many SDMX 2.1 clients still emit `all` — but not a deviation. (That same empty response *is* non-conformant, for reasons already registered: `D-49` and `D-41`.) |
 | `detail` having no effect under `references=none` | **Correct SDMX semantics.** `detail` controls artefact depth; `references` controls artefact set. A stub request with no references legitimately equals `full`. |
 | `mode=exact` / `mode=available` | Correctly implemented, with a properly enforced enum. |
 | `references` on `/structure` | Fully correct: `parentsandsiblings ⊃ parents`, `descendants ⊃ children`, `all = parentsandsiblings ∪ descendants`. |
@@ -692,9 +796,14 @@ Probing them requires explicit authorization to write to the QA instance.
 
 **Other gaps**, all consequences of the single-dataflow QA fixture:
 
+- `includeHistory` — **untestable on this fixture, not shown to be ignored.** A
+  probe returns one dataSet with `validFrom` present and `validTo` absent, which is
+  exactly what a conformant service returns for data disseminated once. Settling it
+  needs a dataflow with two or more disseminations, or a revised observation.
 - `detail=referencepartial`, `detail=partialraw`, `references=ancestors` — leaked
   by error messages, never sent.
-- `reportingYearStartDay` — untested on `/data` and `/availability`.
+- `reportingYearStartDay` — never sent. Not v2.0.0 surface either (it arrives in
+  SDMX-REST 2.2.x), so it is listed here only for completeness.
 - Whether `allcompletestubs` differs from `allstubs` — unfalsifiable on
   single-language data, since they differ only by carrying all language variants.
 - Whether `attributes=series` is correctly honoured or merely falls through to the

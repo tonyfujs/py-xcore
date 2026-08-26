@@ -11,8 +11,10 @@ info:
     service **actually does**, not what SDMX 3.0 says it should do.
 
     Every deviation from the SDMX 3.0 REST standard is catalogued in
-    [`DEVIATIONS.md`](./DEVIATIONS.md) and cross-referenced from the affected
-    operation or parameter via the `x-sdmx-deviation` extension.
+    [`DEVIATIONS.md`](./DEVIATIONS.md). Operations carry machine-readable
+    `x-sdmx-deviation` lists; parameters and schema properties cite `D-nn` ids in
+    their prose instead. A test asserts that every registered id is either cited
+    here or listed as deliberately uncited.
 
     ## Read this before writing a client
 
@@ -51,9 +53,21 @@ info:
        `/data` and `/availability` always return bare `application/json`, never an
        SDMX media type. `/structure` returns
        `application/vnd.sdmx.structure+json;version=2.0.0` — except the wildcard
-       artefact-type query, which returns bare `application/json`. Content
-       negotiation is effectively absent: `Accept: application/pdf` returns `200`
-       with JSON. See `D-25` through `D-28`.
+       artefact-type query, which returns bare `application/json`. Negotiation is
+       *almost* absent — `Accept: application/pdf` returns `200` with JSON rather
+       than `406` — but **two `Accept` values do change the response**, and neither
+       changes a header:
+
+       - `application/vnd.sdmx.data+csv;version=2.0.0` → SDMX-CSV. The exact vendor
+         string is required; generic `text/csv` does nothing. `?format=csv` is the
+         easier trigger.
+       - `application/vnd.sdmx.data+json;version=1.0.0` → the **SDMX-JSON 1.0**
+         payload shape, where `data.structure` is a single object instead of
+         `data.structures` being an array (`D-47`).
+
+       So a client cannot trust `Content-Type` to tell it what it received. Sniff
+       the body: `data.structures` array ⇒ 2.x, `data.structure` object ⇒ 1.0.
+       See `D-25` through `D-28`, `D-46` and `D-47`.
 
     7. **Empty results are `200` or `206`, never `204`.** A `206` here does *not*
        mean truncation — a genuinely truncating `limit=2` returns `200`. Do not
@@ -71,7 +85,11 @@ info:
 
     ## Scope of this document
 
-    All six SDMX 3.0 read resources are described. Three are implemented
+    All five SDMX 3.0 read resources are described — `/data`, `/structure`,
+    `/availability`, `/schema` and `/metadata`. (`/registration` appears below as
+    well, but it is **not** SDMX 3.0 surface: it arrives in SDMX-REST v2.1.0. It is
+    documented because the service answers the path, not because it owes it.)
+    Three are implemented
     (`/data`, `/structure`, `/availability`); the rest are documented with the
     error they actually return, so the gap is visible to client authors and to
     the API team. Operations carry
@@ -170,7 +188,7 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
       x-implementation-status: implemented
-      x-sdmx-deviation: [D-06, D-11, D-13, D-14, D-19, D-24, D-25]
+      x-sdmx-deviation: [D-06, D-11, D-13, D-14, D-19, D-24, D-25, D-46, D-47, D-51]
 
   /data/{context}/{agencyID}/{resourceID}/{version}/{key}:
     parameters:
@@ -228,7 +246,7 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
       x-implementation-status: implemented
-      x-sdmx-deviation: [D-07, D-08, D-09]
+      x-sdmx-deviation: [D-08, D-09, D-46, D-47]
 
   # ------------------------------------------------------------- structure ---
   /structure/{artefactType}/{agencyID}/{resourceID}/{version}:
@@ -269,7 +287,7 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
       x-implementation-status: partial
-      x-sdmx-deviation: [D-04, D-10, D-26, D-31]
+      x-sdmx-deviation: [D-04, D-26, D-31]
 
   /structure/{artefactType}/{agencyID}/{resourceID}/{version}/{itemID}:
     parameters:
@@ -337,12 +355,14 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/BadParameterValue'
         '501':
           $ref: '#/components/responses/NotImplemented'
         default:
           $ref: '#/components/responses/UnexpectedError'
       x-implementation-status: partial
-      x-sdmx-deviation: [D-15, D-16, D-17, D-30]
+      x-sdmx-deviation: [D-15, D-16, D-17, D-30, D-50]
 
   /availability/{context}/{agencyID}/{resourceID}/{version}/{key}:
     parameters:
@@ -380,6 +400,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/BadParameterValue'
         '501':
           $ref: '#/components/responses/NotImplemented'
         default:
@@ -417,6 +439,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/BadParameterValue'
         '501':
           $ref: '#/components/responses/NotImplemented'
         default:
@@ -725,7 +749,7 @@ components:
         the segment rather than using `+`.
       schema:
         type: string
-        pattern: '^(\*|~|[0-9]+(\.[0-9]+){1,2}\+?)$'
+        pattern: '^(\*|~|\+|[0-9]+(\.[0-9]+){1,2})$'
         examples: ["1.0"]
 
     SeriesKey:
@@ -744,8 +768,11 @@ components:
         - `,` is **OR** within a component — `ASIKHM005,ASIKHM016` returns the
           union (verified: 4 + 4 = 8 observations)
         - `*` alone matches everything
-        - **`+` is NOT OR.** It is taken as a literal character and matches
-          nothing, returning `200` with an empty observations map (`D-07`)
+        - **`+` is NOT OR here.** It is taken as a literal character and matches
+          nothing, returning `200` with an empty observations map. This is
+          conformant — at the SDMX-REST v2.0.0 baseline `+` has no key semantics
+          (it is the AND joiner inside `c[…]`) — but it catches clients that
+          assume otherwise
 
         Arity is unvalidated in both directions (`D-08`).
       schema:
@@ -759,8 +786,10 @@ components:
       required: true
       description: |
         SDMX artefact type, or `*` for all. **`all` is rejected** with
-        `400 resource "all" is not an artefact name` — only `*` works, which is
-        the reverse of what most SDMX clients emit (`D-10`).
+        `400 resource "all" is not an artefact name` — only `*` works. That is
+        conformant (`all` is not in the v2.0.0 `structureType` enum; it was the
+        SDMX 2.1 idiom), but it is the reverse of what many older SDMX clients
+        emit, so it is worth stating.
 
         Three response classes, which a client must distinguish:
 
@@ -852,6 +881,11 @@ components:
 
         **The only parameter on this service that rejects a bad value** — an
         unknown dimension returns `406` (with a malformed body, see `D-21`).
+
+        **Send it explicitly on every request.** Omitted, the service packages
+        flat, where SDMX 3.0 expects the time dimension when the DSD has one
+        (`D-51`) — a conformant client that omits it silently gets a different
+        shape than the standard promises.
       schema:
         type: string
         examples: [AllDimensions]
@@ -875,10 +909,12 @@ components:
         `SOURCE` under `attributes.observation`. The message and the DSD disagree
         with each other; that inconsistency, not the filtering, is the defect.
 
-        SDMX 3.0 default is `all`, which matches the observed behaviour.
+        SDMX 3.0's default is **`dsd`** (`sdmx-rest` v2.0.0 `doc/data.md:24`), not
+        `all` — and the standard also allows `{attribute_id}` to name components
+        directly, which is untested here and may strip too.
       schema:
         type: string
-        default: all
+        default: dsd
         examples: [all]
     Measures:
       name: measures
@@ -1196,11 +1232,16 @@ components:
         This service never returns `204` (`D-19`).
 
         The `Content-Type` is bare `application/json`, never an SDMX data media
-        type (`D-25`).
+        type (`D-25`) — **including when the body is the SDMX-JSON 1.0 shape**. If
+        the request carried `Accept: application/vnd.sdmx.data+json;version=1.0.0`,
+        the body is a `DataMessage10` and nothing in the headers says so (`D-47`).
+        Sniff `data.structures` (array, 2.x) vs `data.structure` (object, 1.0).
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/DataMessage'
+            oneOf:
+              - $ref: '#/components/schemas/DataMessage'
+              - $ref: '#/components/schemas/DataMessage10'
           examples:
             flat:
               summary: 97 observations, flat presentation
@@ -1594,8 +1635,8 @@ components:
         `id` → `value` → `values` → `name`: coded components carry `id`, non-coded
         ones carry `value`, multi-valued ones carry `values`.
 
-        **A `values` array may contain `null` entries** — an observation
-        referencing that index means "no value reported".
+        (The null-entry rule belongs to `Component.values`, the array observations
+        index into — not to this object.)
       properties:
         id:
           type: string
@@ -1670,27 +1711,67 @@ components:
         values:
           type: array
           items:
-            $ref: '#/components/schemas/ComponentValue'
+            anyOf:
+              - $ref: '#/components/schemas/ComponentValue'
+              - type: 'null'
           description: |
             Present ⇒ the component is referenced **by index into this array**
             from `observations`. Absent ⇒ values appear literally in place.
             Dimensions always have it; measures and attributes vary.
+
+            **Entries may be `null`.** The normative `compValues` — the array
+            behind a measure's or attribute's `values` — has an explicit null
+            branch; an observation referencing that index means "no value
+            reported". Dimension values (`dimValues`) have no null branch.
+
+            A decoder must keep null entries in place. Dropping them shifts every
+            subsequent index and silently mis-decodes the whole message — the
+            `D-24` failure mode, reached by a different route. No captured payload
+            exercises this, because `TN1:MILLED_RICE(1.0)` has no component with a
+            nullable `values` array.
         isTimeDimension:
           type: boolean
           description: Vendor convenience flag, not defined by SDMX-JSON.
           x-sdmx-vendor-extension: true
 
-    ComponentsByLevel:
+    DimensionsByLevel:
       type: object
-      title: ComponentsByLevel
+      title: DimensionsByLevel
       description: |
-        Components grouped by the level they are attached to in *this message*.
+        Dimensions grouped by the level they are attached to in *this message*.
         The placement reflects the query (notably `dimensionAtObservation`), not
         the DSD.
 
-        **All four keys are always present on `attributes`**, emptied rather than
-        removed — verified under `attributes=obs`, which returns
+        **There is no `dimensionGroup` level for dimensions.** SDMX-JSON 2.0.0
+        closes `structure.dimensions` at exactly these three keys
+        (`additionalProperties: false`); only `structure.attributes` adds a fourth.
+      properties:
+        dataSet:
+          type: array
+          items:
+            $ref: '#/components/schemas/Component'
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/Component'
+        observation:
+          type: array
+          items:
+            $ref: '#/components/schemas/Component'
+
+    AttributesByLevel:
+      type: object
+      title: AttributesByLevel
+      description: |
+        Attributes grouped by the level they are attached to in *this message*.
+
+        **All four keys are always present**, emptied rather than removed —
+        verified under `attributes=obs`, which returns
         `{dataSet: [], series: [], dimensionGroup: [], observation: []}`.
+
+        `dimensionGroup` is normative here and only here. It is **not** a 2.1
+        addition — SDMX-JSON 2.0.0 already defines it, and every captured payload
+        emits it — so do not remove it when reconciling against a 3.1 reference.
       properties:
         dataSet:
           type: array
@@ -1739,9 +1820,9 @@ components:
         descriptions:
           $ref: '#/components/schemas/LocalisedText'
         dimensions:
-          $ref: '#/components/schemas/ComponentsByLevel'
+          $ref: '#/components/schemas/DimensionsByLevel'
         attributes:
-          $ref: '#/components/schemas/ComponentsByLevel'
+          $ref: '#/components/schemas/AttributesByLevel'
         measures:
           $ref: '#/components/schemas/MeasuresByLevel'
         annotations:
@@ -1907,6 +1988,46 @@ components:
             type: object
           description: Defined by SDMX-JSON but never observed on this service.
 
+    DataMessage10:
+      type: object
+      title: DataMessage10
+      description: |
+        The **SDMX-JSON 1.0** data message (SDMX 2.1), returned only when the
+        request carries `Accept: application/vnd.sdmx.data+json;version=1.0.0`
+        (`D-47`).
+
+        It differs from `DataMessage` in one load-bearing way: `data.structure` is
+        a **single object**, where 2.x has a `data.structures` **array**. That is
+        also the only way to tell the two apart — the response headers are
+        identical, so this is the discriminator a client must use.
+
+        Modelled shallowly on purpose. It exists so a generated client can
+        recognise the shape rather than mis-parse it; this project targets the
+        2.0.0 message, and nothing here should encourage requesting 1.0.
+      properties:
+        $schema:
+          type: string
+        meta:
+          $ref: '#/components/schemas/Meta'
+        data:
+          type: object
+          properties:
+            structure:
+              type: object
+              description: Singular, and an object — the 1.0 marker.
+            dataSets:
+              type: array
+              items:
+                type: object
+          required: [structure]
+        errors:
+          type: array
+          items:
+            type: object
+          description: |
+            Defined by SDMX-JSON but never observed on this service — errors
+            come back as a bare `{"message": …}` object instead (`D-21`).
+
     MaintainableArtefact:
       type: object
       title: MaintainableArtefact
@@ -2027,6 +2148,9 @@ components:
           type: array
           items:
             type: object
+          description: |
+            Defined by SDMX-JSON but never observed on this service — errors
+            come back as a bare `{"message": …}` object instead (`D-21`).
 
     TimePeriodBound:
       type: object
@@ -2045,10 +2169,21 @@ components:
     TimeRange:
       type: object
       title: TimeRange
+      description: |
+        Reduced from the normative `TimeRangeValueType`, which is a `oneOf` over
+        three mutually exclusive shapes: `{afterPeriod}`, `{beforePeriod}`, or
+        `{startPeriod, endPeriod}` with **both required**. Only the third has ever
+        been observed from this service, so the bounds are modelled as optional
+        siblings rather than as a discriminated union; the other two are declared
+        so a client that meets them has somewhere to put them.
       properties:
         startPeriod:
           $ref: '#/components/schemas/TimePeriodBound'
         endPeriod:
+          $ref: '#/components/schemas/TimePeriodBound'
+        afterPeriod:
+          $ref: '#/components/schemas/TimePeriodBound'
+        beforePeriod:
           $ref: '#/components/schemas/TimePeriodBound'
 
     KeyValue:
@@ -2091,14 +2226,20 @@ components:
       type: object
       title: CubeRegion
       properties:
-        isIncluded:
-          type: boolean
-          description: Read this one.
         include:
           type: boolean
+          default: true
           description: |
-            Duplicate legacy spelling of `isIncluded`, emitted on the same object
-            (`D-42`). Prefer `isIncluded`.
+            **Read this one.** The normative key: SDMX-JSON 2.0.0 defines `include`
+            on `CubeRegionType` with `default: true`, and on `CubeRegionKeyType`
+            for `keyValues[]` entries.
+        isIncluded:
+          type: boolean
+          description: |
+            Non-normative duplicate of `include` (`D-42`). Defined nowhere in
+            SDMX-JSON except on `DataKeySetType`, a different type, so SDMX-JSON
+            2.1 will reject it. Use only as a fallback: one of the three captured
+            constraints emits `isIncluded` alone, and it carries no `default`.
           x-sdmx-vendor-extension: true
         keyValues:
           type: array
@@ -2109,29 +2250,65 @@ components:
       type: object
       title: DataConstraint
       description: |
-        An autogenerated actual-data constraint. This is what `/availability`
-        returns.
+        An autogenerated actual-data constraint.
 
-        **`agencyID` is hardcoded to `"SDMX"`**, not the owning agency of the
-        dataflow (`D-43`), and `name` differs from `names.en`
-        (`"Autogenerated data constraints"` vs
-        `"Autogenerated content constraint"`).
+        **This schema backs two different endpoints, which do not agree**, so read
+        the per-property notes rather than assuming one shape:
+
+        - `/availability` (and its `/metadata` alias) — `agencyID` is hardcoded to
+          `"SDMX"` and `name` differs from `names.en` (`D-43`).
+        - `/structure`, under `contentConstraints` — the same artefacts come back
+          with the *correct* `agencyID` (`TN1`), `name == names.en`, and an extra
+          `datasetId`. Whatever generates the availability response is a second
+          code path, and it is the one that is wrong.
       properties:
         id:
           type: string
         agencyID:
           type: string
-          description: Always `SDMX`, regardless of the dataflow's real agency.
+          description: |
+            `"SDMX"` on `/availability` regardless of the dataflow's real agency
+            (`D-43`); the owning agency on `/structure`. Do not rely on it to
+            identify the artefact — use `constraintAttachment`.
         version:
           type: string
         name:
           type: string
+          description: |
+            Differs from `names.en` on `/availability` (`"Autogenerated data
+            constraints"` vs `"Autogenerated content constraint"`); they agree on
+            `/structure`.
         names:
           $ref: '#/components/schemas/LocalisedText'
         role:
           type: string
         type:
           type: string
+          description: |
+            `"Actual"` in every capture. Not a normative `DataConstraint`
+            property at SDMX-JSON 2.0.0 — tolerated only because the object is
+            open.
+          x-sdmx-vendor-extension: true
+        datasetId:
+          type: string
+          description: |
+            Internal identifier of the backing dataset, emitted only on
+            `/structure` constraints and not on all of them (2 of 3 captured).
+            Non-normative, and the same information-disclosure concern as
+            `D-38`.
+          x-sdmx-vendor-extension: true
+        isFinal:
+          type: boolean
+          description: |
+            Emitted here as on every maintainable artefact, and not defined by
+            SDMX-JSON 2.0.0 (`D-39`).
+          x-sdmx-vendor-extension: true
+        validFrom:
+          type: string
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
         annotations:
           type: array
           items:
@@ -2174,3 +2351,6 @@ components:
           type: array
           items:
             type: object
+          description: |
+            Defined by SDMX-JSON but never observed on this service — errors
+            come back as a bare `{"message": …}` object instead (`D-21`).
