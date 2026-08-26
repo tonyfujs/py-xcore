@@ -1,7 +1,19 @@
 name: Release
 
 on:
-  push:
+  # Releases are gated on CI, not on the push itself. `v0.1.0` was tagged from a
+  # commit whose CI could never pass, because nothing connected the two — and the
+  # release commit carries `[skip ci]`, so the released commit gets no CI run of
+  # its own either. Triggering on CI's completion means the tree being tagged is
+  # exactly a tree CI has already accepted: lint, typecheck, openapi, the full
+  # test matrix AND the build/twine check (so a broken sdist cannot reach a tag).
+  #
+  # No release loop: the version commit is pushed with `[skip ci]`, so it starts
+  # no CI run and therefore fires no workflow_run. PR builds are filtered out by
+  # `branches`, which matches CI's head_branch.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -16,9 +28,15 @@ permissions:
 jobs:
   release:
     name: Semantic release
-    # Dispatch guard: only main may release. semantic-release's branch config
-    # would refuse anything else anyway; this skips cleanly instead of failing.
-    if: github.ref_name == 'main'
+    # Two guards. Only main may release (semantic-release's branch config would
+    # refuse anything else anyway; this skips cleanly instead of failing), and a
+    # workflow_run trigger must carry a SUCCESSFUL CI conclusion. A manual
+    # workflow_dispatch bypasses the CI gate deliberately — that is the escape
+    # hatch, and it is why the dispatch input exists.
+    if: >-
+      github.ref_name == 'main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     concurrency:
       group: ${{ github.workflow }}-release-${{ github.ref_name }}
@@ -45,8 +63,13 @@ jobs:
           # token: ${{ secrets.GH_RELEASE_TOKEN }}
 
       # Guards against main having moved between the trigger and the checkout.
-      - name: Force branch to workflow sha
-        run: git reset --hard ${{ github.sha }}
+      # Under workflow_run, `github.sha` is the default branch tip rather than the
+      # commit CI ran against, so the validated sha has to come from the event
+      # payload — otherwise the gate would pass on one tree and tag another.
+      - name: Force branch to the sha CI validated
+        env:
+          VALIDATED_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: git reset --hard "$VALIDATED_SHA"
 
       # semantic-release computes its baseline from tags REACHABLE from the branch,
       # but checks "already released?" against the GLOBAL tag namespace. If a release
@@ -193,8 +216,12 @@ jobs:
           python-version: "3.11"
       - name: Build sdist and wheel
         run: uv build
+      # --only-group build + --no-install-project: checking metadata needs twine,
+      # not an installed copy of the package. Locked, so it cannot silently
+      # resolve a different twine than the one uv.lock records (SECURITY.md).
+      - run: uv sync --locked --only-group build --no-install-project
       - name: Check distribution metadata
-        run: uvx twine check dist/*
+        run: uv run --no-sync python -m twine check dist/*
       - name: Verify the wheel is importable
         run: |
           uv run --isolated --no-project --with dist/*.whl \

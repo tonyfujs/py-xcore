@@ -38,7 +38,7 @@ The site also publishes `llms.txt` and `llms-full.txt` for AI agents.
 ```bash
 uv sync --all-groups        # install everything
 make install                # also wires up the git hooks
-make check                  # lint + typecheck + tests with coverage
+make check                  # lint + typecheck + OpenAPI validation + tests with coverage
 ```
 
 Commit messages must follow [Conventional Commits](https://www.conventionalcommits.org/) —
@@ -46,6 +46,14 @@ they drive automated versioning and the changelog. A `commit-msg` hook enforces 
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and
 [RELEASING.md](RELEASING.md) for how releases are cut.
+
+## Repository home
+
+The badges, package URLs and documentation links in this repository point at
+**`WB-DECIS/py-xcore`**, which is the intended home. The git remote is currently a
+personal fork, so until the transfer happens the badges render from a repository
+that does not exist yet and the published docs live elsewhere. This is deliberate,
+not drift — please do not "fix" the URLs.
 
 ## License
 

@@ -69,10 +69,17 @@ dev = [
 # one fewer pinned third-party action in the workflow.
 docs = ["great-docs==0.17.0", "quarto-cli==1.10.18"]
 release = ["python-semantic-release>=10.6,<11"]
+# twine only checks built distribution metadata. It lives in its own group so
+# the build jobs can install it alone, and so it resolves from uv.lock rather
+# than from the network at run time — SECURITY.md promises the latter never
+# happens in CI.
+build = ["twine>=6.1"]
 security = ["pip-audit>=2.10"]
 # Tooling for the as-built API description in docs/api/. Kept out of `dev` so a
-# contributor who only touches src/ does not pay for it, but installed by
-# `uv sync --all-groups` and therefore present in CI.
+# contributor who only touches src/ does not pay for it. The typecheck, test
+# and openapi jobs in .github/workflows/ci.yml install it explicitly with
+# `--group spec`; no CI job uses `--all-groups`, which would additionally
+# build quarto-cli from source for no test value.
 #   openapi-spec-validator — conformance of docs/api/openapi.yaml itself
 #   jsonschema[format]     — captured payloads vs the spec and vs SDMX-JSON 2.0.0
 #   pyyaml                 — parsing the description

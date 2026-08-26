@@ -7,6 +7,14 @@ on:
 permissions:
   contents: read
 
+# The only workflow that was missing one. Without it, rapid pushes stack
+# overlapping review runs — and each one spends ANTHROPIC_API_KEY credit, so
+# this is a cost control as much as a hygiene fix. release.yml deliberately
+# sets cancel-in-progress: false; that asymmetry is intentional.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   review:
     name: Claude code review

@@ -66,7 +66,7 @@ Run `make help` for the full list. The ones you will use:
 | `make cov` | unit tests with coverage, enforcing the gate |
 | `make docs` | build the documentation site |
 | `make audit` | check locked dependencies for known vulnerabilities |
-| `make check` | lint + typecheck + cov, i.e. what CI runs |
+| `make check` | lint + typecheck + OpenAPI validation + cov, i.e. what CI runs |
 
 Without `make` (Windows), call the underlying commands directly — they are all
 one line, e.g. `uv run python -m pytest -m "not integration"`,
@@ -78,6 +78,12 @@ To run a single test:
 ```bash
 uv run python -m pytest -k test_greet_rejects_blank_name -v
 ```
+
+> **On the repository URLs.** Everything in this tree refers to
+> `WB-DECIS/py-xcore` — the intended home — while the git remote is still a
+> personal fork. The mismatch is deliberate and resolves on transfer. Leave the
+> URLs alone; if the plan changes, update `.copier-answers.yml`'s `github_owner`
+> in the same commit, or the next `copier update` will reintroduce them.
 
 ## Commit messages
 
@@ -137,7 +143,7 @@ so it stays useful to users.
 
 1. Branch from `main`.
 2. Make the change, with tests and docs updated alongside it.
-3. Run `make check` — CI runs exactly this, plus a build and a multi-version test
+3. Run `make check` — CI runs exactly these targets, plus a build and a multi-version test
    matrix.
 4. Open the PR and fill in the template. Title it as a Conventional Commit: if
    the repo squash-merges, the PR title becomes the commit that drives the

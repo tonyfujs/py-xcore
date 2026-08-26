@@ -17,7 +17,11 @@ top-level package and listed in `src/py_xcore/__init__.py`'s `__all__`.
 
 - Python 3.11+
 - Package manager: **uv** — `uv sync --all-groups` installs everything
-- Dependency groups (PEP 735): `dev`, `docs`, `release`, `security`
+- Dependency groups (PEP 735): `dev`, `docs`, `release`, `security`, `spec`
+  — `spec` carries the OpenAPI/SDMX tooling that `docs/api/` and
+  `tests/test_openapi_contract.py` need. `make typecheck`, `test`, `cov`,
+  `openapi` and `contract` all pass `--group spec`; omitting it makes test
+  collection fail on a clean machine.
 
 Always run project commands through `uv run` so they use the locked environment,
 never a system Python — and as `uv run python -m <module>` wherever the tool
