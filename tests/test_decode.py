@@ -47,6 +47,10 @@ class TestKeepStructureArrays:
         with pytest.raises(Invalid, match="Not a JSON structure message"):
             _decode.keep_structure_arrays(b"STRUCTURE,STRUCTURE_ID\n")
 
+    def test_keep_structure_arrays_rejects_undecodable_bytes(self) -> None:
+        with pytest.raises(Invalid, match="Not a JSON structure message"):
+            _decode.keep_structure_arrays(b"\x80\x81\x82")
+
     def test_keep_structure_arrays_leaves_other_shapes_alone(self) -> None:
         assert _decode.keep_structure_arrays(b'{"data": []}') == b'{"data": []}'
 

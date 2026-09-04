@@ -51,7 +51,7 @@ def keep_structure_arrays(
     """
     try:
         decoded: object = json.loads(body)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise Invalid("Not a JSON structure message", str(exc)) from exc
     if not isinstance(decoded, dict):
         return body
