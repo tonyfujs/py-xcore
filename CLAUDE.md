@@ -78,7 +78,7 @@ tests/
 
 docs/api/           — as-built description of the upstream xcore SDMX API
 ├── openapi.yaml    — OpenAPI 3.1, what the service actually does
-├── DEVIATIONS.md   — 49 numbered deviations from SDMX 3.0, with evidence
+├── DEVIATIONS.md   — 50 numbered deviations from SDMX 3.0, with evidence
 ├── examples/       — response payloads captured verbatim from the QA service
 └── schemas/        — vendored normative SDMX-JSON 2.0.0 schemas (the baseline)
 

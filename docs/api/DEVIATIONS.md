@@ -55,11 +55,11 @@ multiple artefacts existing are flagged as such.
 | Severity | Count | Entries |
 |---|---|---|
 | **data-loss** | 6 | D-08, D-11, D-12, D-13, D-14, D-24 |
-| **breaking** | 17 | D-04, D-05, D-09, D-18, D-19, D-20, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51 |
+| **breaking** | 18 | D-04, D-05, D-09, D-18, D-19, D-20, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52 |
 | **unimplemented** | 6 | D-01, D-02, D-03, D-15, D-17, D-30 |
 | **cosmetic** | 20 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48 |
 
-49 entries. **Fix these six first** — they are the only ones that corrupt
+50 entries. **Fix these six first** — they are the only ones that corrupt
 results silently: `D-11`, `D-12` (parameters that fail open to discarding data),
 `D-13` (a typo'd dimension broadens the query to everything), `D-14` (`offset`
 alone returns nothing), `D-08` (over-long keys silently truncated), `D-24`
@@ -126,10 +126,20 @@ to the raw undecoded segment.
 | `~1.0.0` | `400 {"message":"Invalid SemVer Range: ~1.0.0"}` — node-semver accepts this |
 | `1.0+` | `400 {"message":"Invalid SemVer Range: 1.0+"}` |
 | `%2B` | `400 {"message":"Invalid SemVer Range: %2B"}` — the **encoded** form is echoed |
+| `%2A`, `%7E` | `400 {"message":"Invalid SemVer Range: %2A"}` — encoded `*` and `~` fail the same way |
 
 Two consequences: never percent-encode this segment, and use omission rather than
 `+` to request the latest version. The full version-operator family
 (`X+.Y.Z`, `X.Y+`, comma-OR of versions) is unavailable.
+
+The key segment is matched before decoding too, and fails silently rather than
+loudly: `/data/dataflow/TN1/MILLED_RICE/1.0/%2A.%2A.%2A` and
+`.../1.0/ASIKHM001%2CASIKHM002.TONES.A` both return `200` with **zero**
+observations, where the raw `*.*.*` and `ASIKHM001,ASIKHM002.TONES.A` return 97
+and 7. Percent-encoding is legal in a URI path, and some client libraries apply
+it to `*`, `~` and `,` unconditionally (pysdmx's `RestService` does). Against
+this service, every path segment must be sent raw. Query-string values *are*
+decoded, with the `+` caveat in `D-23`.
 
 ### D-05 — item-level structure queries resolve only parentless items · breaking
 **SDMX 3.0:** `/structure/{itemSchemeType}/{agency}/{id}/{version}/{itemID}`
@@ -336,6 +346,20 @@ service form-decodes `+` to a space:
 ```
 Percent-encoding as `%2B` embeds a literal `+` inside one id and fails equally.
 
+The form-decoding is global to the query string, so it also breaks the standard
+AND joiner inside `c[…]`:
+```
+GET .../1.0?c[TIME_PERIOD]=ge:2015+le:2016
+400  { message: Wrong start date format: 2015 le:2016 }     (malformed JSON, D-21)
+GET .../1.0?c[TIME_PERIOD]=ge:2015%2Ble:2016
+200  46 observations — the inclusive 2015–2016 range
+GET .../1.0?c[TIME_PERIOD]=ge:2015&c[TIME_PERIOD]=le:2016
+400  { message: Malformed query for TIME_PERIOD! }
+```
+Send `+` as `%2B` in every query value — including the offset sign of
+`updatedAfter`, where a raw `+00:00` becomes
+`406 {"message":"Invalid date '2020-01-01T00:00:00 00:00' for updatedAfter"}`.
+
 ### D-15 — `/availability` supports only the `dataflow` context, but advertises three · unimplemented
 ```
 GET /availability/datastructure/TN1/MILLED_RICE/1.0
@@ -471,8 +495,15 @@ Known malformed emitters: bad `dimensionAtObservation`, bad `sort`, and
 `c[TIME_PERIOD]` syntax errors. Well-formed emitters at the *same status*: bad
 `updatedAfter`. **The shape cannot be predicted from the status code.**
 
-Two further body shapes exist: **zero bytes with no `Content-Type`** (on `431`,
-and on a `+`-key request under CSV negotiation).
+Two further body shapes exist: **zero bytes with no `Content-Type`** — on `431`,
+and on **every `/data` parameter-validation error under CSV negotiation**:
+```
+GET .../1.0?format=csv&dimensionAtObservation=NOPE   -> 406, 0 bytes
+GET .../1.0?format=csv&c[TIME_PERIOD]=ge:abc         -> 400, 0 bytes
+```
+The pseudo-JSON body of the JSON path is simply absent, so a CSV client has only
+the status code to go on. (The `+`-key case recorded in an earlier revision is
+one instance of this rule.)
 
 Client rule: try `json.loads`; on failure extract the text after `message:`; on an
 empty body synthesise from the status. Any code path calling `response.json()`
@@ -611,6 +642,8 @@ That is the reason this document exists.
 
 With **one exception** (`D-49`), every captured payload validates with zero
 errors against the normative SDMX-JSON 2.0.0 schemas ([`schemas/`](./schemas/)).
+A second violation, `D-52`, needs `updatedAfter` to trigger and is not among the
+captures.
 The other entries in this section are therefore not schema violations. They
 matter because the 2.0.0 schemas leave objects **open** (no
 `unevaluatedProperties`, and only 8/2 `additionalProperties` occurrences across
@@ -749,6 +782,26 @@ Not the owning agency of the dataflow (`TN1`). Also `name`
 
 Also note `annotations[].title` carries the observation count **as a string**
 (`"97"`, not `97`).
+
+### D-52 — `updatedAfter` switches the dataset action to `Merge`, which SDMX 3.0 does not define · breaking
+**SDMX 3.0:** `dataSets[].action` is an `enum` of exactly `Information`,
+`Append`, `Replace`, `Delete` (data schema `:768-776`). `Merge` arrives with
+SDMX 3.1 / SDMX-JSON 2.1, where it supersedes `Information`; the SDMX-CSV
+`ACTION` column follows the same history (`I`, `A`, `R`, `D` at 2.0, `M` added
+at 2.1).
+**Observed:** the action of the *same* dataset depends on whether the query
+carried `updatedAfter`, in both renderings:
+```
+GET .../1.0?limit=1                                        -> "action": "Information"
+GET .../1.0?updatedAfter=2020-01-01T00:00:00Z&limit=1      -> "action": "Merge"
+GET .../1.0?format=csv                                     -> ACTION column: I
+GET .../1.0?format=csv&updatedAfter=2020-01-01T00:00:00Z   -> ACTION column: M
+```
+The second outright schema violation on this service, after `D-49`: a client that
+validates the 2.0.0 data message rejects every incremental query. Readers that
+tolerate it disagree on the meaning — pysdmx accepts `M` only in 2.1 files and
+maps it to `Append`, which is not what `Merge` (an upsert) means. Treat the action
+of an `updatedAfter` response as informational.
 
 ---
 

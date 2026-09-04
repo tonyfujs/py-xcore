@@ -1,0 +1,53 @@
+# Workarounds carried by py_xcore
+
+One row per workaround. `Answers` names the upstream entry (`D-nn` in
+[`../api/DEVIATIONS.md`](../api/DEVIATIONS.md), `P-nn` in
+[`pysdmx-issues.md`](./pysdmx-issues.md)). `Location` is where the marker
+comment `# WORKAROUND(<id>)` sits; until the client lands these are the planned
+locations from the design spec, and `tests/test_workarounds.py` will hold them
+to account once the code exists. `Removed when` is the observable upstream
+change that makes the row deletable.
+
+## Active
+
+| Workaround | Answers | Location | Removed when |
+|---|---|---|---|
+| Data is requested as SDMX-CSV 2.0, and SDMX-JSON data formats are refused at construction | P-01 | `SdmxClient.__init__` | pysdmx reads SDMX-JSON data messages |
+| Runtime dependency is `pysdmx[data,json]`, not `pysdmx[data]` | P-02 | `pyproject.toml` (documented, no marker) | the structure reader imports `jsonschema` lazily |
+| Structures are read with `validate=False` by default | P-03, D-32, D-39 | `SdmxClient.__init__` default | pysdmx detects the format structurally and the service declares the version it emits |
+| `metadataStructures` (and every array the client does not consume) is removed from a structure message before decoding | P-04 | `XcoreClient._prepare_structure_message` | pysdmx defaults the optional metadata-attribute fields |
+| Availability messages are decoded by the client into `Availability` | P-05, P-03, D-41, D-49 | `availability.py` | pysdmx decodes string values and `timeRange`, and detects the message |
+| A header-only SDMX-CSV body becomes an empty schema-typed dataset | P-06 | `_decode.read_dataset` | the reader returns an empty dataset |
+| Path segments are sent raw; only `+` (and the brackets) are encoded, in the query only | D-04, D-23, P-08 | `_transport.encode_query` | the service decodes paths before validation — the encoding stays, as it is standard-safe |
+| Own transport instead of `pysdmx.api.qb.RestService` | P-08, D-04 | `_transport.py` | `RestService` leaves paths raw and accepts an injected `httpx.Client` |
+| One retry on `httpx.RemoteProtocolError` / `httpx.ReadError` | D-35 | `_transport.get` | the service stops returning empty responses (kept anyway as harmless for idempotent `GET`) |
+| Error bodies parsed tolerantly: JSON, then pseudo-JSON `{ message: … }`, then text, then the status line | D-21 | `_transport.parse_error` | the service emits valid JSON, ideally SDMX-JSON `errors[]` |
+| `offset` without `limit` is rejected | D-14 | `XcoreClient._check_data_arguments` | the service honours `offset` alone |
+| `attributes` restricted to `all`/`dsd`, `measures` to `all` | D-11, D-12 | `XcoreClient._check_data_arguments` | the service implements the full vocabulary |
+| Version tokens `+` and `all` are rejected | D-04 | `XcoreClient._check_version` | the service resolves `+` |
+| `TIME_PERIOD` is rejected inside `filters` (use `start_period`/`end_period`) | D-13 | `XcoreClient._check_data_arguments` | the service accepts equality on the time dimension |
+| `updated_after` is rejected on `get_availability` | D-17 | `XcoreClient._check_availability_arguments` | the service honours it |
+| `XcoreClient` defaults `api_version` to 2.2.2 although the service targets SDMX-REST 2.0.0 | D-14 (the `limit`/`offset` extension) | `XcoreClient.__init__` | the service declares the API version it implements |
+| The action of an `updated_after` result is documented as informational | D-52, P-07 | docstrings (no marker) | the service emits a 2.0.0 action and pysdmx models `Merge` |
+
+## Kept regardless of upstream fixes
+
+These are motivated by deviations but are correct behaviour against any service,
+so they carry no marker and no removal condition.
+
+| Behaviour | Motivated by |
+|---|---|
+| A `key` with more parts than the schema has non-time dimensions is rejected | D-08 |
+| A `filters` key that is not a component id of the resolved schema is rejected | D-13 |
+| `limit < 1` and `offset < 0` are rejected | D-14 |
+| `dimensionAtObservation=AllDimensions` is always sent explicitly | D-06, D-51 |
+| The version of a data or availability query is resolved through the schema first and sent explicitly | D-04, D-09 |
+| Only `GET` is ever sent | D-44, D-45 |
+| Nothing is dispatched on `Content-Type`; the payload decides | D-25, D-26, D-27, D-47 |
+| No conditional requests | D-37 |
+
+## Retired
+
+| Workaround | Answered | Retired by |
+|---|---|---|
+| *(none yet)* | | |

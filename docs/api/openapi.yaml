@@ -188,7 +188,7 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
       x-implementation-status: implemented
-      x-sdmx-deviation: [D-06, D-11, D-13, D-14, D-19, D-24, D-25, D-46, D-47, D-51]
+      x-sdmx-deviation: [D-06, D-11, D-13, D-14, D-19, D-24, D-25, D-46, D-47, D-51, D-52]
 
   /data/{context}/{agencyID}/{resourceID}/{version}/{key}:
     parameters:
@@ -246,7 +246,7 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
       x-implementation-status: implemented
-      x-sdmx-deviation: [D-08, D-09, D-46, D-47]
+      x-sdmx-deviation: [D-08, D-09, D-46, D-47, D-52]
 
   # ------------------------------------------------------------- structure ---
   /structure/{artefactType}/{agencyID}/{resourceID}/{version}:
@@ -744,9 +744,12 @@ components:
         | `~1.0.0` | `400 Invalid SemVer Range: ~1.0.0` |
         | `1.0+` | `400 Invalid SemVer Range: 1.0+` |
         | `%2B` | `400 Invalid SemVer Range: %2B` — the *encoded* form is echoed |
+        | `%2A`, `%7E` | `400 Invalid SemVer Range: %2A` — encoded `*` and `~` fail the same way |
 
-        **Never percent-encode this segment.** To request the latest version, omit
-        the segment rather than using `+`.
+        **Never percent-encode this segment — or any other path segment.** The
+        key is matched before decoding too: `%2A.%2A.%2A` returns `200` with zero
+        observations. To request the latest version, omit the segment rather than
+        using `+`.
       schema:
         type: string
         pattern: '^(\*|~|\+|[0-9]+(\.[0-9]+){1,2})$'
@@ -956,7 +959,11 @@ components:
         everything rather than erroring. Validate ids against `/structure` first.
 
         Raw `[` / `]` and their percent-encoded forms `%5B` / `%5D` behave
-        identically, so encoding is safe but not required.
+        identically, so encoding is safe but not required. `+` is the exception:
+        a raw `+` is form-decoded to a space, which breaks the standard AND
+        joiner (`ge:2015+le:2016` → `400`); send it as `%2B` (`D-23`). The filter
+        also reaches measures and attributes: `c[OBS_VALUE]=ge:1000000` and
+        `c[SOURCE]=…` both narrow the result.
 
         Values are always strings: the operand is a delimited token, and
         `deepObject` with array or nested-object values is undefined behaviour.
@@ -976,9 +983,14 @@ components:
         Return only what changed after this instant. **Honoured on `/data`** — a
         future cutoff yields an empty `dataSets` array.
 
-        Both `...Z` and a percent-encoded offset (`%2B01:00`) parse. A malformed
+        Both `...Z` and a percent-encoded offset (`%2B01:00`) parse. A raw `+` in
+        the offset is form-decoded to a space and rejected (`D-23`). A malformed
         value returns `406 {"message": "Invalid date 'NOTADATE' for updatedAfter"}`
         — valid JSON, unlike the `/data` parameter-validation errors.
+
+        Side effect: the response's `dataSets[].action` becomes `Merge`, a value
+        the SDMX-JSON 2.0.0 `enum` does not contain, and the SDMX-CSV rendering
+        carries `M` in its `ACTION` column (`D-52`).
       schema:
         type: string
         format: date-time
@@ -1926,7 +1938,9 @@ components:
           type: string
           description: |
             Observed value is `Information`, which SDMX-JSON 2.1 deprecates in
-            favour of `Merge`. Legal in 2.0.0.
+            favour of `Merge`. Legal in 2.0.0. With `updatedAfter` the observed
+            value is `Merge` itself, which the 2.0.0 `enum` does not contain
+            (`D-52`).
         validFrom:
           type: string
           format: date-time
