@@ -3,10 +3,9 @@
 One row per workaround. `Answers` names the upstream entry (`D-nn` in
 [`../api/DEVIATIONS.md`](../api/DEVIATIONS.md), `P-nn` in
 [`pysdmx-issues.md`](./pysdmx-issues.md)). `Location` is where the marker
-comment `# WORKAROUND(<id>)` sits; until the client lands these are the planned
-locations from the design spec, and `tests/test_workarounds.py` will hold them
-to account once the code exists. `Removed when` is the observable upstream
-change that makes the row deletable.
+comment `# WORKAROUND(<id>)` sits; `tests/test_workarounds.py` holds them to
+account. `Removed when` is the observable upstream change that makes the row
+deletable.
 
 ## Active
 
@@ -16,12 +15,14 @@ change that makes the row deletable.
 | Runtime dependency is `pysdmx[data,json]`, not `pysdmx[data]` | P-02 | `pyproject.toml` (documented, no marker) | the structure reader imports `jsonschema` lazily |
 | Structures are read with `validate=False` by default | P-03, D-32, D-39 | `SdmxClient.__init__` default | pysdmx detects the format structurally and the service declares the version it emits |
 | `metadataStructures` (and every array the client does not consume) is removed from a structure message before decoding | P-04 | `XcoreClient._prepare_structure_message` | pysdmx defaults the optional metadata-attribute fields |
-| Availability messages are decoded by the client into `Availability` | P-05, P-03, D-41, D-49 | `availability.py` | pysdmx decodes string values and `timeRange`, and detects the message |
+| Availability messages are decoded by the client into `Availability` | P-05, P-03, D-41, D-42, D-49 | `availability.parse_availability` | pysdmx decodes string values and `timeRange`, and detects the message |
 | A header-only SDMX-CSV body becomes an empty schema-typed dataset | P-06 | `_decode.read_dataset` | the reader returns an empty dataset |
+| Dataset-level attributes move into `attributes` only when their value is constant; a varying column stays in the frame with a logged warning | D-53, P-11 | `_decode._hoist_dataset_attributes` | the DSD attaches `SOURCE` where its values live, and pysdmx checks uniqueness before hoisting |
+| Attribute-only SDMX-CSV rows come back as data rows with an empty measure | P-12 | `get_data` docstrings (no marker) | pysdmx folds attribute rows into the observations they qualify |
 | Path segments are sent raw; only `+` (and the brackets) are encoded, in the query only | D-04, D-23, P-08 | `_transport.encode_query` | the service decodes paths before validation — the encoding stays, as it is standard-safe |
-| Own transport instead of `pysdmx.api.qb.RestService` | P-08, D-04 | `_transport.py` | `RestService` leaves paths raw and accepts an injected `httpx.Client` |
-| One retry on `httpx.RemoteProtocolError` / `httpx.ReadError` | D-35 | `_transport.get` | the service stops returning empty responses (kept anyway as harmless for idempotent `GET`) |
-| Error bodies parsed tolerantly: JSON, then pseudo-JSON `{ message: … }`, then text, then the status line | D-21 | `_transport.parse_error` | the service emits valid JSON, ideally SDMX-JSON `errors[]` |
+| Own transport instead of `pysdmx.api.qb.RestService` | P-08, D-04 | `_transport.Transport.__init__` | `RestService` leaves paths raw and accepts an injected `httpx.Client` |
+| One retry on `httpx.RemoteProtocolError` / `httpx.ReadError` | D-35 | `_transport.Transport._send` | the service stops returning empty responses (kept anyway as harmless for idempotent `GET`) |
+| Error bodies parsed tolerantly: JSON, then pseudo-JSON `{ message: … }`, then text, then the status line | D-21 | `_transport.parse_server_message` | the service emits valid JSON, ideally SDMX-JSON `errors[]` |
 | `offset` without `limit` is rejected | D-14 | `XcoreClient._check_data_arguments` | the service honours `offset` alone |
 | `attributes` restricted to `all`/`dsd`, `measures` to `all` | D-11, D-12 | `XcoreClient._check_data_arguments` | the service implements the full vocabulary |
 | Version tokens `+` and `all` are rejected | D-04 | `XcoreClient._check_version` | the service resolves `+` |

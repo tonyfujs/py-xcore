@@ -4,7 +4,7 @@
 
 **Goal:** Ship `py_xcore` 0.2.0: a generic SDMX-REST client (`SdmxClient`) plus an xcore profile (`XcoreClient`) that pull dataflows, schemas, codelists, availability and data into pysdmx objects and pandas DataFrames, with every upstream workaround marked.
 
-**Architecture:** pysdmx builds every URL (`DataQuery`, `StructureQuery`, `AvailabilityQuery`) and parses every payload (`read_sdmx`, `get_datasets`); a thin httpx transport sends raw path segments and maps failures to a `ServiceError` hierarchy; the client resolves a dataflow's schema first (one cached `references=descendants` call) and uses it to validate arguments and type the frame. Data travels as SDMX-CSV because pysdmx has no SDMX-JSON data reader. Availability is decoded by us because pysdmx cannot. Everything xcore-specific is a constructor default or an overridden hook in `XcoreClient`.
+**Architecture:** pysdmx builds every URL (`DataQuery`, `StructureQuery`, `AvailabilityQuery`) and parses every payload (`read_sdmx`); a thin httpx transport sends raw path segments and maps failures to a `ServiceError` hierarchy; the client resolves a dataflow's schema first (one cached `references=descendants` call) and uses it to validate arguments and type the frame. Data travels as SDMX-CSV because pysdmx has no SDMX-JSON data reader. Availability is decoded by us because pysdmx cannot. Everything xcore-specific is a constructor default or an overridden hook in `XcoreClient`.
 
 **Tech Stack:** Python 3.11–3.13, `pysdmx[data,json]>=1.19` (pandas 3, pyarrow, msgspec), `httpx>=0.28`, pytest + `httpx.MockTransport`, mypy `--strict`, ruff, uv.
 
@@ -16,7 +16,7 @@ Spec: `docs/superpowers/specs/2026-09-03-xcore-read-client-design.md`. Registers
 - Runtime dependencies exactly: `httpx>=0.28`, `pysdmx[data,json]>=1.19`. Dev group gains `pandas-stubs`. `httpx` leaves the `spec` group.
 - Every workaround in `src/` carries `# WORKAROUND(<id>[, <id>]): <prose>` on the line above it; ids must exist in `docs/api/DEVIATIONS.md` or `docs/upstream/pysdmx-issues.md`.
 - Exception class names end in `Error` (ruff `N818`): `ServiceError`, `ServiceNotFoundError`, `ServiceBadRequestError`, `ServiceNotImplementedError`, `ServiceInternalError`, `ServiceUnavailableError`. (The spec wrote them without the suffix; Task 12 records the rename in the spec.)
-- mypy `--strict` over `src/` and `tests/`; ruff rules from `pyproject.toml` (Google docstrings on every public function, no `print`, complexity ≤ 10, line length 88). `filterwarnings = ["error"]`: close every `httpx.Client` you open in tests or a `ResourceWarning` fails the run.
+- mypy `--strict` over `src/` and `tests/`; ruff rules from `pyproject.toml` (Google docstrings on every public function, no `print`, complexity ≤ 10, line length 88). `filterwarnings = ["error"]`: close every `httpx.Client` you open in tests; a client that made a request and is garbage-collected while open can surface as a `ResourceWarning`, which fails the run.
 - Only `GET` is ever sent; path segments are never percent-encoded; `+`, `[`, `]` are encoded in the query string only.
 - Public API is re-exported from `src/py_xcore/__init__.py` and listed in a sorted `__all__`; every name in `great-docs.yml` `reference.sections` must be importable from `py_xcore`.
 - Conventional Commits; `docs`/`test`/`build`/`chore` never bump the version, `feat` does.
@@ -45,9 +45,12 @@ Common commands (from the repository root):
 ```bash
 uv run --group spec python -m pytest -m "not integration" -q          # offline lane
 uv run --group spec python -m pytest tests/test_x.py -v               # one file
-uv run --no-sync python -m ruff check src tests && uv run --no-sync python -m ruff format --check src tests
+uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check --fix src tests   # apply what ruff can fix
+uv run --no-sync python -m ruff check src tests && uv run --no-sync python -m ruff format --check src tests  # what CI runs; must be clean
 uv run --group spec python -m mypy                                    # strict, src + tests
 ```
+
+Every "run the checks" step below formats and auto-fixes first, then requires a clean `ruff check`. The findings ruff cannot fix itself (a line over 88 characters, non-ASCII punctuation in a docstring) must be edited by hand; the code in this plan was written to avoid them.
 
 The pre-commit hooks run ruff, ruff-format and mypy on `git commit`; a hook that reformats a file aborts the commit — re-run `git add` and commit again.
 
@@ -238,14 +241,8 @@ Every class subclasses both :class:`ServiceError` and the matching
 
 from __future__ import annotations
 
-from pysdmx.errors import (
-    InternalError,
-    Invalid,
-    NotFound,
-    NotImplemented as PysdmxNotImplemented,
-    PysdmxError,
-    Unavailable,
-)
+from pysdmx.errors import InternalError, Invalid, NotFound, PysdmxError, Unavailable
+from pysdmx.errors import NotImplemented as PysdmxNotImplemented
 
 
 class ServiceError(PysdmxError):
@@ -290,14 +287,18 @@ class ServiceInternalError(ServiceError, InternalError):
 
 
 class ServiceUnavailableError(ServiceError, Unavailable):
-    """The service could not be reached, timed out, or answered ``502``–``504``."""
+    """The service is not reachable right now.
+
+    Raised for connection errors and timeouts, for ``429``, ``502``, ``503``
+    and ``504``, and when the retry after an empty read fails too.
+    """
 ```
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
 ```bash
 uv run --group spec python -m pytest tests/test_errors.py -v
-uv run --no-sync python -m ruff check src/py_xcore/errors.py tests/test_errors.py
+uv run --no-sync python -m ruff check --fix src/py_xcore/errors.py tests/test_errors.py
 uv run --group spec python -m mypy
 ```
 Expected: 8 passed; no ruff findings; mypy `Success`.
@@ -364,7 +365,10 @@ class TestEncodeQuery:
         assert encode_query(url) == url
 
     def test_encode_query_encodes_plus_and_brackets_in_the_query(self) -> None:
-        url = "/data/dataflow/TN1/X/1.0?c[TIME_PERIOD]=ge:2015+le:2016&updatedAfter=2020-01-01T00:00:00+00:00"
+        url = (
+            "/data/dataflow/TN1/X/1.0?c[TIME_PERIOD]=ge:2015+le:2016"
+            "&updatedAfter=2020-01-01T00:00:00+00:00"
+        )
         assert encode_query(url) == (
             "/data/dataflow/TN1/X/1.0?c%5BTIME_PERIOD%5D=ge:2015%2Ble:2016"
             "&updatedAfter=2020-01-01T00:00:00%2B00:00"
@@ -424,6 +428,7 @@ class TestErrorForStatus:
             (418, ServiceBadRequestError),
             (501, ServiceNotImplementedError),
             (500, ServiceInternalError),
+            (429, ServiceUnavailableError),
             (502, ServiceUnavailableError),
             (503, ServiceUnavailableError),
             (504, ServiceUnavailableError),
@@ -565,6 +570,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from http import HTTPStatus
 
 import httpx
@@ -585,8 +591,9 @@ logger = logging.getLogger(__name__)
 #: reserved by RFC 3986. Nothing else needs encoding.
 QUERY_ESCAPES: dict[str, str] = {"+": "%2B", "[": "%5B", "]": "%5D"}
 
-#: Statuses that mean "try again later"; every other 5xx is an internal error.
-UNAVAILABLE_STATUSES: frozenset[int] = frozenset({502, 503, 504})
+#: Statuses that mean "try again later" (rate limiting, gateway failures);
+#: every other 5xx is an internal error.
+UNAVAILABLE_STATUSES: frozenset[int] = frozenset({429, 502, 503, 504})
 
 #: Unquoted pseudo-JSON emitted by xcore's ``/data`` validation layer (D-21).
 _PSEUDO_JSON = re.compile(r"^\s*\{\s*message\s*:\s*(?P<text>.*?)\s*\}\s*$", re.DOTALL)
@@ -756,9 +763,16 @@ class Transport:
         """
         url = f"{self.base_url}{encode_query(query)}"
         headers = {"Accept": accept} if accept else None
+        started = time.perf_counter()
         response = self._send(url, headers)
         body = response.content
-        logger.debug("GET %s -> %s (%d bytes)", url, response.status_code, len(body))
+        logger.debug(
+            "GET %s -> %s (%d bytes, %.0f ms)",
+            url,
+            response.status_code,
+            len(body),
+            (time.perf_counter() - started) * 1000,
+        )
         if response.is_success:
             return body
         raise error_for_status(response.status_code, url, body)
@@ -776,7 +790,7 @@ class Transport:
                         f"Empty or interrupted response from {url}", url=url
                     ) from exc
                 logger.debug("Retrying %s after %s", url, type(exc).__name__)
-            except httpx.TransportError as exc:
+            except httpx.RequestError as exc:
                 raise ServiceUnavailableError(
                     f"Could not reach {url}: {exc}", url=url
                 ) from exc
@@ -812,7 +826,7 @@ git commit -m "feat(transport): add the HTTP transport with tolerant error handl
 - Test: `tests/test_decode.py`
 
 **Interfaces:**
-- Produces: `CONSUMED_STRUCTURE_ARRAYS: frozenset[str]`; `keep_structure_arrays(body: bytes, keep: frozenset[str] = CONSUMED_STRUCTURE_ARRAYS) -> bytes`; `read_structures(body: bytes, *, validate: bool) -> StructureMessage`; `dataflow_schema(message: StructureMessage) -> tuple[Dataflow, Schema]`; `is_empty_data(body: bytes) -> bool`; `empty_dataset(schema: Schema) -> PandasDataset`; `read_dataset(body: bytes, structure: bytes, *, validate: bool, schema: Schema) -> PandasDataset`. All decode failures raise `pysdmx.errors.PysdmxError` subclasses (the client wraps them).
+- Produces: `CONSUMED_STRUCTURE_ARRAYS: frozenset[str]`; `keep_structure_arrays(body: bytes, keep: frozenset[str] = CONSUMED_STRUCTURE_ARRAYS) -> bytes`; `read_structures(body: bytes, *, validate: bool) -> StructureMessage`; `dataflow_schema(message: StructureMessage) -> tuple[Dataflow, Schema]`; `is_empty_data(body: bytes) -> bool`; `empty_dataset(schema: Schema) -> PandasDataset`; `read_dataset(body: bytes, *, schema: Schema) -> PandasDataset` (attaches the schema and hoists constant dataset-level attributes into `.attributes`; a varying one stays as a column with a logged warning). All decode failures raise `pysdmx.errors.PysdmxError` subclasses (the client wraps them).
 - Fixture module: `example_bytes(name: str) -> bytes`, `descendants_message() -> bytes`, `codelist_message() -> bytes`, `header_only_csv() -> bytes`, `BASE_URL`.
 
 - [ ] **Step 1: Create `tests/fixtures/fxtr_client.py`**
@@ -942,6 +956,8 @@ def schema() -> Schema:
 """Tests for py_xcore._decode."""
 
 import json
+import logging
+import re
 
 import pytest
 from pysdmx.errors import Invalid, PysdmxError
@@ -1003,7 +1019,7 @@ class TestReadStructures:
         assert len(message.get_data_structure_definitions()) == 1
 
     def test_read_structures_rejects_the_raw_references_all_capture(self) -> None:
-        """pysdmx cannot decode xcore's metadataStructures (P-04).
+        """The pysdmx reader rejects xcore's metadataStructures (P-04).
 
         When this test starts failing, pysdmx has fixed P-04: retire the
         ``XcoreClient._prepare_structure_message`` workaround.
@@ -1060,45 +1076,56 @@ class TestIsEmptyData:
             (b"", True),
             (b"  \n", True),
             (header_only_csv(), True),
+            (b"DATAFLOW,KEY,OBS_VALUE\n", True),
             (example_bytes("data.csv"), False),
             (b'{"data": {}}', False),
             (b"<message/>", False),
+            (b"undefined", False),
+            (b"Internal Server Error", False),
         ],
     )
     def test_is_empty_data(self, body, expected) -> None:
         assert _decode.is_empty_data(body) is expected
 
 
+def constant_source_csv() -> bytes:
+    """``data.csv`` with the same SOURCE value on every row."""
+    return re.sub(rb"Statistics_\d{4}", b"Statistics", example_bytes("data.csv"))
+
+
 class TestReadDataset:
     def test_read_dataset_returns_a_typed_dataset(self, schema) -> None:
-        dataset = _decode.read_dataset(
-            example_bytes("data.csv"),
-            descendants_message(),
-            validate=False,
-            schema=schema,
-        )
-        assert dataset.data.shape == (97, 5)
-        assert list(dataset.data.columns) == EXPECTED_COLUMNS
+        dataset = _decode.read_dataset(example_bytes("data.csv"), schema=schema)
+        assert dataset.data.shape == (97, 6)
+        assert list(dataset.data.columns) == [*EXPECTED_COLUMNS, "SOURCE"]
         assert str(dataset.data["OBS_VALUE"].dtype) == "double[pyarrow]"
         assert str(dataset.data["REF_AREA"].dtype) == "string[pyarrow]"
-
-    def test_read_dataset_hoists_dataset_level_attributes(self, schema) -> None:
-        dataset = _decode.read_dataset(
-            example_bytes("data.csv"),
-            descendants_message(),
-            validate=False,
-            schema=schema,
-        )
-        assert dataset.attributes == {"SOURCE": "MAFF_Agricultural Statistics_2017"}
         assert dataset.short_urn == "Dataflow=TN1:MILLED_RICE(1.0)"
         assert dataset.action is ActionType.Information
+
+    def test_read_dataset_keeps_a_varying_dataset_level_attribute(
+        self, schema, caplog
+    ) -> None:
+        """Four SOURCE values in the capture (D-53); pysdmx would keep one (P-11)."""
+        with caplog.at_level(logging.WARNING, logger="py_xcore._decode"):
+            dataset = _decode.read_dataset(example_bytes("data.csv"), schema=schema)
+        assert dataset.attributes == {}
+        assert dataset.data["SOURCE"].nunique() == 4
+        assert "SOURCE" in caplog.text
+        assert "4 distinct values" in caplog.text
+
+    def test_read_dataset_hoists_a_constant_dataset_level_attribute(
+        self, schema
+    ) -> None:
+        dataset = _decode.read_dataset(constant_source_csv(), schema=schema)
+        assert dataset.attributes == {"SOURCE": "MAFF_Agricultural Statistics"}
+        assert list(dataset.data.columns) == EXPECTED_COLUMNS
+        assert dataset.data.shape == (97, 5)
 
     def test_read_dataset_turns_a_header_only_body_into_an_empty_dataset(
         self, schema
     ) -> None:
-        dataset = _decode.read_dataset(
-            header_only_csv(), descendants_message(), validate=False, schema=schema
-        )
+        dataset = _decode.read_dataset(header_only_csv(), schema=schema)
         assert dataset.data.shape == (0, 5)
         assert list(dataset.data.columns) == EXPECTED_COLUMNS
         assert str(dataset.data["OBS_VALUE"].dtype) == "double[pyarrow]"
@@ -1107,19 +1134,15 @@ class TestReadDataset:
 
     def test_read_dataset_maps_the_merge_action_to_append(self, schema) -> None:
         body = example_bytes("data.csv").replace(b"(1.0),I,", b"(1.0),M,")
-        dataset = _decode.read_dataset(
-            body, descendants_message(), validate=False, schema=schema
-        )
-        assert dataset.action is ActionType.Append
+        assert _decode.read_dataset(body, schema=schema).action is ActionType.Append
 
     def test_read_dataset_rejects_sdmx_json(self, schema) -> None:
         with pytest.raises(PysdmxError):
-            _decode.read_dataset(
-                example_bytes("data-flat.json"),
-                descendants_message(),
-                validate=False,
-                schema=schema,
-            )
+            _decode.read_dataset(example_bytes("data-flat.json"), schema=schema)
+
+    def test_read_dataset_rejects_a_stray_text_body(self, schema) -> None:
+        with pytest.raises(PysdmxError):
+            _decode.read_dataset(b"undefined", schema=schema)
 ```
 
 - [ ] **Step 4: Run the tests to verify they fail**
@@ -1137,15 +1160,18 @@ Expected: `ModuleNotFoundError: No module named 'py_xcore._decode'` (raised whil
 from __future__ import annotations
 
 import json
+import logging
 from io import BytesIO
 
 import pandas as pd
 from pysdmx.errors import Invalid
-from pysdmx.io import get_datasets, read_sdmx
+from pysdmx.io import read_sdmx
 from pysdmx.io.pd import PandasDataset
 from pysdmx.model import Dataflow, DataStructureDefinition, Schema
 from pysdmx.model.dataset import ActionType
 from pysdmx.model.message import StructureMessage
+
+logger = logging.getLogger(__name__)
 
 #: Top-level ``data`` arrays of a structure message that the client consumes.
 CONSUMED_STRUCTURE_ARRAYS: frozenset[str] = frozenset(
@@ -1251,10 +1277,11 @@ def dataflow_schema(message: StructureMessage) -> tuple[Dataflow, Schema]:
 
 
 def is_empty_data(body: bytes) -> bool:
-    """Whether a data response carries no observations.
+    """Whether a data response is nothing, or an SDMX-CSV header with no rows.
 
-    True for an empty body and for an SDMX-CSV header with no rows. JSON and
-    XML bodies are never judged empty here; their readers decide.
+    Anything else, including a one-line body that is not a CSV header, is left
+    to the readers, so a stray text body raises instead of becoming an empty
+    dataset.
 
     Args:
         body: The raw data response.
@@ -1265,9 +1292,12 @@ def is_empty_data(body: bytes) -> bool:
     text = body.decode("utf-8-sig", errors="replace").strip()
     if not text:
         return True
-    if text[0] in "<{[":
-        return False
-    return len([line for line in text.splitlines() if line.strip()]) <= 1
+    lines = [line for line in text.splitlines() if line.strip()]
+    header = lines[0]
+    is_csv_header = header.startswith("DATAFLOW,") or (
+        header.startswith("STRUCTURE,") and "STRUCTURE_ID" in header
+    )
+    return is_csv_header and len(lines) == 1
 
 
 def empty_dataset(schema: Schema) -> PandasDataset:
@@ -1295,17 +1325,16 @@ def empty_dataset(schema: Schema) -> PandasDataset:
     )
 
 
-def read_dataset(
-    body: bytes, structure: bytes, *, validate: bool, schema: Schema
-) -> PandasDataset:
+def read_dataset(body: bytes, *, schema: Schema) -> PandasDataset:
     """Parse a data response into one schema-typed dataset.
+
+    Setting the dataset's structure to ``schema`` casts every column to the
+    schema's data type; dataset-level attributes then move into ``attributes``
+    when their value is the same on every row.
 
     Args:
         body: The raw data message, in any format pysdmx reads.
-        structure: The structure message the dataset references; pysdmx
-            resolves the dataset's reference against it and attaches the schema.
-        validate: Forwarded to pysdmx.
-        schema: Used to type the empty result.
+        schema: The dataflow schema.
 
     Returns:
         The dataset; an empty response yields zero rows with the schema's columns.
@@ -1317,20 +1346,55 @@ def read_dataset(
     # WORKAROUND(P-06): pysdmx rejects a header-only SDMX-CSV file.
     if is_empty_data(body):
         return empty_dataset(schema)
-    datasets = get_datasets(BytesIO(body), BytesIO(structure), validate=validate)
+    datasets = read_sdmx(BytesIO(body)).data or []
     if len(datasets) != 1:
         raise Invalid("Expected exactly one dataset", f"Found {len(datasets)}")
-    return datasets[0]
+    dataset = datasets[0]
+    if not isinstance(dataset, PandasDataset):
+        raise Invalid("Unexpected dataset type", type(dataset).__name__)
+    dataset.structure = schema
+    _hoist_dataset_attributes(dataset, schema)
+    return dataset
+
+
+def _hoist_dataset_attributes(dataset: PandasDataset, schema: Schema) -> None:
+    """Move constant dataset-level attributes from columns into ``attributes``.
+
+    pysdmx's ``get_datasets`` keeps the first value of such a column and drops
+    the rest without checking that they agree. Here a column whose values vary
+    stays in the frame and is logged.
+    """
+    # WORKAROUND(D-53, P-11): xcore declares SOURCE at dataflow level but sends
+    # one value per year, and pysdmx would silently keep only the first.
+    hoisted: dict[str, str | None] = {}
+    for component in schema.components.attributes:
+        if component.attachment_level != _DATASET_LEVEL:
+            continue
+        if component.id not in dataset.data.columns:
+            hoisted[component.id] = None
+            continue
+        distinct = dataset.data[component.id].dropna().unique()
+        if len(distinct) > 1:
+            logger.warning(
+                "%s is declared at dataset level but has %d distinct values; "
+                "keeping it as a column",
+                component.id,
+                len(distinct),
+            )
+            continue
+        hoisted[component.id] = str(distinct[0]) if len(distinct) == 1 else None
+        dataset.data = dataset.data.drop(columns=[component.id])
+    dataset.attributes = hoisted
 ```
 
 - [ ] **Step 6: Run the tests to verify they pass**
 
 ```bash
 uv run --group spec python -m pytest tests/test_decode.py -v
-uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check src tests
+uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check --fix src tests && uv run --no-sync python -m ruff check src tests
 uv run --group spec python -m mypy
 ```
-Expected: all pass; mypy `Success`. If mypy reports `dataflow.agency` as always `str`, drop the `isinstance` branch (pysdmx annotates it `Union[str, Agency]` in 1.19; a later version may narrow it).
+Expected: all pass; mypy `Success`. If mypy reports `dataflow.agency` as always `str`, drop the `isinstance` branch (pysdmx annotates it `Union[str, Agency]` in 1.19; a later version may narrow it). Likewise, if mypy reports the `isinstance(dataset, PandasDataset)` branch in `read_dataset` as unreachable, pysdmx now types `Message.data` precisely: drop that check.
 
 - [ ] **Step 7: Commit**
 
@@ -1642,7 +1706,7 @@ def _str(value: object, where: str) -> str:
 
 ```bash
 uv run --group spec python -m pytest tests/test_availability.py -v
-uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check src tests
+uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check --fix src tests && uv run --no-sync python -m ruff check src tests
 uv run --group spec python -m mypy
 ```
 Expected: 11 passed; no findings; mypy `Success`.
@@ -1673,7 +1737,8 @@ git commit -m "feat(availability): decode availability messages"
 ```python
 """Tests for py_xcore._queries."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from pysdmx.api.qb import ApiVersion
@@ -1681,23 +1746,27 @@ from pysdmx.errors import Invalid
 
 from py_xcore import _queries
 
-FLOW = {"agency": "TN1", "resource_id": "MILLED_RICE", "version": "1.0"}
+FLOW: dict[str, Any] = {
+    "agency": "TN1",
+    "resource_id": "MILLED_RICE",
+    "version": "1.0",
+}
 
 
 def data_url(schema, api_version=ApiVersion.V2_2_2, **kwargs) -> str:
-    defaults = dict(
-        key=None,
-        filters=None,
-        start_period=None,
-        end_period=None,
-        updated_after=None,
-        first_n_observations=None,
-        last_n_observations=None,
-        attributes="dsd",
-        measures="all",
-        limit=None,
-        offset=None,
-    )
+    defaults: dict[str, Any] = {
+        "key": None,
+        "filters": None,
+        "start_period": None,
+        "end_period": None,
+        "updated_after": None,
+        "first_n_observations": None,
+        "last_n_observations": None,
+        "attributes": "dsd",
+        "measures": "all",
+        "limit": None,
+        "offset": None,
+    }
     defaults.update(kwargs)
     return _queries.render(_queries.data_query(schema, **FLOW, **defaults), api_version)
 
@@ -1834,7 +1903,7 @@ class TestDataQuery:
             filters={"REF_AREA": ["ASIKHM001", "ASIKHM002"], "FREQ": "A"},
             start_period="2015",
             end_period="2016",
-            updated_after=datetime(2020, 1, 1, tzinfo=timezone.utc),
+            updated_after=datetime(2020, 1, 1, tzinfo=UTC),
         )
         assert url == (
             "/data/dataflow/TN1/MILLED_RICE/1.0?c[REF_AREA]=ASIKHM001,ASIKHM002&c[FREQ]=A"
@@ -2000,7 +2069,8 @@ def check_updated_after(updated_after: datetime | None) -> None:
     """
     if updated_after is not None and updated_after.tzinfo is None:
         raise ValueError(
-            "updated_after must be timezone-aware, e.g. datetime(..., tzinfo=timezone.utc)"
+            "updated_after must be timezone-aware, "
+            "e.g. datetime(2024, 1, 1, tzinfo=UTC)"
         )
 
 
@@ -2132,23 +2202,14 @@ def structure_query(
         detail_value = StructureDetail(detail)
     except ValueError as exc:
         raise ValueError(f"unknown detail value {detail!r}") from exc
-    query = StructureQuery(
+    return StructureQuery(
         artefact_type=artefact,
         agency_id=agency,
         resource_id=resource_id,
+        version=version if version is not None else "~",
         detail=detail_value,
         references=references_value,
     )
-    if version is not None:
-        query = StructureQuery(
-            artefact_type=artefact,
-            agency_id=agency,
-            resource_id=resource_id,
-            version=version,
-            detail=detail_value,
-            references=references_value,
-        )
-    return query
 
 
 def data_query(
@@ -2288,7 +2349,7 @@ def render(query: Query, api_version: ApiVersion) -> str:
 
 ```bash
 uv run --group spec python -m pytest tests/test_queries.py -v
-uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check src tests
+uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check --fix src tests && uv run --no-sync python -m ruff check src tests
 uv run --group spec python -m mypy
 ```
 Expected: all pass; mypy `Success`. If a rendered URL differs only in parameter order, pysdmx changed its rendering: update the expected string, not the builder.
@@ -2312,7 +2373,7 @@ git commit -m "feat(queries): build SDMX-REST queries with generic validation"
 
 **Interfaces:**
 - Consumes: `Transport` (Task 3), `_decode` (Task 4), `_queries` (Task 6).
-- Produces: `class SdmxClient(base_url: str, *, api_version: ApiVersion = ApiVersion.V2_0_0, data_format: DataFormat = DataFormat.SDMX_CSV_2_0_0, validate: bool = False, timeout: float = 60.0, http_client: httpx.Client | None = None)` with `get_structures`, `get_dataflows`, `get_dataflow`, `get_data_structure`, `get_codelist`, `get_schema`, `close`, context-manager support, and the hook methods `_prepare_structure_message(body) -> bytes`, `_check_version(version) -> None`, `_check_data_arguments(schema, *, filters, attributes, measures, limit, offset) -> None`, `_check_availability_arguments(*, updated_after) -> None`. Internally `_resolve(agency, resource_id, version) -> _ResolvedDataflow(dataflow, structure: bytes, schema)`.
+- Produces: `class SdmxClient(base_url: str, *, api_version: ApiVersion = ApiVersion.V2_0_0, data_format: DataFormat = DataFormat.SDMX_CSV_2_0_0, validate: bool = False, timeout: float = 60.0, http_client: httpx.Client | None = None)` with `get_structures`, `get_dataflows`, `get_dataflow`, `get_data_structure`, `get_codelist`, `get_schema`, `close`, context-manager support, and the hook methods `_prepare_structure_message(body) -> bytes`, `_check_version(version) -> None`, `_check_data_arguments(schema, *, filters, attributes, measures, limit, offset) -> None`, `_check_availability_arguments(*, updated_after) -> None`. Internally `_resolve(agency, resource_id, version) -> _ResolvedDataflow(dataflow, schema)`.
 - Test fixture: `FakeService()` callable handler with `.requests`, `.urls`, `.structure_body`, `.data_body`, `.availability_body` and `.client() -> httpx.Client`.
 
 - [ ] **Step 1: Add `FakeService` to `tests/fixtures/fxtr_client.py`**
@@ -2381,7 +2442,7 @@ def _json_response(status: int, body: bytes) -> httpx.Response:
     )
 ```
 
-and add `import httpx` to the imports at the top of the file (after `from typing import Any`).
+and add `import httpx` to the imports at the top of the file as its own third-party group: after the blank line that follows `from typing import Any`, and before the blank line that precedes `from tests.fixtures.fxtr_openapi import EXAMPLES_DIR`.
 
 - [ ] **Step 2: Add the client fixtures to `tests/conftest.py`**
 
@@ -2503,7 +2564,8 @@ class TestSdmxClientStructures:
             sdmx_client.get_dataflow("TN1", "NOPE", "1.0")
 
     def test_empty_result_is_a_not_found_error(self, sdmx_client, fake_service) -> None:
-        fake_service.structure_body = b'{"meta": {}, "data": {"dataflows": []}}'
+        """A 200 whose message holds artefacts, but no dataflow, is a miss."""
+        fake_service.structure_body = example_bytes("structure-datastructure.json")
         with pytest.raises(ServiceNotFoundError, match="no dataflow"):
             sdmx_client.get_dataflow("TN1", "MILLED_RICE", "1.0")
 
@@ -2588,7 +2650,6 @@ class _ResolvedDataflow:
     """What one ``references=descendants`` call yields, cached per client."""
 
     dataflow: Dataflow
-    structure: bytes
     schema: Schema
 
 
@@ -2873,16 +2934,14 @@ class SdmxClient:
             detail="full",
         )
         url = _queries.render(query, self.api_version)
-        structure = self._prepare_structure_message(
+        body = self._prepare_structure_message(
             self._transport.get(url, accept=STRUCTURE_ACCEPT)
         )
         message = self._decode(
-            url, lambda: _decode.read_structures(structure, validate=self.validate)
+            url, lambda: _decode.read_structures(body, validate=self.validate)
         )
         dataflow, schema = self._decode(url, lambda: _decode.dataflow_schema(message))
-        resolved = _ResolvedDataflow(
-            dataflow=dataflow, structure=structure, schema=schema
-        )
+        resolved = _ResolvedDataflow(dataflow=dataflow, schema=schema)
         self._cache[cache_key] = resolved
         self._cache[(agency, resource_id, dataflow.version)] = resolved
         return resolved
@@ -2913,10 +2972,10 @@ class SdmxClient:
 
 ```bash
 uv run --group spec python -m pytest tests/test_client.py -v
-uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check src tests
+uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check --fix src tests && uv run --no-sync python -m ruff check src tests
 uv run --group spec python -m mypy
 ```
-Expected: 16 passed; mypy `Success`. The unused imports (`datetime`, `Literal`, `PandasDataset`, `Availability`, `parse_availability`) are used by Task 8; if ruff flags them now, keep the file as written and proceed to Task 8 before committing — or commit with the imports removed and re-add them in Task 8. Prefer the second: remove what ruff flags, commit, re-add in Task 8.
+Expected: 17 passed; mypy `Success`. The unused imports (`datetime`, `Literal`, `PandasDataset`, `Availability`, `parse_availability`) are used by Task 8; if ruff flags them now, keep the file as written and proceed to Task 8 before committing — or commit with the imports removed and re-add them in Task 8. Prefer the second: remove what ruff flags, commit, re-add in Task 8.
 
 - [ ] **Step 7: Commit**
 
@@ -2945,9 +3004,10 @@ Append to `tests/test_client.py`:
 class TestSdmxClientData:
     def test_get_data_returns_a_typed_dataset(self, sdmx_client, fake_service) -> None:
         dataset = sdmx_client.get_data("TN1", "MILLED_RICE")
-        assert dataset.data.shape == (97, 5)
+        assert dataset.data.shape == (97, 6)
         assert str(dataset.data["OBS_VALUE"].dtype) == "double[pyarrow]"
-        assert dataset.attributes == {"SOURCE": "MAFF_Agricultural Statistics_2017"}
+        assert "SOURCE" in dataset.data.columns  # varies per row, so kept (D-53)
+        assert dataset.attributes == {}
         assert dataset.short_urn == "Dataflow=TN1:MILLED_RICE(1.0)"
 
     def test_get_data_resolves_the_schema_first_then_requests_csv(
@@ -3059,7 +3119,7 @@ Expected: `AttributeError: 'SdmxClient' object has no attribute 'get_data'`.
 
 - [ ] **Step 3: Add the two methods to `SdmxClient`**
 
-Insert after `get_schema` (before the hooks section) in `src/py_xcore/client.py`, and make sure `datetime`, `Literal`, `PandasDataset`, `Availability` and `parse_availability` are imported as listed in Task 7:
+Insert after `get_schema` (before the hooks section) in `src/py_xcore/client.py`, and make sure `datetime`, `Literal`, `PandasDataset`, `Availability` and `parse_availability` are imported as listed in Task 7. The block is shown at module level so that it formats as a snippet: indent every line by four more spaces when pasting it inside the class (`ruff format` then normalises the blank lines):
 
 ```python
 # -- availability -------------------------------------------------------
@@ -3169,9 +3229,12 @@ def get_data(
         offset: Rows to skip (needs ``api_version`` 2.2 or later).
 
     Returns:
-        One dataset; ``.data`` is the DataFrame, ``.attributes`` the
-        dataset-level attributes, ``.structure`` the dataflow schema. An
-        empty result has zero rows and the schema's columns.
+        One dataset; ``.data`` is the DataFrame, ``.structure`` the dataflow
+        schema. A dataset-level attribute whose value is constant moves into
+        ``.attributes``; one whose value varies stays as a column and is
+        logged (D-53). An empty result has zero rows and the schema's
+        columns. Rows that carry only attributes (SDMX-CSV 2.0 group or
+        series rows) come back with an empty measure (P-12).
 
     Raises:
         ValueError: If an argument fails validation.
@@ -3208,19 +3271,14 @@ def get_data(
     )
     url = _queries.render(query, self.api_version)
     body = self._transport.get(url, accept=self.data_format.value)
-    return self._decode(
-        url,
-        lambda: _decode.read_dataset(
-            body, resolved.structure, validate=self.validate, schema=resolved.schema
-        ),
-    )
+    return self._decode(url, lambda: _decode.read_dataset(body, schema=resolved.schema))
 ```
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
 ```bash
 uv run --group spec python -m pytest tests/test_client.py -v
-uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check src tests
+uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check --fix src tests && uv run --no-sync python -m ruff check src tests
 uv run --group spec python -m mypy
 ```
 Expected: all pass; mypy `Success`.
@@ -3260,7 +3318,7 @@ def xcore_client(fake_service: FakeService) -> Iterator[XcoreClient]:
 
 - [ ] **Step 2: Write the failing tests**
 
-Append to `tests/test_client.py` (add `from datetime import datetime, timezone` and `from py_xcore.client import SdmxClient, XcoreClient` to the imports):
+Append to `tests/test_client.py` (add `from datetime import UTC, datetime` and `from py_xcore.client import SdmxClient, XcoreClient` to the imports):
 
 ```python
 class TestXcoreClient:
@@ -3326,7 +3384,7 @@ class TestXcoreClient:
                 "TN1",
                 "MILLED_RICE",
                 "1.0",
-                updated_after=datetime(2020, 1, 1, tzinfo=timezone.utc),
+                updated_after=datetime(2020, 1, 1, tzinfo=UTC),
             )
 
     def test_generic_rules_still_apply(self, xcore_client) -> None:
@@ -3352,7 +3410,9 @@ class XcoreClient(SdmxClient):
     listed in ``docs/upstream/workarounds.md`` with the condition for its
     removal. Arguments are those of :class:`SdmxClient`; ``api_version``
     defaults to SDMX-REST 2.2.2 because xcore implements the ``limit`` and
-    ``offset`` parameters that arrived in that revision.
+    ``offset`` parameters that arrived in that revision. ``get_structures``
+    returns only the artefact arrays the client consumes; the others are
+    dropped before decoding (P-04).
     """
 
     def __init__(
@@ -3438,7 +3498,7 @@ class XcoreClient(SdmxClient):
 
 ```bash
 uv run --group spec python -m pytest tests/test_client.py -v
-uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check src tests
+uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check --fix src tests && uv run --no-sync python -m ruff check src tests
 uv run --group spec python -m mypy
 ```
 Expected: all pass; mypy `Success`.
@@ -3546,7 +3606,7 @@ def test_active_table_parses() -> None:
 ```bash
 uv run --group spec python -m pytest tests/test_workarounds.py -v
 ```
-Expected: `test_every_located_workaround_row_has_a_marker` fails listing rows whose ids have no marker yet (at minimum the `P-03, D-32, D-39` row until you confirm the marker text in `SdmxClient.__init__` matches, and any id typo). Fix by adding the marker in code, never by editing the table to fit the code.
+Expected: 4 passed — every marker already exists after Task 9. If a row's ids lack a marker, add the marker in code; never edit the table to fit the code.
 
 - [ ] **Step 3: Replace `src/py_xcore/__init__.py`**
 
@@ -3612,7 +3672,7 @@ In `tests/conftest.py` delete the line `from tests.fixtures.fxtr_example import 
 
 - [ ] **Step 5: Point the docs reference at the real API**
 
-Replace lines 90–107 of `great-docs.yml` (from the `# DELETE-ME` comment to the end of the file) with:
+Replace lines 94–107 of `great-docs.yml` (from the `# DELETE-ME` comment to the end of the file; keep the "API reference structure" banner at lines 90–93) with:
 
 ```yaml
 reference:
@@ -3642,13 +3702,13 @@ reference:
 
 - [ ] **Step 6: Record the code locations in `docs/upstream/workarounds.md`**
 
-In the Active table, set the `Location` cells to the names that now exist: `SdmxClient.__init__` (rows P-01 and P-03), `XcoreClient._prepare_structure_message`, `availability.parse_availability` (add `D-42` to that row's `Answers` cell), `_decode.read_dataset`, `_transport.encode_query`, `_transport.Transport.__init__` (the own-transport row), `_transport.Transport._send` (D-35), `_transport.parse_server_message` (D-21), `XcoreClient._check_data_arguments` (D-14, D-11/D-12, D-13 rows), `XcoreClient._check_version`, `XcoreClient._check_availability_arguments`, `XcoreClient.__init__` (api_version row). Leave the two "no marker"/"docstrings" rows as they are. Also replace the sentence "until the client lands these are the planned locations from the design spec, and `tests/test_workarounds.py` will hold them to account once the code exists" with "`tests/test_workarounds.py` holds them to account".
+The Active table already names the code locations this plan uses (`SdmxClient.__init__`, `XcoreClient._prepare_structure_message`, `availability.parse_availability`, `_decode.read_dataset`, `_decode._hoist_dataset_attributes`, `_transport.encode_query`, `_transport.Transport.__init__`, `_transport.Transport._send`, `_transport.parse_server_message`, `XcoreClient._check_data_arguments`, `XcoreClient._check_version`, `XcoreClient._check_availability_arguments`, `XcoreClient.__init__`). Check each `Location` cell against the code as committed and correct any name that moved; leave the "(no marker)" rows as they are.
 
 - [ ] **Step 7: Run everything**
 
 ```bash
 uv run --group spec python -m pytest -m "not integration" -q
-uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check src tests
+uv run --no-sync python -m ruff format src tests && uv run --no-sync python -m ruff check --fix src tests && uv run --no-sync python -m ruff check src tests
 uv run --group spec python -m mypy
 uv run --group docs great-docs build
 ```
@@ -3683,7 +3743,7 @@ Every assertion here was verified by hand during the design (see the spec).
 """
 
 from collections.abc import Iterator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -3756,7 +3816,7 @@ class TestXcore:
             QA_AGENCY,
             QA_DATAFLOW,
             QA_VERSION,
-            updated_after=datetime(2100, 1, 1, tzinfo=timezone.utc),
+            updated_after=datetime(2100, 1, 1, tzinfo=UTC),
         )
         assert len(dataset.data) == 0
         assert str(dataset.data["OBS_VALUE"].dtype) == "double[pyarrow]"
@@ -3772,7 +3832,7 @@ class TestXcore:
     def test_malformed_error_body_is_preserved(self) -> None:
         transport = Transport(QA_BASE_URL)
         try:
-            with pytest.raises(ServiceBadRequestError) as info:
+            with pytest.raises(ServiceBadRequestError, match="HTTP 406") as info:
                 transport.get(
                     f"/data/dataflow/{QA_AGENCY}/{QA_DATAFLOW}/{QA_VERSION}"
                     "?dimensionAtObservation=NOPE"
@@ -3792,7 +3852,9 @@ class TestConformingService:
         dataset = bis.get_data(
             "BIS", "WS_EER", "1.0", key="D.N.B.AT", last_n_observations=2
         )
-        assert len(dataset.data) == 2
+        # Two observations plus one attribute-only row that pysdmx keeps (P-12).
+        assert len(dataset.data) == 3
+        assert dataset.data["OBS_VALUE"].notna().sum() == 2
         assert dataset.short_urn == "Dataflow=BIS:WS_EER(1.0)"
 ```
 
@@ -3901,9 +3963,9 @@ exception.
 
 ```{python}
 #| eval: false
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-since = datetime(2024, 1, 1, tzinfo=timezone.utc)
+since = datetime(2024, 1, 1, tzinfo=UTC)
 changes = client.get_data("TN1", "MILLED_RICE", "1.0", updated_after=since)
 ```
 
@@ -4009,7 +4071,7 @@ answers an entry in `docs/api/DEVIATIONS.md`.
 ## The upstream API and the registers
 
 - `docs/api/openapi.yaml`, `docs/api/DEVIATIONS.md`, `docs/api/examples/`:
-  the as-built description of the xcore service and its 50 deviations.
+  the as-built description of the xcore service and its 51 deviations.
   **Read `DEVIATIONS.md` before extending the client.**
 - `docs/upstream/pysdmx-issues.md`: pysdmx defects the client works around.
 - `docs/upstream/workarounds.md`: every workaround, where it lives, and what
@@ -4055,7 +4117,7 @@ and add under `docs/api/` an entry `docs/upstream/ — pysdmx issue register, wo
 
 `TEMPLATE-NEXT-STEPS.md`: tick every box in §2 and the three in §3 (`- [x]`); leave §1 (GitHub settings) for the repository owner and keep the file.
 
-Spec `docs/superpowers/specs/2026-09-03-xcore-read-client-design.md` §7: add one line under the code block: "Implementation note: ruff's `N818` requires the `Error` suffix, so the shipped names are `ServiceNotFoundError`, `ServiceBadRequestError`, `ServiceNotImplementedError`, `ServiceInternalError`, `ServiceUnavailableError`."
+Spec `docs/superpowers/specs/2026-09-03-xcore-read-client-design.md`: add an "Implementation notes" list under §7's code block: ruff's `N818` requires the `Error` suffix, so the shipped names are `ServiceNotFoundError`, `ServiceBadRequestError`, `ServiceNotImplementedError`, `ServiceInternalError`, `ServiceUnavailableError`; `429` maps to `ServiceUnavailableError`; `check_concrete` also guards `get_dataflow`, `get_data_structure` and `get_codelist`; the owned client follows redirects. Under §3 D3 add: "`read_dataset` reads with `read_sdmx` and attaches the schema itself instead of calling `get_datasets`, which drops the values of a dataset-level attribute that varies (P-11, D-53)." In §9 change "ten entries `P-01`…`P-10`" to "twelve entries `P-01`…`P-12`".
 
 - [ ] **Step 4: Raise the coverage gate**
 

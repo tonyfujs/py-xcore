@@ -55,11 +55,11 @@ multiple artefacts existing are flagged as such.
 | Severity | Count | Entries |
 |---|---|---|
 | **data-loss** | 6 | D-08, D-11, D-12, D-13, D-14, D-24 |
-| **breaking** | 18 | D-04, D-05, D-09, D-18, D-19, D-20, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52 |
+| **breaking** | 19 | D-04, D-05, D-09, D-18, D-19, D-20, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52, D-53 |
 | **unimplemented** | 6 | D-01, D-02, D-03, D-15, D-17, D-30 |
 | **cosmetic** | 20 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48 |
 
-50 entries. **Fix these six first** — they are the only ones that corrupt
+51 entries. **Fix these six first** — they are the only ones that corrupt
 results silently: `D-11`, `D-12` (parameters that fail open to discarding data),
 `D-13` (a typo'd dimension broadens the query to everything), `D-14` (`offset`
 alone returns nothing), `D-08` (over-long keys silently truncated), `D-24`
@@ -802,6 +802,26 @@ validates the 2.0.0 data message rejects every incremental query. Readers that
 tolerate it disagree on the meaning — pysdmx accepts `M` only in 2.1 files and
 maps it to `Append`, which is not what `Merge` (an upsert) means. Treat the action
 of an `updatedAfter` response as informational.
+
+### D-53 — `SOURCE` is declared a dataflow-level attribute but varies per observation · breaking
+**SDMX 3.0:** an attribute's `attributeRelationship` fixes where its value
+attaches. The DSD declares `SOURCE` with `"attributeRelationship": {"dataflow": {}}`
+(`examples/structure-datastructure.json`) — one value for the whole dataflow.
+**Observed:** the data carries one value per year, four distinct values across
+the 97 observations:
+```
+cut -d, -f9 examples/data.csv | sort | uniq -c
+     26 "MAFF_Agricultural Statistics_2017"
+     26 "MAFF_Agricultural Statistics_2015"
+     25 "MAFF_Agricultural Statistics_2014"
+     20 "MAFF_Agricultural Statistics_2016"
+```
+The SDMX-JSON rendering presents the same attribute under
+`attributes.observation` (`examples/data-flat.json`), the contradiction `D-11`
+already records. A client that honours the DSD keeps one value and discards
+three with no signal — pysdmx does exactly that when it attaches a structure to
+a dataset (it takes the first distinct value). Either the DSD should attach
+`SOURCE` at observation level, or the data should carry a single value.
 
 ---
 

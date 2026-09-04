@@ -23,6 +23,8 @@ xcore QA service and validate against those schemas
 | P-08 | `RestService` percent-encodes path segments and opens a client per request | improvement | own transport |
 | P-09 | `pysdmx[data]` cannot install on CPython 3.14 | packaging | supports 3.11–3.13 |
 | P-10 | `RegistryClient.get_dataflow_details` requires `/schema` | improvement | own `get_schema` |
+| P-11 | `get_datasets` hoists dataset-level attributes by taking the first distinct value, without checking uniqueness | bug | attaches the schema itself; hoists only constant values |
+| P-12 | SDMX-CSV 2.0 attribute-only rows are returned as observations | gap | documents it |
 
 ---
 
@@ -320,3 +322,77 @@ is the same `Schema`, as py_xcore's `get_schema` demonstrates.
 
 **Impact on py_xcore:** the client derives the schema from the structure query
 itself.
+
+### P-11 — `get_datasets` hoists dataset-level attributes by taking the first distinct value, without checking uniqueness · bug
+
+**Reproduction** (offline):
+
+```python
+import json
+from io import BytesIO
+
+from pysdmx.io import get_datasets
+
+doc = json.load(open("docs/api/examples/structure-references-all.json"))
+doc["data"].pop("metadataStructures")  # P-04
+dataset = get_datasets(
+    BytesIO(open("docs/api/examples/data.csv", "rb").read()),
+    BytesIO(json.dumps(doc).encode()),
+    validate=False,
+)[0]
+dataset.attributes  # {'SOURCE': 'MAFF_Agricultural Statistics_2017'}
+"SOURCE" in dataset.data.columns  # False
+```
+
+**Observed:** `data.csv` carries four distinct `SOURCE` values, one per year,
+while the DSD attaches `SOURCE` at dataflow level (`D-53`).
+`pysdmx/io/reader.py` lines 229–252 (`__manage_dataset_level_attributes`) take
+`dataset.data[att.id].unique().tolist()[0]`, store it in `attributes` and delete
+the column. Three of the four values are gone, with no warning and nothing in
+the result to show it.
+
+**Expected:** hoist only when the column holds one distinct value; otherwise
+keep the column (the data is right, the DSD is not) or raise. Either is
+detectable; silent truncation is not.
+
+**Impact on py_xcore:** the client reads the data with `read_sdmx`, attaches
+the schema with ``dataset.structure = schema``, and hoists constant columns
+itself; a column whose values vary stays in the frame and is logged.
+
+### P-12 — SDMX-CSV 2.0 attribute-only rows are returned as observations · gap
+
+**Reproduction** (live, read-only):
+
+```python
+from io import BytesIO
+
+import httpx
+from pysdmx.io import read_sdmx
+
+url = "https://stats.bis.org/api/v2/data/dataflow/BIS/WS_EER/1.0/D.N.B.AT?lastNObservations=2"
+accept = "application/vnd.sdmx.data+csv;version=2.0.0"
+body = httpx.get(url, headers={"Accept": accept}).content
+dataset = read_sdmx(BytesIO(body)).data[0]
+dataset.data.shape  # (3, 13)
+```
+
+**Observed:** the service returns three rows for two observations:
+
+```
+STRUCTURE,STRUCTURE_ID,ACTION,FREQ,EER_TYPE,EER_BASKET,REF_AREA,TIME_PERIOD,OBS_VALUE,TIME_FORMAT,COLLECTION,TITLE_TS,UNIT_MEASURE,OBS_STATUS,OBS_CONF,OBS_PRE_BREAK
+dataflow,BIS:WS_EER(1.0),I,,N,B,AT,,,,,,882,,,
+dataflow,BIS:WS_EER(1.0),I,D,N,B,AT,2026-08-31,102.2,,A,Austria - Nominal - Broad (64 economies),,A,F,
+dataflow,BIS:WS_EER(1.0),I,D,N,B,AT,2026-09-01,102.24,,A,Austria - Nominal - Broad (64 economies),,A,F,
+```
+
+The first row carries only the `UNIT_MEASURE` attribute for the sibling group;
+`FREQ`, `TIME_PERIOD` and `OBS_VALUE` are empty. pysdmx keeps it as a data row
+with empty values.
+
+**Expected:** SDMX-CSV 2.0 allows rows that carry attributes at group, series
+or dataset level and no measure. A reader should fold them into the
+observations they qualify, or expose them separately, rather than present them
+as observations.
+
+**Impact on py_xcore:** documented in `get_data`; callers on conforming
+services filter on a non-null measure or time period until this is fixed.

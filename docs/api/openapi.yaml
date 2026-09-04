@@ -188,7 +188,7 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
       x-implementation-status: implemented
-      x-sdmx-deviation: [D-06, D-11, D-13, D-14, D-19, D-24, D-25, D-46, D-47, D-51, D-52]
+      x-sdmx-deviation: [D-06, D-11, D-13, D-14, D-19, D-24, D-25, D-46, D-47, D-51, D-52, D-53]
 
   /data/{context}/{agencyID}/{resourceID}/{version}/{key}:
     parameters:
@@ -246,7 +246,7 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
       x-implementation-status: implemented
-      x-sdmx-deviation: [D-08, D-09, D-46, D-47, D-52]
+      x-sdmx-deviation: [D-08, D-09, D-46, D-47, D-52, D-53]
 
   # ------------------------------------------------------------- structure ---
   /structure/{artefactType}/{agencyID}/{resourceID}/{version}:
