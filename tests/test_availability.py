@@ -82,6 +82,43 @@ class TestParseAvailability:
         result = parse_availability(constraint_message(cubeRegions=[region]))
         assert result.values == {}
 
+    def test_parse_availability_unions_values_across_included_regions(self) -> None:
+        body = constraint_message(
+            cubeRegions=[
+                {"keyValues": [{"id": "REF_AREA", "values": ["A", "B"]}]},
+                {"keyValues": [{"id": "REF_AREA", "values": ["B", "C"]}]},
+            ]
+        )
+        assert parse_availability(body).values == {"REF_AREA": ["A", "B", "C"]}
+
+    def test_parse_availability_ignores_values_from_an_excluded_region(self) -> None:
+        body = constraint_message(
+            cubeRegions=[
+                {"keyValues": [{"id": "REF_AREA", "values": ["A"]}]},
+                {"include": False, "keyValues": [{"id": "REF_AREA", "values": ["Z"]}]},
+            ]
+        )
+        assert parse_availability(body).values == {"REF_AREA": ["A"]}
+
+    def test_parse_availability_keeps_the_first_time_range(self) -> None:
+        def region(start: str, end: str) -> dict[str, object]:
+            return {
+                "keyValues": [
+                    {
+                        "id": "TIME_PERIOD",
+                        "timeRange": {
+                            "startPeriod": {"period": start, "isInclusive": True},
+                            "endPeriod": {"period": end, "isInclusive": True},
+                        },
+                    }
+                ]
+            }
+
+        body = constraint_message(
+            cubeRegions=[region("2014", "2015"), region("2016", "2017")]
+        )
+        assert parse_availability(body).time_range == ("2014", "2015")
+
     def test_parse_availability_without_obs_count(self) -> None:
         result = parse_availability(constraint_message(annotations=[]))
         assert result.observation_count is None

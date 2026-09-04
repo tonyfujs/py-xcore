@@ -28,6 +28,8 @@ class Availability:
 
     dataflow_urn: str | None
     values: dict[str, list[str]] = field(default_factory=dict)
+    # (start, end) periods verbatim, from the first region that carries a
+    # range; None when observation_count == 0.
     time_range: tuple[str, str] | None = None
     observation_count: int | None = None
 
@@ -78,6 +80,13 @@ def _first_constraint(decoded: object) -> dict[str, Any]:
 def _regions(
     constraint: dict[str, Any],
 ) -> tuple[dict[str, list[str]], tuple[str, str] | None]:
+    """Collect the available values and time range across the included regions.
+
+    A component listed by several regions contributes each value once, in the
+    order the service first sent it. Only the first time range encountered is
+    reported: the period strings are not reliably comparable, so ranges from
+    several regions are not merged.
+    """
     values: dict[str, list[str]] = {}
     time_range: tuple[str, str] | None = None
     for raw_region in _list(constraint.get("cubeRegions"), "cubeRegions"):
@@ -90,11 +99,13 @@ def _regions(
             key_value = _dict(raw_key_value, "keyValues[]")
             component = _str(key_value.get("id"), "keyValues[].id")
             if "timeRange" in key_value:
-                time_range = _time_range(key_value["timeRange"])
+                if time_range is None:
+                    time_range = _time_range(key_value["timeRange"])
             else:
-                values.setdefault(component, []).extend(
-                    _values(key_value.get("values"))
-                )
+                known = values.setdefault(component, [])
+                for value in _values(key_value.get("values")):
+                    if value not in known:
+                        known.append(value)
     return values, time_range
 
 
