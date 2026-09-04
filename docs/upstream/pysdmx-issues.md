@@ -394,5 +394,12 @@ or dataset level and no measure. A reader should fold them into the
 observations they qualify, or expose them separately, rather than present them
 as observations.
 
-**Impact on py_xcore:** documented in `get_data`; callers on conforming
-services filter on a non-null measure or time period until this is fixed.
+**Impact on py_xcore:** documented in `get_data`. Such rows have an empty
+`TIME_PERIOD` (`""`) and a measure that is `""` when the DSD types it as a
+string (BIS does) and null when it is numeric; callers on conforming services
+filter on a non-empty `TIME_PERIOD` until this is fixed.
+
+Related, not a pysdmx defect: BIS emits the time dimension under a
+non-normative `timeDimensions` key (the 2.0.0 schema defines `timeDimension`,
+singular), which pysdmx does not read, so a schema derived from BIS's DSD has no
+`TIME_PERIOD` component. A tolerant reader would accept both spellings.

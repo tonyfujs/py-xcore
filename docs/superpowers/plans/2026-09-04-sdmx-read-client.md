@@ -1122,6 +1122,16 @@ class TestReadDataset:
         assert list(dataset.data.columns) == EXPECTED_COLUMNS
         assert dataset.data.shape == (97, 5)
 
+    def test_read_dataset_treats_blank_dataset_level_cells_as_missing(
+        self, schema
+    ) -> None:
+        blank = re.sub(
+            rb'"MAFF_Agricultural Statistics_\d{4}"', b'""', example_bytes("data.csv")
+        )
+        dataset = _decode.read_dataset(blank, schema=schema)
+        assert dataset.attributes == {"SOURCE": None}
+        assert list(dataset.data.columns) == EXPECTED_COLUMNS
+
     def test_read_dataset_turns_a_header_only_body_into_an_empty_dataset(
         self, schema
     ) -> None:
@@ -1373,7 +1383,9 @@ def _hoist_dataset_attributes(dataset: PandasDataset, schema: Schema) -> None:
         if component.id not in dataset.data.columns:
             hoisted[component.id] = None
             continue
-        distinct = dataset.data[component.id].dropna().unique()
+        column = dataset.data[component.id]
+        # SDMX-CSV blanks arrive as "" on string columns: treat them as missing.
+        distinct = [value for value in column.dropna().unique() if value != ""]
         if len(distinct) > 1:
             logger.warning(
                 "%s is declared at dataset level but has %d distinct values; "
@@ -3234,7 +3246,9 @@ def get_data(
         ``.attributes``; one whose value varies stays as a column and is
         logged (D-53). An empty result has zero rows and the schema's
         columns. Rows that carry only attributes (SDMX-CSV 2.0 group or
-        series rows) come back with an empty measure (P-12).
+        series rows) come back as rows with an empty ``TIME_PERIOD`` and a
+        measure that is ``""`` when the DSD types it as a string and null
+        when it is numeric (P-12).
 
     Raises:
         ValueError: If an argument fails validation.
@@ -3271,7 +3285,11 @@ def get_data(
     )
     url = _queries.render(query, self.api_version)
     body = self._transport.get(url, accept=self.data_format.value)
-    return self._decode(url, lambda: _decode.read_dataset(body, schema=resolved.schema))
+
+    def decode() -> PandasDataset:
+        return _decode.read_dataset(body, schema=resolved.schema)
+
+    return self._decode(url, decode)
 ```
 
 - [ ] **Step 4: Run the tests to verify they pass**
@@ -3844,6 +3862,13 @@ class TestXcore:
 
 
 class TestConformingService:
+    """The generic client against BIS, a public SDMX-REST 2.x service.
+
+    BIS emits the time dimension under a non-normative ``timeDimensions`` key,
+    which pysdmx does not read, so its schema has no ``TIME_PERIOD`` component;
+    the twelve components are four dimensions, one measure and seven attributes.
+    """
+
     def test_schema_from_a_public_service(self, bis: SdmxClient) -> None:
         schema = bis.get_schema("BIS", "WS_EER", "1.0")
         assert len(schema.components) == 12
@@ -3853,8 +3878,10 @@ class TestConformingService:
             "BIS", "WS_EER", "1.0", key="D.N.B.AT", last_n_observations=2
         )
         # Two observations plus one attribute-only row that pysdmx keeps (P-12).
+        # BIS types OBS_VALUE as a string, so the blank measure is "" not null;
+        # the empty TIME_PERIOD is the portable marker of such a row.
         assert len(dataset.data) == 3
-        assert dataset.data["OBS_VALUE"].notna().sum() == 2
+        assert dataset.data["TIME_PERIOD"].ne("").sum() == 2
         assert dataset.short_urn == "Dataflow=BIS:WS_EER(1.0)"
 ```
 
