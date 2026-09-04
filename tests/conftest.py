@@ -11,7 +11,10 @@ at the repository root.
 from typing import Any
 
 import pytest
+from pysdmx.model import Schema
 
+from py_xcore import _decode
+from tests.fixtures.fxtr_client import descendants_message
 from tests.fixtures.fxtr_example import SAMPLE_WORDS
 from tests.fixtures.fxtr_openapi import load_spec
 
@@ -35,3 +38,14 @@ def openapi_spec() -> dict[str, Any]:
     to, it must copy first.
     """
     return load_spec()
+
+
+@pytest.fixture
+def schema() -> Schema:
+    """The dataflow-context schema of ``TN1:MILLED_RICE(1.0)``.
+
+    Built from the captured ``references=all`` payload; cheap enough to rebuild
+    per test.
+    """
+    message = _decode.read_structures(descendants_message(), validate=False)
+    return _decode.dataflow_schema(message)[1]
