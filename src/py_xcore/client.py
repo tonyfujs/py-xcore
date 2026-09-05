@@ -539,12 +539,28 @@ class XcoreClient(SdmxClient):
         return _decode.keep_structure_arrays(body)
 
     def _check_version(self, version: str | None) -> None:
-        """Reject the version tokens xcore cannot resolve."""
-        # WORKAROUND(D-04): `+` resolves to nothing and `all` is refused.
-        if version in {"+", "all"}:
+        """Reject version tokens this service cannot resolve.
+
+        Args:
+            version: The version token, if any.
+
+        Raises:
+            ValueError: If the token is one the service cannot resolve.
+        """
+        # WORKAROUND(D-04): the SDMX "latest stable" operator resolves to
+        # nothing on this service, so `+` must never be sent.
+        if version == "+":
             raise ValueError(
-                f"version {version!r} is not resolvable by xcore; "
-                "use None for the latest version"
+                "version '+' is not resolvable by xcore; use None for the "
+                "latest version"
+            )
+        # Not a workaround: `all` is the SDMX 2.1 idiom for every version and
+        # is not an SDMX 3.0 version token at all. The service answers it with
+        # an opaque 400, so reject it here with a message that says what to do.
+        if version == "all":
+            raise ValueError(
+                "version 'all' is an SDMX 2.1 idiom, not a version token; use "
+                "None for the latest version"
             )
 
     def _check_data_arguments(

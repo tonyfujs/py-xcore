@@ -286,6 +286,12 @@ class TestXcoreCheckVersion:
         with pytest.raises(ValueError, match="use None for the latest version"):
             xcore_client.get_schema("TN1", "MILLED_RICE", version)
 
+    @pytest.mark.parametrize("version", [None, "1.0", "*", "~"])
+    def test_accepts_the_tokens_the_service_resolves(
+        self, xcore_client, version
+    ) -> None:
+        xcore_client._check_version(version)
+
 
 class TestXcoreCheckDataArguments:
     def test_accepts_limit_and_offset_together(

@@ -25,7 +25,7 @@ deletable.
 | Error bodies parsed tolerantly: JSON, then pseudo-JSON `{ message: … }`, then text, then the status line | D-21 | `_transport.parse_server_message` | the service emits valid JSON, ideally SDMX-JSON `errors[]` |
 | `offset` without `limit` is rejected | D-14 | `XcoreClient._check_data_arguments` | the service honours `offset` alone |
 | `attributes` restricted to `all`/`dsd`, `measures` to `all` | D-11, D-12 | `XcoreClient._check_data_arguments` | the service implements the full vocabulary |
-| Version tokens `+` and `all` are rejected | D-04 | `XcoreClient._check_version` | the service resolves `+` |
+| The version token `+` is rejected | D-04 | `XcoreClient._check_version` | the service resolves `+` |
 | `TIME_PERIOD` is rejected inside `filters` (use `start_period`/`end_period`) | D-13 | `XcoreClient._check_data_arguments` | the service accepts equality on the time dimension |
 | `updated_after` is rejected on `get_availability` | D-17 | `XcoreClient._check_availability_arguments` | the service honours it |
 | `XcoreClient` defaults `api_version` to 2.2.2 although the service targets SDMX-REST 2.0.0 | D-14 (the `limit`/`offset` extension) | `XcoreClient.__init__` | the service declares the API version it implements |
