@@ -1,0 +1,226 @@
+"""Tests for py_xcore._queries."""
+
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from pysdmx.api.qb import ApiVersion
+from pysdmx.errors import Invalid
+
+from py_xcore import _queries
+
+FLOW: dict[str, Any] = {
+    "agency": "TN1",
+    "resource_id": "MILLED_RICE",
+    "version": "1.0",
+}
+
+
+def data_url(schema, api_version=ApiVersion.V2_2_2, **kwargs) -> str:
+    defaults: dict[str, Any] = {
+        "key": None,
+        "filters": None,
+        "start_period": None,
+        "end_period": None,
+        "updated_after": None,
+        "first_n_observations": None,
+        "last_n_observations": None,
+        "attributes": "dsd",
+        "measures": "all",
+        "limit": None,
+        "offset": None,
+    }
+    defaults.update(kwargs)
+    return _queries.render(_queries.data_query(schema, **FLOW, **defaults), api_version)
+
+
+class TestChecks:
+    @pytest.mark.parametrize(
+        ("agency", "resource_id"), [("*", "X"), ("TN1", "*"), ("A,B", "X"), ("", "X")]
+    )
+    def test_check_concrete_rejects_wildcards_and_unions(
+        self, agency, resource_id
+    ) -> None:
+        with pytest.raises(ValueError, match="must name one artefact"):
+            _queries.check_concrete(agency, resource_id)
+
+    def test_check_concrete_accepts_plain_ids(self) -> None:
+        _queries.check_concrete("TN1", "MILLED_RICE")
+
+    @pytest.mark.parametrize(
+        ("limit", "offset", "message"),
+        [(0, None, "limit must be >= 1"), (5, -1, "offset must be >= 0")],
+    )
+    def test_check_paging_rejects_degenerate_values(
+        self, limit, offset, message
+    ) -> None:
+        with pytest.raises(ValueError, match=message):
+            _queries.check_paging(limit, offset)
+
+    def test_check_observation_counts_rejects_zero(self) -> None:
+        with pytest.raises(ValueError, match="first_n_observations must be >= 1"):
+            _queries.check_observation_counts(0, None)
+
+    def test_check_updated_after_rejects_naive_datetimes(self) -> None:
+        with pytest.raises(ValueError, match="timezone-aware"):
+            _queries.check_updated_after(datetime(2020, 1, 1))
+
+    def test_non_time_dimensions_excludes_time_period(self, schema) -> None:
+        assert _queries.non_time_dimensions(schema) == [
+            "REF_AREA",
+            "UNIT_MEASURE",
+            "FREQ",
+        ]
+
+    def test_check_key_rejects_too_many_parts(self, schema) -> None:
+        with pytest.raises(
+            ValueError, match="4 parts but the dataflow has 3 non-time dimensions"
+        ):
+            _queries.check_key("ASIKHM005.TONES.A.2014", schema)
+
+    def test_check_key_accepts_partial_keys(self, schema) -> None:
+        _queries.check_key("ASIKHM005.TONES", schema)
+        _queries.check_key(None, schema)
+
+    def test_check_filters_rejects_unknown_components(self, schema) -> None:
+        with pytest.raises(ValueError, match="unknown component id"):
+            _queries.check_filters({"NOSUCHDIM": "X"}, schema)
+
+    def test_check_filters_rejects_empty_value_lists(self, schema) -> None:
+        with pytest.raises(ValueError, match="at least one value"):
+            _queries.check_filters({"REF_AREA": []}, schema)
+
+    def test_check_filters_accepts_measures_and_attributes(self, schema) -> None:
+        _queries.check_filters({"OBS_VALUE": "1", "SOURCE": ["a", "b"]}, schema)
+
+
+class TestBuildComponents:
+    def test_build_components_returns_none_without_filters(self) -> None:
+        assert _queries.build_components(None, None, None) is None
+
+
+class TestStructureQuery:
+    @pytest.mark.parametrize(
+        ("args", "kwargs", "expected"),
+        [
+            (("dataflow", "*", "*", None), {}, "/structure/dataflow"),
+            (("dataflow", "TN1", "*", None), {}, "/structure/dataflow/TN1"),
+            (
+                ("codelist", "TN1", "CL_PROVINCES", None),
+                {},
+                "/structure/codelist/TN1/CL_PROVINCES",
+            ),
+            (
+                ("dataflow", "TN1", "MILLED_RICE", "1.0"),
+                {"references": "descendants"},
+                "/structure/dataflow/TN1/MILLED_RICE/1.0?references=descendants",
+            ),
+            (
+                ("dataflow", "*", "*", None),
+                {"detail": "allstubs"},
+                "/structure/dataflow?detail=allstubs",
+            ),
+            (
+                ("dataflow", "TN1", "MILLED_RICE", "1.0"),
+                {"references": "codelist"},
+                "/structure/dataflow/TN1/MILLED_RICE/1.0?references=codelist",
+            ),
+        ],
+    )
+    def test_structure_query_renders(self, args, kwargs, expected) -> None:
+        options = {"references": "none", "detail": "full", **kwargs}
+        query = _queries.structure_query(*args, **options)
+        assert _queries.render(query, ApiVersion.V2_0_0) == expected
+
+    def test_structure_query_rejects_unknown_artefact_type(self) -> None:
+        with pytest.raises(ValueError, match="unknown artefact type"):
+            _queries.structure_query(
+                "nosuchtype", "*", "*", None, references="none", detail="full"
+            )
+
+    def test_structure_query_rejects_unknown_references(self) -> None:
+        with pytest.raises(ValueError, match="unknown references value"):
+            _queries.structure_query(
+                "dataflow", "*", "*", None, references="everything", detail="full"
+            )
+
+
+class TestDataQuery:
+    def test_data_query_minimal(self, schema) -> None:
+        assert (
+            data_url(schema)
+            == "/data/dataflow/TN1/MILLED_RICE/1.0?dimensionAtObservation=AllDimensions"
+        )
+
+    def test_data_query_with_key_and_paging(self, schema) -> None:
+        assert data_url(schema, key="ASIKHM005.TONES.A", limit=10, offset=3) == (
+            "/data/dataflow/TN1/MILLED_RICE/1.0/ASIKHM005.TONES.A"
+            "?dimensionAtObservation=AllDimensions&offset=3&limit=10"
+        )
+
+    def test_data_query_with_filters_time_window_and_updated_after(
+        self, schema
+    ) -> None:
+        url = data_url(
+            schema,
+            filters={"REF_AREA": ["ASIKHM001", "ASIKHM002"], "FREQ": "A"},
+            start_period="2015",
+            end_period="2016",
+            updated_after=datetime(2020, 1, 1, tzinfo=UTC),
+        )
+        assert url == (
+            "/data/dataflow/TN1/MILLED_RICE/1.0?c[REF_AREA]=ASIKHM001,ASIKHM002&c[FREQ]=A"
+            "&c[TIME_PERIOD]=ge:2015+le:2016&updatedAfter=2020-01-01T00:00:00+00:00"
+            "&dimensionAtObservation=AllDimensions"
+        )
+
+    def test_data_query_with_observation_counts_and_attributes(self, schema) -> None:
+        url = data_url(
+            schema, first_n_observations=1, last_n_observations=2, attributes="all"
+        )
+        assert url == (
+            "/data/dataflow/TN1/MILLED_RICE/1.0?firstNObservations=1&lastNObservations=2"
+            "&dimensionAtObservation=AllDimensions&attributes=all"
+        )
+
+    def test_data_query_offset_needs_api_version_2_2(self, schema) -> None:
+        with pytest.raises(Invalid, match="offset is not supported"):
+            data_url(schema, ApiVersion.V2_0_0, limit=5, offset=5)
+
+    def test_data_query_runs_the_generic_checks(self, schema) -> None:
+        with pytest.raises(ValueError, match="unknown component id"):
+            data_url(schema, filters={"NOPE": "X"})
+
+
+class TestAvailabilityQuery:
+    def test_availability_query_renders(self, schema) -> None:
+        query = _queries.availability_query(
+            schema,
+            **FLOW,
+            key=None,
+            filters={"FREQ": "A"},
+            start_period=None,
+            end_period=None,
+            updated_after=None,
+            component_id=None,
+            mode="available",
+        )
+        assert _queries.render(query, ApiVersion.V2_0_0) == (
+            "/availability/dataflow/TN1/MILLED_RICE/1.0?c[FREQ]=A&mode=available"
+        )
+
+    def test_availability_query_with_key_and_component(self, schema) -> None:
+        query = _queries.availability_query(
+            schema,
+            **FLOW,
+            key="ASIKHM001.TONES.A",
+            filters=None,
+            start_period=None,
+            end_period=None,
+            updated_after=None,
+            component_id="REF_AREA",
+            mode="exact",
+        )
+        assert _queries.render(query, ApiVersion.V2_0_0) == (
+            "/availability/dataflow/TN1/MILLED_RICE/1.0/ASIKHM001.TONES.A/REF_AREA"
+        )

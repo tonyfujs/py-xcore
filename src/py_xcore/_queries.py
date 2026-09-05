@@ -1,0 +1,370 @@
+"""Build pysdmx query objects from user arguments, with the generic checks.
+
+Everything here is valid against any SDMX-REST 2.x service. Profile-specific
+rules live in the client subclasses.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from datetime import datetime
+from typing import Literal
+
+from pysdmx.api.dc.query import LogicalOperator, MultiFilter, Operator, TextFilter
+from pysdmx.api.qb import (
+    ApiVersion,
+    AvailabilityMode,
+    AvailabilityQuery,
+    DataContext,
+    DataQuery,
+    StructureDetail,
+    StructureQuery,
+    StructureReference,
+    StructureType,
+)
+from pysdmx.model import Schema
+
+#: SDMX 3.0 fixes the id of the time dimension.
+TIME_DIMENSION: str = "TIME_PERIOD"
+
+#: Packaging requested for every data query: one row per observation.
+OBSERVATION_DIMENSION: str = "AllDimensions"
+
+Filters = Mapping[str, str | Sequence[str]]
+Query = DataQuery | StructureQuery | AvailabilityQuery
+
+
+def check_concrete(agency: str, resource_id: str) -> None:
+    """Reject wildcard or union ids where a single artefact is required.
+
+    Args:
+        agency: The agency id.
+        resource_id: The artefact id.
+
+    Raises:
+        ValueError: If either is empty or contains ``*`` or ``,``.
+    """
+    for label, value in (("agency", agency), ("resource_id", resource_id)):
+        if not value or "*" in value or "," in value:
+            raise ValueError(f"{label} must name one artefact, got {value!r}")
+
+
+def check_paging(limit: int | None, offset: int | None) -> None:
+    """Reject degenerate paging values.
+
+    Args:
+        limit: Maximum number of observations, if any.
+        offset: Number of observations to skip, if any.
+
+    Raises:
+        ValueError: If ``limit < 1`` or ``offset < 0``.
+    """
+    if limit is not None and limit < 1:
+        raise ValueError(f"limit must be >= 1, got {limit}")
+    if offset is not None and offset < 0:
+        raise ValueError(f"offset must be >= 0, got {offset}")
+
+
+def check_observation_counts(first_n: int | None, last_n: int | None) -> None:
+    """Reject non-positive first/last-N counts.
+
+    Args:
+        first_n: ``firstNObservations``, if any.
+        last_n: ``lastNObservations``, if any.
+
+    Raises:
+        ValueError: If either is below 1.
+    """
+    for label, value in (
+        ("first_n_observations", first_n),
+        ("last_n_observations", last_n),
+    ):
+        if value is not None and value < 1:
+            raise ValueError(f"{label} must be >= 1, got {value}")
+
+
+def check_updated_after(updated_after: datetime | None) -> None:
+    """Require a timezone-aware ``updated_after``.
+
+    Args:
+        updated_after: The cutoff, if any.
+
+    Raises:
+        ValueError: If the datetime is naive.
+    """
+    if updated_after is not None and updated_after.tzinfo is None:
+        raise ValueError(
+            "updated_after must be timezone-aware, "
+            "e.g. datetime(2024, 1, 1, tzinfo=UTC)"
+        )
+
+
+def non_time_dimensions(schema: Schema) -> list[str]:
+    """The dimension ids a positional key covers, in DSD order.
+
+    Args:
+        schema: The dataflow schema.
+
+    Returns:
+        Every dimension id except ``TIME_PERIOD``.
+    """
+    return [c.id for c in schema.components.dimensions if c.id != TIME_DIMENSION]
+
+
+def check_key(key: str | None, schema: Schema) -> None:
+    """Reject a positional key with more parts than the dataflow has dimensions.
+
+    Args:
+        key: The dot-separated key, if any.
+        schema: The dataflow schema.
+
+    Raises:
+        ValueError: If the key has too many parts.
+    """
+    if key is None:
+        return
+    allowed = non_time_dimensions(schema)
+    parts = key.split(".")
+    if len(parts) > len(allowed):
+        raise ValueError(
+            f"key {key!r} has {len(parts)} parts but the dataflow has {len(allowed)} "
+            f"non-time dimensions ({', '.join(allowed)}); filter the time dimension "
+            "with start_period/end_period"
+        )
+
+
+def check_filters(filters: Filters | None, schema: Schema) -> None:
+    """Reject filters on components the dataflow does not have.
+
+    Args:
+        filters: Component id to value(s), if any.
+        schema: The dataflow schema.
+
+    Raises:
+        ValueError: If a key is not a component id, or a value list is empty.
+    """
+    if not filters:
+        return
+    known = {c.id for c in schema.components}
+    unknown = sorted(set(filters) - known)
+    if unknown:
+        raise ValueError(
+            f"unknown component id(s) {', '.join(unknown)}; "
+            f"the dataflow has {', '.join(sorted(known))}"
+        )
+    for component, value in filters.items():
+        if not isinstance(value, str) and len(value) == 0:
+            raise ValueError(f"filters[{component!r}] needs at least one value")
+
+
+def build_components(
+    filters: Filters | None, start_period: str | None, end_period: str | None
+) -> MultiFilter | None:
+    """Translate filters and the time window into a pysdmx filter tree.
+
+    Args:
+        filters: Component id to one value (equality) or several (OR).
+        start_period: Inclusive lower bound on ``TIME_PERIOD``.
+        end_period: Inclusive upper bound on ``TIME_PERIOD``.
+
+    Returns:
+        An AND of every condition, or ``None`` when there is none.
+    """
+    parts: list[TextFilter] = []
+    for component, value in (filters or {}).items():
+        if isinstance(value, str):
+            parts.append(TextFilter(component, Operator.EQUALS, value))
+        else:
+            parts.append(TextFilter(component, Operator.IN, list(value)))
+    if start_period is not None:
+        parts.append(
+            TextFilter(TIME_DIMENSION, Operator.GREATER_THAN_OR_EQUAL, start_period)
+        )
+    if end_period is not None:
+        parts.append(
+            TextFilter(TIME_DIMENSION, Operator.LESS_THAN_OR_EQUAL, end_period)
+        )
+    if not parts:
+        return None
+    return MultiFilter(parts, LogicalOperator.AND)
+
+
+def structure_query(
+    artefact_type: str,
+    agency: str,
+    resource_id: str,
+    version: str | None,
+    *,
+    references: str,
+    detail: str,
+) -> StructureQuery:
+    """Build a structure query.
+
+    Args:
+        artefact_type: SDMX artefact type, e.g. ``"dataflow"``, or ``"*"``.
+        agency: Agency id or ``"*"``.
+        resource_id: Artefact id or ``"*"``.
+        version: Version token, or ``None`` to let the service pick the latest.
+        references: ``references`` value: ``none``, ``parents``, ``children``,
+            ``descendants``, ``all``, ... or an artefact type.
+        detail: ``detail`` value: ``full``, ``allstubs``, ``referencestubs``, ...
+
+    Returns:
+        The query.
+
+    Raises:
+        ValueError: If a vocabulary value is unknown to pysdmx.
+    """
+    try:
+        artefact = StructureType(artefact_type)
+    except ValueError as exc:
+        raise ValueError(f"unknown artefact type {artefact_type!r}") from exc
+    try:
+        references_value = StructureReference(references)
+    except ValueError as exc:
+        raise ValueError(f"unknown references value {references!r}") from exc
+    try:
+        detail_value = StructureDetail(detail)
+    except ValueError as exc:
+        raise ValueError(f"unknown detail value {detail!r}") from exc
+    return StructureQuery(
+        artefact_type=artefact,
+        agency_id=agency,
+        resource_id=resource_id,
+        version=version if version is not None else "~",
+        detail=detail_value,
+        references=references_value,
+    )
+
+
+def data_query(
+    schema: Schema,
+    *,
+    agency: str,
+    resource_id: str,
+    version: str,
+    key: str | None,
+    filters: Filters | None,
+    start_period: str | None,
+    end_period: str | None,
+    updated_after: datetime | None,
+    first_n_observations: int | None,
+    last_n_observations: int | None,
+    attributes: str | Sequence[str],
+    measures: str | Sequence[str],
+    limit: int | None,
+    offset: int | None,
+) -> DataQuery:
+    """Build a data query after running every generic check.
+
+    Args:
+        schema: The dataflow schema, used to validate ``key`` and ``filters``.
+        agency: Agency id.
+        resource_id: Dataflow id.
+        version: Resolved dataflow version.
+        key: Positional key over the non-time dimensions, if any.
+        filters: Component id to value(s), if any.
+        start_period: Inclusive lower bound on the time dimension.
+        end_period: Inclusive upper bound on the time dimension.
+        updated_after: Timezone-aware cutoff, if any.
+        first_n_observations: ``firstNObservations``, if any.
+        last_n_observations: ``lastNObservations``, if any.
+        attributes: The ``attributes`` parameter (pysdmx default ``"dsd"``).
+        measures: The ``measures`` parameter (pysdmx default ``"all"``).
+        limit: Page size, if any.
+        offset: Rows to skip, if any.
+
+    Returns:
+        The query.
+
+    Raises:
+        ValueError: From the generic checks.
+    """
+    check_key(key, schema)
+    check_filters(filters, schema)
+    check_paging(limit, offset)
+    check_observation_counts(first_n_observations, last_n_observations)
+    check_updated_after(updated_after)
+    return DataQuery(
+        context=DataContext.DATAFLOW,
+        agency_id=agency,
+        resource_id=resource_id,
+        version=version,
+        key=key if key is not None else "*",
+        components=build_components(filters, start_period, end_period),
+        updated_after=updated_after,
+        first_n_obs=first_n_observations,
+        last_n_obs=last_n_observations,
+        obs_dimension=OBSERVATION_DIMENSION,
+        attributes=attributes,
+        measures=measures,
+        offset=offset if offset is not None else 0,
+        limit=limit,
+    )
+
+
+def availability_query(
+    schema: Schema,
+    *,
+    agency: str,
+    resource_id: str,
+    version: str,
+    key: str | None,
+    filters: Filters | None,
+    start_period: str | None,
+    end_period: str | None,
+    updated_after: datetime | None,
+    component_id: str | None,
+    mode: Literal["exact", "available"],
+) -> AvailabilityQuery:
+    """Build an availability query after running the generic checks.
+
+    Args:
+        schema: The dataflow schema, used to validate ``key`` and ``filters``.
+        agency: Agency id.
+        resource_id: Dataflow id.
+        version: Resolved dataflow version.
+        key: Positional key over the non-time dimensions, if any.
+        filters: Component id to value(s), if any.
+        start_period: Inclusive lower bound on the time dimension.
+        end_period: Inclusive upper bound on the time dimension.
+        updated_after: Timezone-aware cutoff, if any.
+        component_id: Restrict the answer to one component, if given.
+        mode: ``"exact"`` or ``"available"``.
+
+    Returns:
+        The query.
+
+    Raises:
+        ValueError: From the generic checks.
+    """
+    check_key(key, schema)
+    check_filters(filters, schema)
+    check_updated_after(updated_after)
+    return AvailabilityQuery(
+        context=DataContext.DATAFLOW,
+        agency_id=agency,
+        resource_id=resource_id,
+        version=version,
+        key=key if key is not None else "*",
+        component_id=component_id if component_id is not None else "*",
+        components=build_components(filters, start_period, end_period),
+        updated_after=updated_after,
+        mode=AvailabilityMode(mode),
+    )
+
+
+def render(query: Query, api_version: ApiVersion) -> str:
+    """The path-and-query string for ``query`` under ``api_version``.
+
+    Args:
+        query: A pysdmx query object.
+        api_version: The SDMX-REST version whose grammar to use.
+
+    Returns:
+        A string starting with ``/``; defaults are omitted.
+
+    Raises:
+        pysdmx.errors.Invalid: If the query uses a parameter the version lacks.
+    """
+    return query.get_url(api_version, True)
