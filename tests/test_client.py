@@ -141,3 +141,112 @@ class TestGetSchema:
     def test_get_schema_rejects_wildcards(self, sdmx_client) -> None:
         with pytest.raises(ValueError, match="must name one artefact"):
             sdmx_client.get_schema("TN1", "*")
+
+
+class TestGetData:
+    def test_get_data_returns_a_typed_dataset(self, sdmx_client, fake_service) -> None:
+        dataset = sdmx_client.get_data("TN1", "MILLED_RICE")
+        assert dataset.data.shape == (97, 6)
+        assert str(dataset.data["OBS_VALUE"].dtype) == "double[pyarrow]"
+        assert "SOURCE" in dataset.data.columns  # varies per row, so kept (D-53)
+        assert dataset.attributes == {}
+        assert dataset.short_urn == "Dataflow=TN1:MILLED_RICE(1.0)"
+
+    def test_get_data_resolves_the_schema_first_then_requests_csv(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.get_data("TN1", "MILLED_RICE")
+        assert fake_service.urls == [
+            f"{BASE_URL}/structure/dataflow/TN1/MILLED_RICE?references=descendants",
+            f"{BASE_URL}/data/dataflow/TN1/MILLED_RICE/1.0?dimensionAtObservation=AllDimensions",
+        ]
+        data_request = fake_service.requests[1]
+        assert (
+            data_request.headers["accept"]
+            == "application/vnd.sdmx.data+csv;version=2.0.0"
+        )
+
+    def test_get_data_reuses_the_cached_schema(self, sdmx_client, fake_service) -> None:
+        sdmx_client.get_data("TN1", "MILLED_RICE", "1.0")
+        sdmx_client.get_data("TN1", "MILLED_RICE", "1.0", key="ASIKHM005.TONES.A")
+        paths = [request.url.path for request in fake_service.requests]
+        assert paths.count("/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0") == 1
+        assert paths[-1] == "/sdmx/data/dataflow/TN1/MILLED_RICE/1.0/ASIKHM005.TONES.A"
+
+    def test_get_data_encodes_filters_in_the_query(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.get_data(
+            "TN1",
+            "MILLED_RICE",
+            "1.0",
+            filters={"REF_AREA": ["ASIKHM001", "ASIKHM002"]},
+            start_period="2015",
+            end_period="2016",
+        )
+        assert fake_service.requests[-1].url.raw_path == (
+            b"/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?c%5BREF_AREA%5D=ASIKHM001,ASIKHM002"
+            b"&c%5BTIME_PERIOD%5D=ge:2015%2Ble:2016&dimensionAtObservation=AllDimensions"
+        )
+
+    def test_get_data_returns_an_empty_typed_dataset(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.data_body = fake_service.data_body.split(b"\n", 1)[0] + b"\n"
+        dataset = sdmx_client.get_data("TN1", "MILLED_RICE", "1.0")
+        assert dataset.data.shape == (0, 5)
+        assert str(dataset.data["OBS_VALUE"].dtype) == "double[pyarrow]"
+
+    def test_get_data_offset_needs_api_version_2_2(self, sdmx_client) -> None:
+        with pytest.raises(Invalid, match="offset is not supported"):
+            sdmx_client.get_data("TN1", "MILLED_RICE", "1.0", limit=5, offset=5)
+
+    def test_get_data_rejects_unknown_filter_components(self, sdmx_client) -> None:
+        with pytest.raises(ValueError, match="unknown component id"):
+            sdmx_client.get_data("TN1", "MILLED_RICE", "1.0", filters={"NOPE": "X"})
+
+    def test_get_data_wraps_an_unreadable_body(self, sdmx_client, fake_service) -> None:
+        fake_service.data_body = example_bytes("data-flat.json")
+        with pytest.raises(ServiceInternalError, match="Unusable response") as info:
+            sdmx_client.get_data("TN1", "MILLED_RICE", "1.0")
+        assert info.value.url.endswith("dimensionAtObservation=AllDimensions")
+
+    def test_get_data_propagates_not_found(self, sdmx_client) -> None:
+        with pytest.raises(ServiceNotFoundError):
+            sdmx_client.get_data("TN1", "NOPE", "1.0")
+
+
+class TestGetAvailability:
+    def test_get_availability_returns_the_decoded_result(
+        self, sdmx_client, fake_service
+    ) -> None:
+        result = sdmx_client.get_availability("TN1", "MILLED_RICE", "1.0")
+        assert result.observation_count == 97
+        assert len(result.values["REF_AREA"]) == 26
+        assert (
+            fake_service.urls[-1]
+            == f"{BASE_URL}/availability/dataflow/TN1/MILLED_RICE/1.0"
+        )
+
+    def test_get_availability_sends_filters_mode_and_component(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.get_availability(
+            "TN1",
+            "MILLED_RICE",
+            "1.0",
+            filters={"FREQ": "A"},
+            component_id="REF_AREA",
+            mode="available",
+        )
+        assert fake_service.requests[-1].url.raw_path == (
+            b"/sdmx/availability/dataflow/TN1/MILLED_RICE/1.0/*/REF_AREA?c%5BFREQ%5D=A&mode=available"
+        )
+
+    def test_get_availability_returns_the_empty_result(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.availability_body = example_bytes("availability-empty.json")
+        result = sdmx_client.get_availability("TN1", "MILLED_RICE", "1.0")
+        assert result.observation_count == 0
+        assert result.time_range is None

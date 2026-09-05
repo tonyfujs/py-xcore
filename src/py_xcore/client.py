@@ -6,17 +6,19 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from types import TracebackType
-from typing import Self, TypeVar
+from typing import Literal, Self, TypeVar
 
 import httpx
 from pysdmx.api.qb import ApiVersion, DataFormat, StructureFormat, StructureQuery
 from pysdmx.errors import PysdmxError
+from pysdmx.io.pd import PandasDataset
 from pysdmx.model import Codelist, Dataflow, DataStructureDefinition, Schema
 from pysdmx.model.message import StructureMessage
 
 from py_xcore import _decode, _queries
 from py_xcore._queries import Filters
 from py_xcore._transport import Transport
+from py_xcore.availability import Availability, parse_availability
 from py_xcore.errors import ServiceInternalError, ServiceNotFoundError
 
 #: ``Accept`` header for structure and availability queries.
@@ -259,6 +261,160 @@ class SdmxClient:
                 unusable.
         """
         return self._resolve(agency, resource_id, version).schema
+
+    # -- availability -------------------------------------------------------
+
+    def get_availability(
+        self,
+        agency: str,
+        resource_id: str,
+        version: str | None = None,
+        *,
+        key: str | None = None,
+        filters: Filters | None = None,
+        start_period: str | None = None,
+        end_period: str | None = None,
+        updated_after: datetime | None = None,
+        component_id: str | None = None,
+        mode: Literal["exact", "available"] = "exact",
+    ) -> Availability:
+        """What the dataflow can answer for a query.
+
+        Args:
+            agency: Agency id.
+            resource_id: Dataflow id.
+            version: Version, or ``None`` for the latest.
+            key: Positional key over the non-time dimensions.
+            filters: Component id to one value, or several (OR).
+            start_period: Inclusive lower bound on the time dimension.
+            end_period: Inclusive upper bound on the time dimension.
+            updated_after: Timezone-aware cutoff.
+            component_id: Restrict the answer to one component.
+            mode: ``"exact"`` (values matching the query) or ``"available"``
+                (values that would still match if the query were relaxed).
+
+        Returns:
+            The available values, time range and observation count.
+
+        Raises:
+            ValueError: If an argument fails validation.
+            ServiceError: If the service fails the request or its answer is
+                unusable.
+        """
+        resolved = self._resolve(agency, resource_id, version)
+        self._check_availability_arguments(updated_after=updated_after)
+        query = _queries.availability_query(
+            resolved.schema,
+            agency=agency,
+            resource_id=resource_id,
+            version=resolved.dataflow.version,
+            key=key,
+            filters=filters,
+            start_period=start_period,
+            end_period=end_period,
+            updated_after=updated_after,
+            component_id=component_id,
+            mode=mode,
+        )
+        url = _queries.render(query, self.api_version)
+        body = self._transport.get(url, accept=STRUCTURE_ACCEPT)
+        return self._decode(url, lambda: parse_availability(body))
+
+    # -- data ---------------------------------------------------------------
+
+    def get_data(
+        self,
+        agency: str,
+        resource_id: str,
+        version: str | None = None,
+        *,
+        key: str | None = None,
+        filters: Filters | None = None,
+        start_period: str | None = None,
+        end_period: str | None = None,
+        updated_after: datetime | None = None,
+        first_n_observations: int | None = None,
+        last_n_observations: int | None = None,
+        attributes: str | Sequence[str] = "dsd",
+        measures: str | Sequence[str] = "all",
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> PandasDataset:
+        """Pull observations into a pandas-backed dataset.
+
+        The dataflow's schema is resolved first (cached), so keys and filters
+        are validated before anything is sent, the version in the URL is always
+        explicit, and the frame's columns get the schema's data types.
+
+        Args:
+            agency: Agency id.
+            resource_id: Dataflow id.
+            version: Version, or ``None`` for the latest.
+            key: Positional key over the non-time dimensions (``.`` separates,
+                an empty part is a wildcard, ``,`` is OR).
+            filters: Component id to one value, or several (OR); values are
+                sent verbatim.
+            start_period: Inclusive lower bound on the time dimension.
+            end_period: Inclusive upper bound on the time dimension.
+            updated_after: Timezone-aware cutoff; only later changes are
+                returned. The dataset's ``action`` is then informational.
+            first_n_observations: Keep the first N observations per series.
+            last_n_observations: Keep the last N observations per series.
+            attributes: The SDMX ``attributes`` parameter.
+            measures: The SDMX ``measures`` parameter.
+            limit: Page size.
+            offset: Rows to skip (needs ``api_version`` 2.2 or later).
+
+        Returns:
+            One dataset; ``.data`` is the DataFrame, ``.structure`` the dataflow
+            schema. A dataset-level attribute whose value is constant moves into
+            ``.attributes``; one whose value varies stays as a column and is
+            logged (D-53). An empty result has zero rows and the schema's
+            columns. Rows that carry only attributes (SDMX-CSV 2.0 group or
+            series rows) come back as rows with an empty ``TIME_PERIOD`` and a
+            measure that is ``""`` when the DSD types it as a string and null
+            when it is numeric (P-12).
+
+        Raises:
+            ValueError: If an argument fails validation.
+            pysdmx.errors.Invalid: If a parameter is not legal for
+                ``api_version``.
+            ServiceError: If the service fails the request or its answer is
+                unusable.
+        """
+        resolved = self._resolve(agency, resource_id, version)
+        self._check_data_arguments(
+            resolved.schema,
+            filters=filters,
+            attributes=attributes,
+            measures=measures,
+            limit=limit,
+            offset=offset,
+        )
+        query = _queries.data_query(
+            resolved.schema,
+            agency=agency,
+            resource_id=resource_id,
+            version=resolved.dataflow.version,
+            key=key,
+            filters=filters,
+            start_period=start_period,
+            end_period=end_period,
+            updated_after=updated_after,
+            first_n_observations=first_n_observations,
+            last_n_observations=last_n_observations,
+            attributes=attributes,
+            measures=measures,
+            limit=limit,
+            offset=offset,
+        )
+        url = _queries.render(query, self.api_version)
+        body = self._transport.get(url, accept=self.data_format.value)
+
+        def decode() -> PandasDataset:
+            return _decode.read_dataset(body, schema=resolved.schema)
+
+        return self._decode(url, decode)
 
     # -- hooks overridden by profiles ------------------------------------------
 
