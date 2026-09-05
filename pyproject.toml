@@ -259,7 +259,10 @@ source = ["src/py_xcore"]
 relative_files = true
 
 [tool.coverage.report]
-fail_under = 80
+# Measured 96.07% on 2026-09-05 (uv run --group spec python -m pytest
+# -m "not integration" --cov); 90 leaves headroom below that without gating
+# far below reality.
+fail_under = 90
 show_missing = true
 exclude_lines = [
     "pragma: no cover",
