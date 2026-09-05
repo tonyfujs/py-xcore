@@ -1,11 +1,13 @@
 """Tests for py_xcore.client."""
 
+from datetime import UTC, datetime
+
 import pytest
 from pysdmx.api.qb import ApiVersion, DataFormat
 from pysdmx.errors import Invalid
 from pysdmx.model import Codelist, Dataflow, DataStructureDefinition
 
-from py_xcore.client import SdmxClient
+from py_xcore.client import SdmxClient, XcoreClient
 from py_xcore.errors import ServiceInternalError, ServiceNotFoundError
 from tests.fixtures.fxtr_client import BASE_URL, FakeService, example_bytes
 
@@ -250,3 +252,82 @@ class TestGetAvailability:
         result = sdmx_client.get_availability("TN1", "MILLED_RICE", "1.0")
         assert result.observation_count == 0
         assert result.time_range is None
+
+
+class TestXcoreClientInit:
+    def test_defaults_to_api_version_2_2_2(self) -> None:
+        with XcoreClient(BASE_URL) as client:
+            assert client.api_version is ApiVersion.V2_2_2
+            assert isinstance(client, SdmxClient)
+
+
+class TestXcorePrepareStructureMessage:
+    def test_filters_structure_arrays_pysdmx_cannot_decode(
+        self, xcore_client, fake_service
+    ) -> None:
+        fake_service.structure_body = example_bytes("structure-references-all.json")
+        schema = xcore_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        assert schema.short_urn == "Dataflow=TN1:MILLED_RICE(1.0)"
+
+    def test_get_structures_drops_the_unconsumed_arrays(
+        self, xcore_client, fake_service
+    ) -> None:
+        fake_service.structure_body = example_bytes("structure-references-all.json")
+        message = xcore_client.get_structures(
+            "dataflow", "TN1", "MILLED_RICE", "1.0", references="all"
+        )
+        assert len(message.get_codelists()) == 3
+        assert message.get_metadata_structures() == []
+
+
+class TestXcoreCheckVersion:
+    @pytest.mark.parametrize("version", ["+", "all"])
+    def test_rejects_unresolvable_version_tokens(self, xcore_client, version) -> None:
+        with pytest.raises(ValueError, match="use None for the latest version"):
+            xcore_client.get_schema("TN1", "MILLED_RICE", version)
+
+
+class TestXcoreCheckDataArguments:
+    def test_accepts_limit_and_offset_together(
+        self, xcore_client, fake_service
+    ) -> None:
+        xcore_client.get_data("TN1", "MILLED_RICE", "1.0", limit=3, offset=3)
+        assert fake_service.urls[-1].endswith(
+            "dimensionAtObservation=AllDimensions&offset=3&limit=3"
+        )
+
+    def test_rejects_offset_without_limit(self, xcore_client) -> None:
+        with pytest.raises(ValueError, match="offset without limit"):
+            xcore_client.get_data("TN1", "MILLED_RICE", "1.0", offset=3)
+
+    @pytest.mark.parametrize("attributes", ["none", "obs", "series", "TYPO"])
+    def test_rejects_attribute_values_that_strip_data(
+        self, xcore_client, attributes
+    ) -> None:
+        with pytest.raises(ValueError, match="attributes must be 'all' or 'dsd'"):
+            xcore_client.get_data("TN1", "MILLED_RICE", "1.0", attributes=attributes)
+
+    def test_rejects_measure_values_that_strip_data(self, xcore_client) -> None:
+        with pytest.raises(ValueError, match="measures must be 'all'"):
+            xcore_client.get_data("TN1", "MILLED_RICE", "1.0", measures="none")
+
+    def test_rejects_time_period_in_filters(self, xcore_client) -> None:
+        with pytest.raises(ValueError, match="start_period/end_period"):
+            xcore_client.get_data(
+                "TN1", "MILLED_RICE", "1.0", filters={"TIME_PERIOD": "2016"}
+            )
+
+    def test_generic_rules_still_apply(self, xcore_client) -> None:
+        with pytest.raises(ValueError, match="4 parts but the dataflow has 3"):
+            xcore_client.get_data("TN1", "MILLED_RICE", "1.0", key="A.B.C.D")
+
+
+class TestXcoreCheckAvailabilityArguments:
+    def test_rejects_updated_after_on_availability(self, xcore_client) -> None:
+        with pytest.raises(ValueError, match="ignores updatedAfter on /availability"):
+            xcore_client.get_availability(
+                "TN1",
+                "MILLED_RICE",
+                "1.0",
+                updated_after=datetime(2020, 1, 1, tzinfo=UTC),
+            )

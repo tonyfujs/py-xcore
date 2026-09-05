@@ -496,3 +496,95 @@ class SdmxClient:
                 status_code=200,
             )
         return items[0]
+
+
+class XcoreClient(SdmxClient):
+    """`SdmxClient` configured for the xcore service.
+
+    Every difference from the base class answers an entry in
+    ``docs/api/DEVIATIONS.md`` or ``docs/upstream/pysdmx-issues.md`` and is
+    listed in ``docs/upstream/workarounds.md`` with the condition for its
+    removal. Arguments are those of :class:`SdmxClient`; ``api_version``
+    defaults to SDMX-REST 2.2.2 because xcore implements the ``limit`` and
+    ``offset`` parameters that arrived in that revision. ``get_structures``
+    returns only the artefact arrays the client consumes; the others are
+    dropped before decoding (P-04).
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        api_version: ApiVersion = ApiVersion.V2_2_2,
+        data_format: DataFormat = DataFormat.SDMX_CSV_2_0_0,
+        validate: bool = False,
+        timeout: float = 60.0,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        # WORKAROUND(D-14): limit/offset are SDMX-REST 2.2 surface that xcore
+        # implements on an otherwise 2.0.0 service.
+        super().__init__(
+            base_url,
+            api_version=api_version,
+            data_format=data_format,
+            validate=validate,
+            timeout=timeout,
+            http_client=http_client,
+        )
+
+    def _prepare_structure_message(self, body: bytes) -> bytes:
+        """Keep only the artefact arrays the client consumes."""
+        # WORKAROUND(P-04): pysdmx rejects xcore's metadataStructures, which
+        # every descendants query carries.
+        return _decode.keep_structure_arrays(body)
+
+    def _check_version(self, version: str | None) -> None:
+        """Reject the version tokens xcore cannot resolve."""
+        # WORKAROUND(D-04): `+` resolves to nothing and `all` is refused.
+        if version in {"+", "all"}:
+            raise ValueError(
+                f"version {version!r} is not resolvable by xcore; "
+                "use None for the latest version"
+            )
+
+    def _check_data_arguments(
+        self,
+        schema: Schema,
+        *,
+        filters: Filters | None,
+        attributes: str | Sequence[str],
+        measures: str | Sequence[str],
+        limit: int | None,
+        offset: int | None,
+    ) -> None:
+        """Reject the parameter values on which xcore silently loses data."""
+        # WORKAROUND(D-11): any attributes value other than all/dsd strips
+        # every attribute with a 200.
+        if attributes not in ("all", "dsd"):
+            raise ValueError(
+                f"attributes must be 'all' or 'dsd' on xcore, got {attributes!r}"
+            )
+        # WORKAROUND(D-12): any measures value other than all strips the measure
+        # and shifts an attribute into its place.
+        if measures != "all":
+            raise ValueError(f"measures must be 'all' on xcore, got {measures!r}")
+        # WORKAROUND(D-14): offset without limit returns nothing.
+        if offset is not None and limit is None:
+            raise ValueError(
+                "offset without limit returns nothing on xcore; pass limit too"
+            )
+        # WORKAROUND(D-13): the time dimension needs a range operator, which
+        # equality filters cannot express.
+        if filters and _queries.TIME_DIMENSION in filters:
+            raise ValueError(
+                "xcore requires an operator on TIME_PERIOD; "
+                "use start_period/end_period instead of filters"
+            )
+
+    def _check_availability_arguments(self, *, updated_after: datetime | None) -> None:
+        """Reject the availability parameter xcore validates and then ignores."""
+        # WORKAROUND(D-17): updatedAfter is format-checked then ignored.
+        if updated_after is not None:
+            raise ValueError(
+                "xcore ignores updatedAfter on /availability; do not pass it"
+            )
