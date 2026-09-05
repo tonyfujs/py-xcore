@@ -112,14 +112,20 @@ def non_time_dimensions(schema: Schema) -> list[str]:
 
 
 def check_key(key: str | None, schema: Schema) -> None:
-    """Reject a positional key with more parts than the dataflow has dimensions.
+    """Reject a positional key that is malformed or unusable in a URL path.
+
+    A key names the non-time dimensions in DSD order, separated by ``.``. A
+    part may be empty (a wildcard) or a comma-separated list of values, but the
+    key as a whole must select something and must survive URL path resolution.
 
     Args:
         key: The dot-separated key, if any.
         schema: The dataflow schema.
 
     Raises:
-        ValueError: If the key has too many parts.
+        ValueError: If the key has more parts than the dataflow has non-time
+            dimensions, selects nothing but wildcards, or contains a character
+            that cannot appear in a path segment.
     """
     if key is None:
         return
@@ -131,6 +137,18 @@ def check_key(key: str | None, schema: Schema) -> None:
             f"non-time dimensions ({', '.join(allowed)}); filter the time dimension "
             "with start_period/end_period"
         )
+    if not any(parts):
+        raise ValueError(
+            f"key {key!r} selects nothing but wildcards; pass key=None to request "
+            "every series"
+        )
+    for part in parts:
+        illegal = sorted({"/", "?", "#"}.intersection(part))
+        if illegal:
+            raise ValueError(
+                f"key {key!r} contains {''.join(illegal)!r}, which cannot appear "
+                "in a URL path segment"
+            )
 
 
 def check_filters(filters: Filters | None, schema: Schema) -> None:
@@ -153,8 +171,11 @@ def check_filters(filters: Filters | None, schema: Schema) -> None:
             f"the dataflow has {', '.join(sorted(known))}"
         )
     for component, value in filters.items():
-        if not isinstance(value, str) and len(value) == 0:
-            raise ValueError(f"filters[{component!r}] needs at least one value")
+        supplied = [value] if isinstance(value, str) else list(value)
+        if not supplied or not all(supplied):
+            raise ValueError(
+                f"filters[{component!r}] needs at least one value, got {value!r}"
+            )
 
 
 def build_components(

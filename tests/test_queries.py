@@ -34,7 +34,7 @@ def data_url(schema, api_version=ApiVersion.V2_2_2, **kwargs) -> str:
     return _queries.render(_queries.data_query(schema, **FLOW, **defaults), api_version)
 
 
-class TestChecks:
+class TestCheckConcrete:
     @pytest.mark.parametrize(
         ("agency", "resource_id"), [("*", "X"), ("TN1", "*"), ("A,B", "X"), ("", "X")]
     )
@@ -47,6 +47,8 @@ class TestChecks:
     def test_check_concrete_accepts_plain_ids(self) -> None:
         _queries.check_concrete("TN1", "MILLED_RICE")
 
+
+class TestCheckPaging:
     @pytest.mark.parametrize(
         ("limit", "offset", "message"),
         [(0, None, "limit must be >= 1"), (5, -1, "offset must be >= 0")],
@@ -57,14 +59,20 @@ class TestChecks:
         with pytest.raises(ValueError, match=message):
             _queries.check_paging(limit, offset)
 
+
+class TestCheckObservationCounts:
     def test_check_observation_counts_rejects_zero(self) -> None:
         with pytest.raises(ValueError, match="first_n_observations must be >= 1"):
             _queries.check_observation_counts(0, None)
 
+
+class TestCheckUpdatedAfter:
     def test_check_updated_after_rejects_naive_datetimes(self) -> None:
         with pytest.raises(ValueError, match="timezone-aware"):
             _queries.check_updated_after(datetime(2020, 1, 1))
 
+
+class TestNonTimeDimensions:
     def test_non_time_dimensions_excludes_time_period(self, schema) -> None:
         assert _queries.non_time_dimensions(schema) == [
             "REF_AREA",
@@ -72,6 +80,8 @@ class TestChecks:
             "FREQ",
         ]
 
+
+class TestCheckKey:
     def test_check_key_rejects_too_many_parts(self, schema) -> None:
         with pytest.raises(
             ValueError, match="4 parts but the dataflow has 3 non-time dimensions"
@@ -82,6 +92,20 @@ class TestChecks:
         _queries.check_key("ASIKHM005.TONES", schema)
         _queries.check_key(None, schema)
 
+    @pytest.mark.parametrize("key", ["", ".", ".."])
+    def test_check_key_rejects_an_all_wildcard_key(self, key, schema) -> None:
+        with pytest.raises(ValueError, match="selects nothing but wildcards"):
+            _queries.check_key(key, schema)
+
+    def test_check_key_rejects_a_path_separator(self, schema) -> None:
+        with pytest.raises(ValueError, match="cannot appear in a URL path segment"):
+            _queries.check_key("ASIKHM005/TONES", schema)
+
+    def test_check_key_accepts_a_trailing_wildcard_part(self, schema) -> None:
+        _queries.check_key("ASIKHM005.", schema)
+
+
+class TestCheckFilters:
     def test_check_filters_rejects_unknown_components(self, schema) -> None:
         with pytest.raises(ValueError, match="unknown component id"):
             _queries.check_filters({"NOSUCHDIM": "X"}, schema)
@@ -92,6 +116,14 @@ class TestChecks:
 
     def test_check_filters_accepts_measures_and_attributes(self, schema) -> None:
         _queries.check_filters({"OBS_VALUE": "1", "SOURCE": ["a", "b"]}, schema)
+
+    def test_check_filters_rejects_an_empty_string_value(self, schema) -> None:
+        with pytest.raises(ValueError, match="at least one value"):
+            _queries.check_filters({"REF_AREA": ""}, schema)
+
+    def test_check_filters_rejects_an_empty_value_inside_a_list(self, schema) -> None:
+        with pytest.raises(ValueError, match="at least one value"):
+            _queries.check_filters({"REF_AREA": ["ASIKHM001", ""]}, schema)
 
 
 class TestBuildComponents:
