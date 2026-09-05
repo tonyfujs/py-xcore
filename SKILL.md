@@ -1,52 +1,58 @@
 ---
 name: py-xcore
 description: >-
-  Python client to the SDMX xcore API. Use when calling the xcore SDMX service at
-  idpms-qa.worldbank.org, or writing code against this package.
+  Python client for SDMX-REST services, with a profile for the xcore service at
+  idpms-qa.worldbank.org. Use when pulling SDMX structures or data into pandas,
+  or writing code against this package.
 ---
 
 # py-xcore
 
-Python client to the SDMX xcore API.
+`py_xcore` exposes two clients:
 
-## Status
-
-**The client is not written yet.** `py_xcore` currently exports only the
-placeholder functions the project template shipped with (`greet`,
-`summarise_lengths`, `parse_names`); they are scaffolding, they have nothing to do
-with SDMX, and nothing should be built against them.
-
-What exists today is the **documentation of the upstream API**, in `docs/api/`.
-That is the useful part of this repository, and it is what the client will be
-written against.
-
-## The upstream API
-
-`docs/api/` is an as-built description of the SDMX service at
-`https://idpms-qa.worldbank.org/disseminate/sdmx`, reconstructed by probing
-because the service ships no documentation of its own.
-
-| File | What it is |
+| Class | Use it for |
 |---|---|
-| `docs/api/openapi.yaml` | OpenAPI 3.1 description of what the service actually does |
-| `docs/api/DEVIATIONS.md` | Numbered deviations from SDMX 3.0, with evidence and severity |
-| `docs/api/examples/` | Response payloads captured verbatim from the live service |
-| `docs/api/schemas/` | Vendored normative SDMX-JSON 2.0.0 schemas — the baseline |
+| `XcoreClient(base_url)` | the xcore service; refuses requests on which the service silently loses data |
+| `SdmxClient(base_url, api_version=..., data_format=..., validate=...)` | any conforming SDMX-REST 2.x service |
 
-**Read `DEVIATIONS.md` before writing any code against this service.** It is a
-partial SDMX 3.0 implementation with six behaviours that return wrong data with a
-`200` and no warning — `attributes` and `measures` fail open to discarding data, a
-typo'd dimension in `c[…]` silently broadens the query to everything, `offset`
-without `limit` returns nothing, and observation-key indices shift between
-queries. Correct SDMX knowledge is not enough to avoid them.
+Both are context managers. Methods, all synchronous:
 
-The baseline for "deviation" is SDMX-REST **v2.0.0** and SDMX-JSON **2.0.0** — not
-the 3.1 material in `docs/sdmx-json/`, which reports 3–9 spurious errors per
-payload. See `docs/api/schemas/PROVENANCE.md`.
+| Method | Returns |
+|---|---|
+| `get_dataflows(agency="*")` | `list[pysdmx.model.Dataflow]` |
+| `get_dataflow(agency, resource_id, version=None)` | `Dataflow` |
+| `get_data_structure(agency, resource_id, version=None)` | `DataStructureDefinition` |
+| `get_codelist(agency, resource_id, version=None)` | `Codelist` |
+| `get_schema(agency, resource_id, version=None)` | `Schema` (dataflow context, cached) |
+| `get_structures(artefact_type, agency="*", resource_id="*", version=None, *, references="none", detail="full")` | `StructureMessage` |
+| `get_availability(agency, resource_id, version=None, *, key, filters, start_period, end_period, updated_after, component_id, mode)` | `Availability` |
+| `get_data(agency, resource_id, version=None, *, key, filters, start_period, end_period, updated_after, first_n_observations, last_n_observations, attributes, measures, limit, offset)` | `pysdmx.io.pd.PandasDataset` (`.data` is the DataFrame) |
+
+Rules that hold on every call: `version=None` means the service's latest;
+`filters` keys must be component ids of the dataflow; `key` covers the non-time
+dimensions only; time is filtered with `start_period` / `end_period`;
+`updated_after` must be timezone-aware; `limit >= 1`, `offset >= 0`. Validation
+failures are `ValueError`; service failures are `ServiceError` subclasses
+(`ServiceNotFoundError`, `ServiceBadRequestError`, `ServiceNotImplementedError`,
+`ServiceInternalError`, `ServiceUnavailableError`) carrying `status_code`,
+`url` and `server_message`, and also subclassing `pysdmx.errors`.
+
+`XcoreClient` additionally rejects: version `+` and `all`; `offset` without
+`limit`; `attributes` other than `all`/`dsd`; `measures` other than `all`;
+`TIME_PERIOD` inside `filters`; `updated_after` on `get_availability`. Each rule
+answers an entry in `docs/api/DEVIATIONS.md`.
+
+## The upstream API and the registers
+
+- `docs/api/openapi.yaml`, `docs/api/DEVIATIONS.md`, `docs/api/examples/`:
+  the as-built description of the xcore service and its 51 deviations.
+  **Read `DEVIATIONS.md` before extending the client.**
+- `docs/upstream/pysdmx-issues.md`: pysdmx defects the client works around.
+- `docs/upstream/workarounds.md`: every workaround, where it lives, and what
+  retires it. Markers in code read `# WORKAROUND(<id>): ...`.
 
 ## Conventions worth knowing
 
-- The package ships `py.typed`, so type checkers use its annotations directly.
+- The package ships `py.typed`; pysdmx types are re-exported from `py_xcore`.
 - `py_xcore.__version__` reports the installed version.
-- Errors are raised as specific built-in exceptions (`ValueError`, `TypeError`),
-  never bare `Exception`.
+- Data travels as SDMX-CSV because pysdmx has no SDMX-JSON data reader (P-01).

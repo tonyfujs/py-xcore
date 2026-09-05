@@ -122,8 +122,8 @@ so it stays useful to users.
 - **Raise specific exceptions** (`ValueError`, `TypeError`), never bare
   `Exception`, and validate inputs at public API boundaries. Where an input is
   genuinely untrusted (a parsed payload, a config value), annotate it `object`
-  and narrow with `isinstance` — `parse_names()` in the example module shows
-  the pattern.
+  and narrow with `isinstance` — the `_dict`/`_list`/`_str` helpers in
+  `py_xcore/availability.py` show the pattern.
 - **Return new objects** rather than mutating arguments in place.
 - Private helpers are prefixed with `_` and are not exported in `__all__`.
 

@@ -88,6 +88,10 @@ condition.
 | D10 | **Runtime deps `pysdmx[data,json]` and `httpx`; Python 3.11–3.13.** | `pysdmx[data]` pins `numpy<2.3`, which has no CPython 3.14 wheels; pysdmx's tested pins win over 3.14 (review decision). `[json]` because the structure reader imports `jsonschema` at module level even with validation off. | P-09, P-02 |
 | D11 | **Sync only; both clients context-managed; transport injectable** (`http_client=`). | Pipelines are sequential; injection covers tests, proxies and certificates. | — |
 
+**Implementation note (D3):** `read_dataset` reads with `read_sdmx` and attaches
+the schema itself instead of calling `get_datasets`, which drops the values of
+a dataset-level attribute that varies (P-11, D-53).
+
 ## 4. Architecture
 
 ```
@@ -312,6 +316,16 @@ ServiceError(PysdmxError)                          adds status_code: int | None,
 └── ServiceUnavailable(ServiceError, Unavailable)          502, 503, 504, timeouts, connection errors, D-35 after the retry
 ```
 
+Implementation notes:
+
+- ruff's `N818` requires the `Error` suffix, so the shipped names are
+  `ServiceNotFoundError`, `ServiceBadRequestError`, `ServiceNotImplementedError`,
+  `ServiceInternalError`, `ServiceUnavailableError`.
+- `429` maps to `ServiceUnavailableError`.
+- `check_concrete` also guards `get_dataflow`, `get_data_structure` and
+  `get_codelist`.
+- The owned client follows redirects.
+
 The status mapping is plain HTTP and needs no profile: xcore's inverted `406`
 (D-28) and a conforming service's real `406` are both "fix the request". The
 server message is always attached; it is parsed as SDMX-JSON `errors[]`, then
@@ -338,7 +352,7 @@ in a data response, no dataflow in a schema response) in
 
 Three documents under `docs/upstream/` carry this (written with this revision):
 
-- `pysdmx-issues.md` — ten entries `P-01`…`P-10`, each with an offline
+- `pysdmx-issues.md` — twelve entries `P-01`…`P-12`, each with an offline
   reproduction against `docs/api/examples/`, the observed output, the expected
   behaviour with the normative clause, and the impact. Ready to file.
 - `workarounds.md` — every workaround, the `D-nn`/`P-nn` it answers, its code

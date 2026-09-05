@@ -32,9 +32,11 @@ They answer different questions, and one does not replace the other:
 - Runtime validation answers *"is this untrusted value what we assumed?"* — a
   decoded JSON body, a CSV cell, a config entry. No type checker can see those.
 - At a boundary, annotate what you actually hold — `object`, not the type you
-  hope for — then narrow with `isinstance` and raise `TypeError` naming the
-  expected and actual types. `parse_names()` in the example module is the
-  shipped pattern.
+  hope for — then narrow with `isinstance` and raise a specific exception
+  naming where the value came from and the type actually found. The
+  `_dict`/`_list`/`_str` helpers in `py_xcore/availability.py` are the shipped
+  pattern: each narrows a decoded JSON value and raises pysdmx's `Invalid`
+  when the shape is wrong.
 - Never `isinstance`-guard a parameter that is already precisely annotated:
   `warn_unreachable` flags the guard body as dead code, and it is right — such
   a guard distrusts your own annotation. Either the annotation is wrong (fix

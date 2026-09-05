@@ -20,11 +20,16 @@ pip install git+https://github.com/WB-DECIS/py-xcore.git
 ## Usage
 
 ```python
-from py_xcore import greet
+from py_xcore import XcoreClient
 
-greet("world")
-# 'Hello, world!'
+with XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx") as client:
+    dataset = client.get_data("TN1", "MILLED_RICE", "1.0")
+
+dataset.data.head()
 ```
+
+`XcoreClient` is the profile for the xcore service; `SdmxClient` targets any
+conforming SDMX-REST 2.x service. See the [quick start](https://wb-decis.github.io/py-xcore/user-guide/quick-start.html).
 
 ## Documentation
 
