@@ -10,7 +10,7 @@ from py_xcore.errors import ServiceInternalError, ServiceNotFoundError
 from tests.fixtures.fxtr_client import BASE_URL, FakeService, example_bytes
 
 
-class TestSdmxClientConstruction:
+class TestSdmxClientInit:
     def test_rejects_sdmx_json_data_formats(self) -> None:
         with pytest.raises(ValueError, match="cannot be read by pysdmx"):
             SdmxClient(BASE_URL, data_format=DataFormat.SDMX_JSON_2_0_0)
@@ -21,6 +21,8 @@ class TestSdmxClientConstruction:
             assert client.data_format is DataFormat.SDMX_CSV_2_0_0
             assert client.validate is False
 
+
+class TestClose:
     def test_close_leaves_an_injected_client_open(
         self, fake_service: FakeService
     ) -> None:
@@ -30,7 +32,7 @@ class TestSdmxClientConstruction:
         http_client.close()
 
 
-class TestSdmxClientStructures:
+class TestGetDataflows:
     def test_get_dataflows_lists_every_agency_by_default(
         self, sdmx_client, fake_service
     ) -> None:
@@ -42,37 +44,14 @@ class TestSdmxClientStructures:
         sdmx_client.get_dataflows("TN1")
         assert fake_service.urls == [f"{BASE_URL}/structure/dataflow/TN1"]
 
+
+class TestGetDataflow:
     def test_get_dataflow_returns_the_artefact(self, sdmx_client, fake_service) -> None:
         dataflow = sdmx_client.get_dataflow("TN1", "MILLED_RICE", "1.0")
         assert isinstance(dataflow, Dataflow)
         assert dataflow.name == "Milled rice"
         assert fake_service.urls == [
             f"{BASE_URL}/structure/dataflow/TN1/MILLED_RICE/1.0"
-        ]
-
-    def test_get_data_structure_returns_the_artefact(
-        self, sdmx_client, fake_service
-    ) -> None:
-        dsd = sdmx_client.get_data_structure("TN1", "MILLED_RICE")
-        assert isinstance(dsd, DataStructureDefinition)
-        assert fake_service.urls == [
-            f"{BASE_URL}/structure/datastructure/TN1/MILLED_RICE"
-        ]
-
-    def test_get_codelist_returns_the_artefact(self, sdmx_client) -> None:
-        codelist = sdmx_client.get_codelist("TN1", "CL_PROVINCES", "1.0")
-        assert isinstance(codelist, Codelist)
-        assert len(codelist.items) == 26
-
-    def test_get_structures_passes_vocabulary_through(
-        self, sdmx_client, fake_service
-    ) -> None:
-        message = sdmx_client.get_structures(
-            "dataflow", "TN1", references="children", detail="allstubs"
-        )
-        assert len(message.get_dataflows()) == 1
-        assert fake_service.urls == [
-            f"{BASE_URL}/structure/dataflow/TN1?detail=allstubs&references=children"
         ]
 
     def test_get_dataflow_rejects_wildcards(self, sdmx_client) -> None:
@@ -90,7 +69,38 @@ class TestSdmxClientStructures:
             sdmx_client.get_dataflow("TN1", "MILLED_RICE", "1.0")
 
 
-class TestSdmxClientSchema:
+class TestGetDataStructure:
+    def test_get_data_structure_returns_the_artefact(
+        self, sdmx_client, fake_service
+    ) -> None:
+        dsd = sdmx_client.get_data_structure("TN1", "MILLED_RICE")
+        assert isinstance(dsd, DataStructureDefinition)
+        assert fake_service.urls == [
+            f"{BASE_URL}/structure/datastructure/TN1/MILLED_RICE"
+        ]
+
+
+class TestGetCodelist:
+    def test_get_codelist_returns_the_artefact(self, sdmx_client) -> None:
+        codelist = sdmx_client.get_codelist("TN1", "CL_PROVINCES", "1.0")
+        assert isinstance(codelist, Codelist)
+        assert len(codelist.items) == 26
+
+
+class TestGetStructures:
+    def test_get_structures_passes_vocabulary_through(
+        self, sdmx_client, fake_service
+    ) -> None:
+        message = sdmx_client.get_structures(
+            "dataflow", "TN1", references="children", detail="allstubs"
+        )
+        assert len(message.get_dataflows()) == 1
+        assert fake_service.urls == [
+            f"{BASE_URL}/structure/dataflow/TN1?detail=allstubs&references=children"
+        ]
+
+
+class TestGetSchema:
     def test_get_schema_resolves_the_dataflow(self, sdmx_client, fake_service) -> None:
         schema = sdmx_client.get_schema("TN1", "MILLED_RICE")
         assert schema.short_urn == "Dataflow=TN1:MILLED_RICE(1.0)"
@@ -109,6 +119,13 @@ class TestSdmxClientSchema:
     ) -> None:
         sdmx_client.get_schema("TN1", "MILLED_RICE")
         sdmx_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        assert len(fake_service.requests) == 1
+
+    def test_get_schema_caches_under_the_requested_version(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.get_schema("TN1", "MILLED_RICE")
+        sdmx_client.get_schema("TN1", "MILLED_RICE")
         assert len(fake_service.requests) == 1
 
     def test_get_schema_does_not_filter_structure_arrays(

@@ -313,13 +313,7 @@ class SdmxClient:
             references="descendants",
             detail="full",
         )
-        url = _queries.render(query, self.api_version)
-        body = self._prepare_structure_message(
-            self._transport.get(url, accept=STRUCTURE_ACCEPT)
-        )
-        message = self._decode(
-            url, lambda: _decode.read_structures(body, validate=self.validate)
-        )
+        url, message = self._fetch_structures(query)
         dataflow, schema = self._decode(url, lambda: _decode.dataflow_schema(message))
         resolved = _ResolvedDataflow(dataflow=dataflow, schema=schema)
         self._cache[cache_key] = resolved
