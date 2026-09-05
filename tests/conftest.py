@@ -17,18 +17,7 @@ from pysdmx.model import Schema
 from py_xcore import _decode
 from py_xcore.client import SdmxClient, XcoreClient
 from tests.fixtures.fxtr_client import BASE_URL, FakeService, descendants_message
-from tests.fixtures.fxtr_example import SAMPLE_WORDS
 from tests.fixtures.fxtr_openapi import load_spec
-
-
-@pytest.fixture
-def sample_words() -> list[str]:
-    """Small, mutable word list for tests that need one.
-
-    Function-scoped on purpose: mutable test data must never be shared between
-    tests, no matter how cheap it is to build.
-    """
-    return list(SAMPLE_WORDS)
 
 
 @pytest.fixture(scope="session")

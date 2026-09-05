@@ -91,16 +91,26 @@ site:
 # ----------------------------------------------------------------------
 # API reference structure
 # ----------------------------------------------------------------------
-# DELETE-ME: these entries name the example module's functions. When you remove
-# src/py_xcore/example.py, replace this section with your own public API
-# or `great-docs build` will fail on the missing names.
 reference:
   desc: >-
-    Public API of Py xcore.
+    Public API of Py xcore. The pysdmx types the clients return (Dataflow,
+    Schema, PandasDataset, ...) are documented by pysdmx.
   sections:
-    - title: Example
-      desc: Placeholder functions shipped by the project template.
+    - title: Clients
+      desc: The generic SDMX-REST client and the profile for the xcore service.
       contents:
-        - greet
-        - summarise_lengths
-        - parse_names
+        - SdmxClient
+        - XcoreClient
+    - title: Results
+      desc: Result types of this package's own.
+      contents:
+        - Availability
+    - title: Errors
+      desc: Raised when the service, or the network, fails a request.
+      contents:
+        - ServiceError
+        - ServiceNotFoundError
+        - ServiceBadRequestError
+        - ServiceNotImplementedError
+        - ServiceInternalError
+        - ServiceUnavailableError
