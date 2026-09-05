@@ -1,7 +1,10 @@
 """Live tests against the xcore QA service and one conforming public service.
 
 Marked ``integration``: CI's default lane skips them; ``make contract`` runs them.
-Every assertion here was verified by hand during the design (see the spec).
+Every assertion here was verified by hand against the live services while
+docs/superpowers/plans/2026-09-04-sdmx-read-client.md was written. A failure
+here means either a service changed or the client regressed, so check the
+service before adjusting a number.
 """
 
 from collections.abc import Iterator
@@ -43,6 +46,7 @@ class TestXcore:
 
     def test_schema_has_six_components(self, xcore: XcoreClient) -> None:
         schema = xcore.get_schema(QA_AGENCY, QA_DATAFLOW, QA_VERSION)
+        # REF_AREA, UNIT_MEASURE, FREQ, TIME_PERIOD, OBS_VALUE, SOURCE.
         assert len(schema.components) == 6
 
     def test_unfiltered_data(self, xcore: XcoreClient) -> None:
@@ -53,25 +57,31 @@ class TestXcore:
         dataset = xcore.get_data(
             QA_AGENCY, QA_DATAFLOW, QA_VERSION, filters={"REF_AREA": "ASIKHM001"}
         )
+        # DEVIATIONS.md D-13: c[REF_AREA]=ASIKHM001 narrows 97 to 3.
         assert len(dataset.data) == 3
 
     def test_start_period_narrows(self, xcore: XcoreClient) -> None:
         dataset = xcore.get_data(
             QA_AGENCY, QA_DATAFLOW, QA_VERSION, start_period="2016"
         )
+        # DEVIATIONS.md D-13: c[TIME_PERIOD]=ge:2016 returns 46 of the 97.
         assert len(dataset.data) == 46
 
     def test_first_n_observations_is_per_series(self, xcore: XcoreClient) -> None:
         dataset = xcore.get_data(
             QA_AGENCY, QA_DATAFLOW, QA_VERSION, first_n_observations=1
         )
+        # Counted per series, so 1 observation from each of the 26 series.
         assert len(dataset.data) == 26
 
     def test_paging_moves_the_window(self, xcore: XcoreClient) -> None:
+        key = ["REF_AREA", "UNIT_MEASURE", "FREQ", "TIME_PERIOD"]
         first = xcore.get_data(QA_AGENCY, QA_DATAFLOW, QA_VERSION, limit=3)
         second = xcore.get_data(QA_AGENCY, QA_DATAFLOW, QA_VERSION, limit=3, offset=3)
         assert len(first.data) == len(second.data) == 3
-        assert not first.data.equals(second.data)
+        first_keys = {tuple(row) for row in first.data[key].astype(str).to_numpy()}
+        second_keys = {tuple(row) for row in second.data[key].astype(str).to_numpy()}
+        assert first_keys.isdisjoint(second_keys)
 
     def test_future_cutoff_gives_an_empty_typed_frame(self, xcore: XcoreClient) -> None:
         dataset = xcore.get_data(
