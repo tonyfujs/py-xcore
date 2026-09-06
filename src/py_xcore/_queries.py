@@ -124,6 +124,32 @@ def check_url_safe(value: str, where: str) -> None:
         )
 
 
+#: Characters that must never appear in a URL path segment: each would end the
+#: segment, the path or the query, silently retargeting the request.
+UNSAFE_IN_PATH: frozenset[str] = frozenset({"/", "?", "#"})
+
+
+def check_path_safe(value: str | None, where: str) -> None:
+    """Reject a value that would break out of its URL path segment.
+
+    Args:
+        value: The value as the caller supplied it, if any.
+        where: What the value is, named for the error message.
+
+    Raises:
+        ValueError: If the value contains a character that cannot appear in a
+            path segment.
+    """
+    if value is None:
+        return
+    unsafe = sorted(UNSAFE_IN_PATH.intersection(value))
+    if unsafe:
+        raise ValueError(
+            f"{where} contains {''.join(unsafe)!r}, which cannot appear in a "
+            f"URL path segment, got {value!r}"
+        )
+
+
 def non_time_dimensions(schema: Schema) -> list[str]:
     """The dimension ids a positional key covers, in DSD order.
 
@@ -167,13 +193,8 @@ def check_key(key: str | None, schema: Schema) -> None:
             f"key {key!r} selects nothing but wildcards; pass key=None to request "
             "every series"
         )
-    for part in parts:
-        illegal = sorted({"/", "?", "#"}.intersection(part))
-        if illegal:
-            raise ValueError(
-                f"key {key!r} contains {''.join(illegal)!r}, which cannot appear "
-                "in a URL path segment"
-            )
+    for index, part in enumerate(parts):
+        check_path_safe(part, f"key part {index}")
 
 
 def check_filters(filters: Filters | None, schema: Schema) -> None:
@@ -286,6 +307,9 @@ def structure_query(
     Raises:
         ValueError: If a vocabulary value is unknown to pysdmx.
     """
+    check_path_safe(agency, "agency")
+    check_path_safe(resource_id, "resource_id")
+    check_path_safe(version, "version")
     try:
         artefact = StructureType(artefact_type)
     except ValueError as exc:
@@ -351,11 +375,18 @@ def data_query(
     Raises:
         ValueError: From the generic checks.
     """
+    check_path_safe(agency, "agency")
+    check_path_safe(resource_id, "resource_id")
+    check_path_safe(version, "version")
     check_key(key, schema)
     check_filters(filters, schema)
     check_paging(limit, offset)
     check_observation_counts(first_n_observations, last_n_observations)
     check_updated_after(updated_after)
+    for label, selection in (("attributes", attributes), ("measures", measures)):
+        values = [selection] if isinstance(selection, str) else list(selection)
+        for value in values:
+            check_url_safe(value, label)
     return DataQuery(
         context=DataContext.DATAFLOW,
         agency_id=agency,
@@ -409,6 +440,9 @@ def availability_query(
     Raises:
         ValueError: From the generic checks.
     """
+    check_path_safe(agency, "agency")
+    check_path_safe(resource_id, "resource_id")
+    check_path_safe(version, "version")
     check_key(key, schema)
     check_filters(filters, schema)
     check_component_id(component_id, schema)

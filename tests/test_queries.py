@@ -172,6 +172,19 @@ class TestCheckUrlSafe:
             _queries.check_url_safe("A&b=1", "filters['REF_AREA']")
 
 
+class TestCheckPathSafe:
+    def test_check_path_safe_accepts_an_ordinary_value(self) -> None:
+        _queries.check_path_safe("TN1", "agency")
+
+    def test_check_path_safe_accepts_none(self) -> None:
+        _queries.check_path_safe(None, "version")
+
+    @pytest.mark.parametrize("value", ["TN1#x", "TN1/x", "TN1?x"])
+    def test_check_path_safe_rejects_a_path_breaking_value(self, value) -> None:
+        with pytest.raises(ValueError, match="cannot appear in a URL path segment"):
+            _queries.check_path_safe(value, "agency")
+
+
 class TestStructureQuery:
     @pytest.mark.parametrize(
         ("args", "kwargs", "expected"),
@@ -215,6 +228,23 @@ class TestStructureQuery:
         with pytest.raises(ValueError, match="unknown references value"):
             _queries.structure_query(
                 "dataflow", "*", "*", None, references="everything", detail="full"
+            )
+
+    @pytest.mark.parametrize(
+        ("agency", "resource_id", "version"),
+        [("TN1#x", "M", "1.0"), ("TN1", "M#x", "1.0"), ("TN1", "M", "1.0#x")],
+    )
+    def test_structure_query_rejects_path_breaking_values(
+        self, agency, resource_id, version
+    ) -> None:
+        with pytest.raises(ValueError, match="cannot appear in a URL path segment"):
+            _queries.structure_query(
+                "dataflow",
+                agency,
+                resource_id,
+                version,
+                references="none",
+                detail="full",
             )
 
 
@@ -263,6 +293,12 @@ class TestDataQuery:
     def test_data_query_runs_the_generic_checks(self, schema) -> None:
         with pytest.raises(ValueError, match="unknown component id"):
             data_url(schema, filters={"NOPE": "X"})
+
+    def test_data_query_rejects_an_attributes_value_that_would_inject(
+        self, schema
+    ) -> None:
+        with pytest.raises(ValueError, match="would change the request"):
+            data_url(schema, attributes="dsd&limit=1")
 
 
 class TestAvailabilityQuery:

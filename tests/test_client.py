@@ -46,6 +46,10 @@ class TestGetDataflows:
         sdmx_client.get_dataflows("TN1")
         assert fake_service.urls == [f"{BASE_URL}/structure/dataflow/TN1"]
 
+    def test_get_dataflows_rejects_a_path_breaking_agency(self, sdmx_client) -> None:
+        with pytest.raises(ValueError, match="cannot appear in a URL path segment"):
+            sdmx_client.get_dataflows("TN1#x")
+
 
 class TestGetDataflow:
     def test_get_dataflow_returns_the_artefact(self, sdmx_client, fake_service) -> None:
@@ -230,6 +234,17 @@ class TestGetData:
             sdmx_client.get_data(
                 "TN1", "MILLED_RICE", "1.0", filters={"REF_AREA": "A&limit=1"}
             )
+
+    def test_get_data_encodes_a_hash_without_truncating_the_query(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.get_data(
+            "TN1", "MILLED_RICE", "1.0", filters={"REF_AREA": "ASIKHM001#1"}
+        )
+        assert fake_service.requests[-1].url.raw_path == (
+            b"/sdmx/data/dataflow/TN1/MILLED_RICE/1.0"
+            b"?c%5BREF_AREA%5D=ASIKHM001%231&dimensionAtObservation=AllDimensions"
+        )
 
 
 class TestGetAvailability:

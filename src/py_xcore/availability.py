@@ -28,7 +28,7 @@ class Availability:
 
     dataflow_urn: str | None
     values: dict[str, list[str]] = field(default_factory=dict)
-    # (start, end) periods verbatim, from the first region whose range parses;
+    # (start, end) periods verbatim, from the first time range that parses;
     # None when observation_count == 0.
     time_range: tuple[str, str] | None = None
     observation_count: int | None = None

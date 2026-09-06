@@ -370,8 +370,9 @@ class SdmxClient:
             schema. Every dataset-level attribute has a key in ``.attributes``. One
             whose value is constant holds that value and its column is dropped; one
             whose value varies holds ``None`` and keeps its column, and is logged
-            (D-53). An empty result therefore has one fewer column than a populated
-            one. Rows that carry only attributes (SDMX-CSV 2.0 group or series
+            (D-53). A ``None`` does not by itself say whether the column is
+            present, so check ``.data.columns`` when that matters. Rows that
+            carry only attributes (SDMX-CSV 2.0 group or series
             rows) come back as rows with an empty ``TIME_PERIOD`` and a measure that
             is ``""`` when the DSD types it as a string and null when it is numeric
             (P-12).

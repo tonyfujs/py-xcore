@@ -216,8 +216,9 @@ def _hoist_dataset_attributes(dataset: PandasDataset, schema: Schema) -> None:
     stays in the frame and is logged.
 
     Every dataset-level attribute appears in ``attributes``, so the key set is
-    the same whatever the data holds. A value of ``None`` means the attribute
-    is not constant and its column is still in the frame.
+    the same whatever the data holds. ``None`` means no single value applies:
+    the attribute was absent from the response, blank on every row, or varies
+    per row. Only in that last case is its column still in the frame.
     """
     # WORKAROUND(D-53, P-11): xcore declares SOURCE at dataflow level but sends
     # one value per year, and pysdmx would silently keep only the first.
