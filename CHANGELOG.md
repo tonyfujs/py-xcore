@@ -8,6 +8,58 @@ underneath it.
 
 <!-- version list -->
 
+## v0.2.0 (2026-09-06)
+
+### Bug Fixes
+
+- Validate caller values that reach the request URL
+  ([`35bfbba`](https://github.com/tonyfujs/py-xcore/commit/35bfbba4c19556c3a067e89d4fe2fff530f5209f))
+
+- **availability**: Make the multi-region merge explicit
+  ([`0a01b8a`](https://github.com/tonyfujs/py-xcore/commit/0a01b8a8aabc2a34ff373a29bb3013d43f021576))
+
+- **client**: Stop citing D-04 for the 'all' version token
+  ([`35c3f8b`](https://github.com/tonyfujs/py-xcore/commit/35c3f8b1f45f09d157beeca634958d1e0397bb24))
+
+- **decode**: Reject undecodable bytes as an Invalid structure message
+  ([`5086194`](https://github.com/tonyfujs/py-xcore/commit/50861949cac06f6ae8c9bbd60628578b5c6e701d))
+
+- **queries**: Reject path values that would retarget the request
+  ([`cff5299`](https://github.com/tonyfujs/py-xcore/commit/cff52999c9150ed01a34774269cf19fc905d0164))
+
+- **queries**: Reject unusable keys and empty filter values
+  ([`b6c7fb7`](https://github.com/tonyfujs/py-xcore/commit/b6c7fb7e6e42916f74dab6eedab84f52b4b0017b))
+
+### Features
+
+- Publish the client API and retire the template example
+  ([`9c47ad8`](https://github.com/tonyfujs/py-xcore/commit/9c47ad82b691512c4262857b6baa68a705ab2fee))
+
+- **availability**: Decode availability messages
+  ([`c875dba`](https://github.com/tonyfujs/py-xcore/commit/c875dba4b730c02947f54bccafbb413cdb728196))
+
+- **client**: Add data and availability queries
+  ([`829739a`](https://github.com/tonyfujs/py-xcore/commit/829739a5460cbf32e656e10bc56d5a8b8770ae36))
+
+- **client**: Add SdmxClient structure and schema queries
+  ([`f03da24`](https://github.com/tonyfujs/py-xcore/commit/f03da2475cafa594032198ee4b227da137b62f6a))
+
+- **client**: Add the XcoreClient profile
+  ([`fe8e859`](https://github.com/tonyfujs/py-xcore/commit/fe8e859ece308d65b64c170afc062e8428354d95))
+
+- **decode**: Parse structures, schemas and datasets with pysdmx
+  ([`630d910`](https://github.com/tonyfujs/py-xcore/commit/630d9103578ae97df1ffe4598b95c42d55b9037b))
+
+- **errors**: Add the ServiceError hierarchy
+  ([`2b6714b`](https://github.com/tonyfujs/py-xcore/commit/2b6714be0db3a58fe8aad82f9f5a1485c5bed0d4))
+
+- **queries**: Build SDMX-REST queries with generic validation
+  ([`0ac2440`](https://github.com/tonyfujs/py-xcore/commit/0ac24409cb76d96d35671711dc77eab34d738be9))
+
+- **transport**: Add the HTTP transport with tolerant error handling
+  ([`4a2bc8d`](https://github.com/tonyfujs/py-xcore/commit/4a2bc8dff4417a0dc595921faea3a741bca19d48))
+
+
 ## v0.1.0 (2026-08-25)
 
 - Initial Release
