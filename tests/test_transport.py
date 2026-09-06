@@ -48,6 +48,12 @@ class TestEncodeQuery:
     def test_encode_query_keeps_existing_escapes(self) -> None:
         assert encode_query("/x?a=%2B") == "/x?a=%2B"
 
+    def test_encode_query_encodes_a_hash_so_it_cannot_start_a_fragment(self) -> None:
+        assert (
+            encode_query("/data/dataflow/T/M/1.0?c[R]=A#1&dimensionAtObservation=All")
+            == "/data/dataflow/T/M/1.0?c%5BR%5D=A%231&dimensionAtObservation=All"
+        )
+
 
 class TestParseServerMessage:
     @pytest.mark.parametrize(

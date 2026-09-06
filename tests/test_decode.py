@@ -54,6 +54,13 @@ class TestKeepStructureArrays:
     def test_keep_structure_arrays_leaves_other_shapes_alone(self) -> None:
         assert _decode.keep_structure_arrays(b'{"data": []}') == b'{"data": []}'
 
+    def test_keep_structure_arrays_logs_what_it_drops(self, caplog) -> None:
+        with caplog.at_level(logging.WARNING, logger="py_xcore._decode"):
+            _decode.keep_structure_arrays(
+                example_bytes("structure-references-all.json")
+            )
+        assert "metadataStructures" in caplog.text
+
 
 class TestReadStructures:
     def test_read_structures_parses_a_dataflow_message(self) -> None:
@@ -158,7 +165,7 @@ class TestReadDataset:
         """Four SOURCE values in the capture (D-53); pysdmx would keep one (P-11)."""
         with caplog.at_level(logging.WARNING, logger="py_xcore._decode"):
             dataset = _decode.read_dataset(example_bytes("data.csv"), schema=schema)
-        assert dataset.attributes == {}
+        assert dataset.attributes == {"SOURCE": None}
         assert dataset.data["SOURCE"].nunique() == 4
         assert "SOURCE" in caplog.text
         assert "4 distinct values" in caplog.text

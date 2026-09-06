@@ -23,8 +23,9 @@ logger = logging.getLogger(__name__)
 
 #: Query-string characters percent-encoded before sending. ``+`` is the SDMX
 #: AND joiner and is form-decoded to a space by some servers; the brackets are
-#: reserved by RFC 3986. Nothing else needs encoding.
-QUERY_ESCAPES: dict[str, str] = {"+": "%2B", "[": "%5B", "]": "%5D"}
+#: reserved by RFC 3986; ``#`` would otherwise start a URL fragment and take
+#: the rest of the query with it. Nothing else needs encoding.
+QUERY_ESCAPES: dict[str, str] = {"+": "%2B", "[": "%5B", "]": "%5D", "#": "%23"}
 
 #: Statuses that mean "try again later" (rate limiting, gateway failures);
 #: every other 5xx is an internal error.

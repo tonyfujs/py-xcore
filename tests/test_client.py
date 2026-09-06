@@ -144,6 +144,12 @@ class TestGetSchema:
         with pytest.raises(ValueError, match="must name one artefact"):
             sdmx_client.get_schema("TN1", "*")
 
+    def test_get_schema_wraps_a_non_json_body(self, xcore_client, fake_service) -> None:
+        fake_service.structure_body = b"<html>proxy sign-in</html>"
+        with pytest.raises(ServiceInternalError, match="Unusable response") as info:
+            xcore_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        assert info.value.url.endswith("?references=descendants")
+
 
 class TestGetData:
     def test_get_data_returns_a_typed_dataset(self, sdmx_client, fake_service) -> None:
@@ -151,7 +157,7 @@ class TestGetData:
         assert dataset.data.shape == (97, 6)
         assert str(dataset.data["OBS_VALUE"].dtype) == "double[pyarrow]"
         assert "SOURCE" in dataset.data.columns  # varies per row, so kept (D-53)
-        assert dataset.attributes == {}
+        assert dataset.attributes == {"SOURCE": None}
         assert dataset.short_urn == "Dataflow=TN1:MILLED_RICE(1.0)"
 
     def test_get_data_resolves_the_schema_first_then_requests_csv(
@@ -217,6 +223,14 @@ class TestGetData:
         with pytest.raises(ServiceNotFoundError):
             sdmx_client.get_data("TN1", "NOPE", "1.0")
 
+    def test_get_data_rejects_a_filter_value_that_would_change_the_query(
+        self, sdmx_client
+    ) -> None:
+        with pytest.raises(ValueError, match="would change the request"):
+            sdmx_client.get_data(
+                "TN1", "MILLED_RICE", "1.0", filters={"REF_AREA": "A&limit=1"}
+            )
+
 
 class TestGetAvailability:
     def test_get_availability_returns_the_decoded_result(
@@ -252,6 +266,12 @@ class TestGetAvailability:
         result = sdmx_client.get_availability("TN1", "MILLED_RICE", "1.0")
         assert result.observation_count == 0
         assert result.time_range is None
+
+    def test_get_availability_rejects_an_unknown_component(self, sdmx_client) -> None:
+        with pytest.raises(ValueError, match="unknown component id"):
+            sdmx_client.get_availability(
+                "TN1", "MILLED_RICE", "1.0", component_id="NOSUCH"
+            )
 
 
 class TestXcoreClientInit:

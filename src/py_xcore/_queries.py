@@ -99,6 +99,31 @@ def check_updated_after(updated_after: datetime | None) -> None:
         )
 
 
+#: Characters a caller-supplied query value must not contain, because they
+#: would change the request rather than travel as data. ``#`` is absent by
+#: design: the transport percent-encodes it, so it reaches the service intact.
+UNSAFE_IN_QUERY: frozenset[str] = frozenset({"&"})
+
+
+def check_url_safe(value: str, where: str) -> None:
+    """Reject a caller-supplied value that would change the request.
+
+    Args:
+        value: The value as the caller supplied it.
+        where: What the value is, named for the error message.
+
+    Raises:
+        ValueError: If the value contains a character that separates one query
+            parameter from the next.
+    """
+    unsafe = sorted(UNSAFE_IN_QUERY.intersection(value))
+    if unsafe:
+        raise ValueError(
+            f"{where} contains {''.join(unsafe)!r}, which would change the "
+            f"request rather than filter it, got {value!r}"
+        )
+
+
 def non_time_dimensions(schema: Schema) -> list[str]:
     """The dimension ids a positional key covers, in DSD order.
 
@@ -159,7 +184,8 @@ def check_filters(filters: Filters | None, schema: Schema) -> None:
         schema: The dataflow schema.
 
     Raises:
-        ValueError: If a key is not a component id, or a value list is empty.
+        ValueError: If a key is not a component id, if a value is empty, or if
+            a value would change the request rather than filter it.
     """
     if not filters:
         return
@@ -176,6 +202,28 @@ def check_filters(filters: Filters | None, schema: Schema) -> None:
             raise ValueError(
                 f"filters[{component!r}] needs at least one value, got {value!r}"
             )
+        for item in supplied:
+            check_url_safe(item, f"filters[{component!r}]")
+
+
+def check_component_id(component_id: str | None, schema: Schema) -> None:
+    """Reject a component id the dataflow does not have.
+
+    Args:
+        component_id: The component to restrict an availability query to.
+        schema: The dataflow schema.
+
+    Raises:
+        ValueError: If the id is not a component of the dataflow.
+    """
+    if component_id is None:
+        return
+    known = {c.id for c in schema.components}
+    if component_id not in known:
+        raise ValueError(
+            f"unknown component id {component_id!r}; "
+            f"the dataflow has {', '.join(sorted(known))}"
+        )
 
 
 def build_components(
@@ -198,10 +246,12 @@ def build_components(
         else:
             parts.append(TextFilter(component, Operator.IN, list(value)))
     if start_period is not None:
+        check_url_safe(start_period, "start_period")
         parts.append(
             TextFilter(TIME_DIMENSION, Operator.GREATER_THAN_OR_EQUAL, start_period)
         )
     if end_period is not None:
+        check_url_safe(end_period, "end_period")
         parts.append(
             TextFilter(TIME_DIMENSION, Operator.LESS_THAN_OR_EQUAL, end_period)
         )
@@ -361,6 +411,7 @@ def availability_query(
     """
     check_key(key, schema)
     check_filters(filters, schema)
+    check_component_id(component_id, schema)
     check_updated_after(updated_after)
     return AvailabilityQuery(
         context=DataContext.DATAFLOW,

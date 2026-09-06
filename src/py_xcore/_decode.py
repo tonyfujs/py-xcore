@@ -47,7 +47,8 @@ def keep_structure_arrays(
         The re-serialised message; unchanged if ``data`` is not an object.
 
     Raises:
-        Invalid: If ``body`` is not JSON.
+        Invalid: If ``body`` is not JSON, including when it is not decodable as
+            UTF-8.
     """
     try:
         decoded: object = json.loads(body)
@@ -58,6 +59,13 @@ def keep_structure_arrays(
     data = decoded.get("data")
     if not isinstance(data, dict):
         return body
+    dropped = sorted(name for name in data if name not in keep)
+    if dropped:
+        logger.warning(
+            "Dropped %d structure array(s) the client cannot decode: %s",
+            len(dropped),
+            ", ".join(dropped),
+        )
     decoded["data"] = {name: value for name, value in data.items() if name in keep}
     return json.dumps(decoded).encode("utf-8")
 
@@ -206,6 +214,10 @@ def _hoist_dataset_attributes(dataset: PandasDataset, schema: Schema) -> None:
     pysdmx's ``get_datasets`` keeps the first value of such a column and drops
     the rest without checking that they agree. Here a column whose values vary
     stays in the frame and is logged.
+
+    Every dataset-level attribute appears in ``attributes``, so the key set is
+    the same whatever the data holds. A value of ``None`` means the attribute
+    is not constant and its column is still in the frame.
     """
     # WORKAROUND(D-53, P-11): xcore declares SOURCE at dataflow level but sends
     # one value per year, and pysdmx would silently keep only the first.
@@ -226,6 +238,7 @@ def _hoist_dataset_attributes(dataset: PandasDataset, schema: Schema) -> None:
                 component.id,
                 len(distinct),
             )
+            hoisted[component.id] = None
             continue
         hoisted[component.id] = str(distinct[0]) if len(distinct) == 1 else None
         dataset.data = dataset.data.drop(columns=[component.id])

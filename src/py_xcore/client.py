@@ -367,13 +367,14 @@ class SdmxClient:
 
         Returns:
             One dataset; ``.data`` is the DataFrame, ``.structure`` the dataflow
-            schema. A dataset-level attribute whose value is constant moves into
-            ``.attributes``; one whose value varies stays as a column and is
-            logged (D-53). An empty result has zero rows and the schema's
-            columns. Rows that carry only attributes (SDMX-CSV 2.0 group or
-            series rows) come back as rows with an empty ``TIME_PERIOD`` and a
-            measure that is ``""`` when the DSD types it as a string and null
-            when it is numeric (P-12).
+            schema. Every dataset-level attribute has a key in ``.attributes``. One
+            whose value is constant holds that value and its column is dropped; one
+            whose value varies holds ``None`` and keeps its column, and is logged
+            (D-53). An empty result therefore has one fewer column than a populated
+            one. Rows that carry only attributes (SDMX-CSV 2.0 group or series
+            rows) come back as rows with an empty ``TIME_PERIOD`` and a measure that
+            is ``""`` when the DSD types it as a string and null when it is numeric
+            (P-12).
 
         Raises:
             ValueError: If an argument fails validation.
@@ -444,9 +445,8 @@ class SdmxClient:
 
     def _fetch_structures(self, query: StructureQuery) -> tuple[str, StructureMessage]:
         url = _queries.render(query, self.api_version)
-        body = self._prepare_structure_message(
-            self._transport.get(url, accept=STRUCTURE_ACCEPT)
-        )
+        raw = self._transport.get(url, accept=STRUCTURE_ACCEPT)
+        body = self._decode(url, lambda: self._prepare_structure_message(raw))
         message = self._decode(
             url, lambda: _decode.read_structures(body, validate=self.validate)
         )
@@ -555,8 +555,8 @@ class XcoreClient(SdmxClient):
                 "latest version"
             )
         # Not a workaround: `all` is the SDMX 2.1 idiom for every version and
-        # is not an SDMX 3.0 version token at all. The service answers it with
-        # an opaque 400, so reject it here with a message that says what to do.
+        # is not an SDMX 3.0 version token at all, so reject it here with a
+        # message that says what to do.
         if version == "all":
             raise ValueError(
                 "version 'all' is an SDMX 2.1 idiom, not a version token; use "

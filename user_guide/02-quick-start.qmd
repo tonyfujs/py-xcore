@@ -58,7 +58,7 @@ dataset = client.get_data(
     end_period="2016",
 )
 dataset.data.head()  # a pandas DataFrame with Arrow-backed dtypes
-dataset.attributes  # dataset-level attributes, e.g. {"SOURCE": ...}
+dataset.attributes  # dataset-level attributes; None where the value varies
 dataset.short_urn  # "Dataflow=TN1:MILLED_RICE(1.0)"
 ```
 

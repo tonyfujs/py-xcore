@@ -125,10 +125,51 @@ class TestCheckFilters:
         with pytest.raises(ValueError, match="at least one value"):
             _queries.check_filters({"REF_AREA": ["ASIKHM001", ""]}, schema)
 
+    @pytest.mark.parametrize("value", ["A&limit=1", ["ASIKHM001", "B&x=1"]])
+    def test_check_filters_rejects_a_value_that_would_inject_a_parameter(
+        self, value, schema
+    ) -> None:
+        with pytest.raises(ValueError, match="would change the request"):
+            _queries.check_filters({"REF_AREA": value}, schema)
+
+    def test_check_filters_accepts_a_value_containing_a_hash(self, schema) -> None:
+        _queries.check_filters({"REF_AREA": "A#1"}, schema)
+
+
+class TestCheckComponentId:
+    def test_check_component_id_accepts_a_component_of_the_dataflow(
+        self, schema
+    ) -> None:
+        _queries.check_component_id("REF_AREA", schema)
+
+    def test_check_component_id_accepts_none(self, schema) -> None:
+        _queries.check_component_id(None, schema)
+
+    def test_check_component_id_rejects_an_unknown_component(self, schema) -> None:
+        with pytest.raises(ValueError, match="unknown component id"):
+            _queries.check_component_id("NOSUCH", schema)
+
 
 class TestBuildComponents:
     def test_build_components_returns_none_without_filters(self) -> None:
         assert _queries.build_components(None, None, None) is None
+
+    def test_build_components_rejects_a_start_period_that_would_inject(self) -> None:
+        with pytest.raises(ValueError, match="would change the request"):
+            _queries.build_components(None, "2015&limit=1", None)
+
+    def test_build_components_rejects_an_end_period_that_would_inject(self) -> None:
+        with pytest.raises(ValueError, match="would change the request"):
+            _queries.build_components(None, None, "2015&limit=1")
+
+
+class TestCheckUrlSafe:
+    def test_check_url_safe_accepts_an_ordinary_value(self) -> None:
+        _queries.check_url_safe("ASIKHM001", "filters['REF_AREA']")
+
+    def test_check_url_safe_names_the_offending_value(self) -> None:
+        with pytest.raises(ValueError, match="filters\\['REF_AREA'\\]"):
+            _queries.check_url_safe("A&b=1", "filters['REF_AREA']")
 
 
 class TestStructureQuery:

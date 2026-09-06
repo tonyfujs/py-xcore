@@ -28,8 +28,8 @@ class Availability:
 
     dataflow_urn: str | None
     values: dict[str, list[str]] = field(default_factory=dict)
-    # (start, end) periods verbatim, from the first region that carries a
-    # range; None when observation_count == 0.
+    # (start, end) periods verbatim, from the first region whose range parses;
+    # None when observation_count == 0.
     time_range: tuple[str, str] | None = None
     observation_count: int | None = None
 
@@ -83,7 +83,7 @@ def _regions(
     """Collect the available values and time range across the included regions.
 
     A component listed by several regions contributes each value once, in the
-    order the service first sent it. Only the first time range encountered is
+    order the service first sent it. Only the first time range that parses is
     reported: the period strings are not reliably comparable, so ranges from
     several regions are not merged.
     """
@@ -93,7 +93,10 @@ def _regions(
         region = _dict(raw_region, "cubeRegions[]")
         # WORKAROUND(D-42): ``include`` is normative; xcore sometimes sends only
         # ``isIncluded``.
-        if not region.get("include", region.get("isIncluded", True)):
+        include = region.get("include")
+        if include is None:
+            include = region.get("isIncluded", True)
+        if not include:
             continue
         for raw_key_value in _list(region.get("keyValues"), "keyValues"):
             key_value = _dict(raw_key_value, "keyValues[]")

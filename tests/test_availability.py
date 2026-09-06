@@ -82,6 +82,14 @@ class TestParseAvailability:
         result = parse_availability(constraint_message(cubeRegions=[region]))
         assert result.values == {}
 
+    def test_parse_availability_treats_a_null_include_as_included(self) -> None:
+        body = constraint_message(
+            cubeRegions=[
+                {"include": None, "keyValues": [{"id": "FREQ", "values": ["A"]}]}
+            ]
+        )
+        assert parse_availability(body).values == {"FREQ": ["A"]}
+
     def test_parse_availability_unions_values_across_included_regions(self) -> None:
         body = constraint_message(
             cubeRegions=[

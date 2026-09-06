@@ -81,6 +81,7 @@ class TestXcore:
         assert len(first.data) == len(second.data) == 3
         first_keys = {tuple(row) for row in first.data[key].astype(str).to_numpy()}
         second_keys = {tuple(row) for row in second.data[key].astype(str).to_numpy()}
+        assert len(first_keys) == len(second_keys) == 3
         assert first_keys.isdisjoint(second_keys)
 
     def test_future_cutoff_gives_an_empty_typed_frame(self, xcore: XcoreClient) -> None:
