@@ -39,7 +39,7 @@ _RETRIED_ERRORS = (httpx.RemoteProtocolError, httpx.ReadError)
 
 
 def encode_query(url: str) -> str:
-    """Percent-encode ``+``, ``[`` and ``]`` in the query part of ``url``.
+    """Percent-encode ``+``, ``[``, ``]`` and ``#`` in the query part of ``url``.
 
     The path is left untouched on purpose: some services match path segments
     before percent-decoding, so an encoded wildcard silently matches nothing.
