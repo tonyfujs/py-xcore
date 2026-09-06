@@ -17,7 +17,11 @@ top-level package and listed in `src/py_xcore/__init__.py`'s `__all__`.
 
 - Python 3.11+
 - Package manager: **uv** — `uv sync --all-groups` installs everything
-- Dependency groups (PEP 735): `dev`, `docs`, `release`, `security`
+- Dependency groups (PEP 735): `dev`, `docs`, `release`, `security`, `spec`
+  — `spec` carries the OpenAPI/SDMX tooling that `docs/api/` and
+  `tests/test_openapi_contract.py` need. `make typecheck`, `test`, `cov`,
+  `openapi` and `contract` all pass `--group spec`; omitting it makes test
+  collection fail on a clean machine.
 
 Always run project commands through `uv run` so they use the locked environment,
 never a system Python — and as `uv run python -m <module>` wherever the tool
@@ -61,9 +65,14 @@ Single test: `uv run python -m pytest -k test_name -v`
 
 ```
 src/py_xcore/
-├── __init__.py    — public API re-exports, __all__, __version__
-├── example.py     — DELETE-ME placeholder (see TEMPLATE-NEXT-STEPS.md)
-└── py.typed       — PEP 561 marker; this package ships its types
+├── __init__.py       — public API re-exports, __all__, __version__
+├── client.py         — SdmxClient (generic) and XcoreClient (xcore profile)
+├── availability.py   — Availability result type and its decoder
+├── errors.py         — ServiceError hierarchy (subclasses pysdmx's errors)
+├── _transport.py     — httpx session, retry, query encoding, status mapping
+├── _queries.py       — argument checks and pysdmx query objects
+├── _decode.py        — bytes → StructureMessage / Schema / PandasDataset
+└── py.typed          — PEP 561 marker; this package ships its types
 
 tests/
 ├── conftest.py           — shared fixtures (NOT pytest_plugins — see the rules)
@@ -74,9 +83,11 @@ tests/
 
 docs/api/           — as-built description of the upstream xcore SDMX API
 ├── openapi.yaml    — OpenAPI 3.1, what the service actually does
-├── DEVIATIONS.md   — 49 numbered deviations from SDMX 3.0, with evidence
+├── DEVIATIONS.md   — 51 numbered deviations from SDMX 3.0, with evidence
 ├── examples/       — response payloads captured verbatim from the QA service
 └── schemas/        — vendored normative SDMX-JSON 2.0.0 schemas (the baseline)
+
+docs/upstream/      — pysdmx issue register, workaround register, marker convention
 
 docs/openapi/, docs/sdmx-api/, docs/sdmx-json/
                     — vendored third-party agent skills; excluded from ruff
@@ -125,7 +136,7 @@ name, and it is the difference between correct code and plausible code.
   `py.typed`, so annotations are part of the public contract — a wrong annotation
   is a bug in downstream users' type checking. Static checking is not input
   validation: untrusted values crossing the public API are narrowed at runtime —
-  see `parse_names()` in the example module.
+  see the `_dict`/`_list`/`_str` helpers in `py_xcore/availability.py`.
 - **Pythonic API.** Names and signatures should read naturally to someone who has
   never seen this package's internals.
 - **Google docstrings** on every public function, enforced by ruff's `D` rules.
@@ -157,8 +168,9 @@ same way and add the `# vX.Y.Z` comment.
 - Do not add `# type: ignore` or `# noqa` to silence a real problem. Fix it, or
   explain the exemption in a comment.
 - Do not skip tests for new public functions.
-- Do not delete `src/py_xcore/example.py` without also updating
-  `great-docs.yml`'s `reference.sections` — the docs build fails on missing names.
+- Do not add a workaround for a service or pysdmx defect without a register
+  entry (`docs/api/DEVIATIONS.md` or `docs/upstream/pysdmx-issues.md`) and a
+  `# WORKAROUND(<id>)` marker; `tests/test_workarounds.py` enforces both.
 - Do not add `--cov` to pytest's `addopts`; it would make focused `-k` runs trip
   the coverage gate. Use `make cov`.
 - Do not replace the local hooks in `.pre-commit-config.yaml` with remote `repo:`

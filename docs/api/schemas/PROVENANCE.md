@@ -29,11 +29,19 @@ The difference is not academic. Validating a captured payload against each:
 | `examples/availability-exact.json` | **0 errors** | 4 errors |
 | `examples/availability-empty.json` | **3 errors** | 7 errors |
 
-Every 2.1.0 error is 3.1-only drift — `unevaluatedProperties: false` was
-introduced in 2.1, closing objects that 2.0.0 leaves open, and keywords such as
-`isSequence`, `isMultiLingual`, component `type` and `timeDimension.position` were
-removed. Using the 2.1.0 schemas would have produced a deviation register in which
-roughly half the entries were wrong.
+Every 2.1.0 error is 3.1-only drift, and the mechanism is **object closure, not
+vocabulary removal**: `unevaluatedProperties: false` was introduced in 2.1 (counted:
+0 occurrences in the 2.0.0 pair, 23 and 134 in the 2.1 pair), closing objects that
+2.0.0 leaves open.
+
+The keys involved were never defined where the service emits them, at either
+version — `isSequence`/`isMultiLingual` exist on four text-format definitions in
+both, but never on `TimeTextFormatType`; a component `type` property exists in
+neither; `position` is on `DimensionType` in both and on `TimeDimensionType` in
+neither. 2.0.0 tolerates them because the objects are open; 2.1 rejects them.
+
+Using the 2.1.0 schemas would have produced a deviation register in which roughly
+half the entries were wrong.
 
 The three errors on `availability-empty.json` are **real** — empty `values` arrays
 where 2.0.0 requires `minItems: 1`. They are the service's only outright schema

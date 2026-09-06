@@ -1,84 +1,130 @@
 ---
 title: "Quick start"
-description: "A short tour of what py-xcore does."
+description: "Pull structures and data from an SDMX-REST service into pandas."
 tags: [Getting Started, Workflow]
 ---
 
 # Quick start
 
-::: {.callout-note}
-This chapter documents the placeholder functions that ship with the project
-template. Rewrite it against your own API — see `TEMPLATE-NEXT-STEPS.md` in the
-repository.
-:::
+`py_xcore` ships two clients. `XcoreClient` is tuned for the xcore service and
+refuses the requests on which that service silently loses data; `SdmxClient` is
+the generic base for any conforming SDMX-REST 2.x service. Both return pysdmx
+model objects for structures and a pysdmx `PandasDataset` for data.
 
-## Greeting a name
+The chunks below are not executed when the site is built: they need the network.
 
-`greet()` formats a salutation, stripping surrounding whitespace and rejecting
-an empty name:
+## Connect
 
 ```{python}
-from py_xcore import greet
+#| eval: false
+from py_xcore import XcoreClient
 
-greet("world")
+client = XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx")
 ```
 
-Pass a different salutation with `greeting=`:
+Use the client as a context manager in pipelines, so its connection pool is
+released:
 
 ```{python}
-greet("world", greeting="Hei")
+#| eval: false
+with XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx") as client:
+    dataflows = client.get_dataflows("TN1")
 ```
 
-A blank name is an error rather than a silently odd string:
+## Discover
 
 ```{python}
-#| error: true
-greet("   ")
+#| eval: false
+for flow in client.get_dataflows("TN1"):
+    print(flow.id, flow.version, flow.name)
+
+schema = client.get_schema("TN1", "MILLED_RICE", "1.0")
+[(c.id, c.role.name, c.dtype.name) for c in schema.components]
 ```
 
-## Measuring a collection of strings
+`get_schema()` is cached per client: every data query of the same dataflow
+reuses it.
 
-`summarise_lengths()` maps each item to its character count, preserving
-first-seen order:
+## Pull data
 
 ```{python}
-from py_xcore import summarise_lengths
-
-summarise_lengths(["alpha", "be", "gamma"])
+#| eval: false
+dataset = client.get_data(
+    "TN1",
+    "MILLED_RICE",
+    "1.0",
+    filters={"REF_AREA": ["ASIKHM001", "ASIKHM002"]},
+    start_period="2015",
+    end_period="2016",
+)
+dataset.data.head()  # a pandas DataFrame with Arrow-backed dtypes
+dataset.attributes  # dataset-level attributes; None where the value varies
+dataset.short_urn  # "Dataflow=TN1:MILLED_RICE(1.0)"
 ```
 
-It accepts any iterable, so a generator works and is consumed once:
+`key` takes the positional SDMX key over the non-time dimensions
+(`"ASIKHM005.TONES.A"`, an empty part is a wildcard); `filters` addresses any
+component by id. Time is always a window, `start_period` / `end_period`,
+inclusive. An empty result is an empty frame with the right columns, never an
+exception.
+
+## Incremental loads
 
 ```{python}
-summarise_lengths(word.upper() for word in ["a", "bb"])
+#| eval: false
+from datetime import UTC, datetime
+
+since = datetime(2024, 1, 1, tzinfo=UTC)
+changes = client.get_data("TN1", "MILLED_RICE", "1.0", updated_after=since)
 ```
 
-Duplicates collapse into a single entry, because the result is a mapping:
+`updated_after` must be timezone-aware.
+
+## What is available
 
 ```{python}
-summarise_lengths(["a", "a", "bb"])
+#| eval: false
+availability = client.get_availability(
+    "TN1", "MILLED_RICE", "1.0", filters={"FREQ": "A"}
+)
+availability.values["REF_AREA"]  # codes that have data
+availability.time_range  # ("2014-01-01T00:00:00.000", "2017-12-31T23:59:59.999")
+availability.observation_count
 ```
 
-## Validating untrusted input
+## Errors
 
-`parse_names()` shows the boundary-validation pattern: data that arrives
-without types — a decoded JSON body, a config value — is checked at runtime,
-with errors that name what was wrong:
+Client-side validation raises `ValueError` before anything is sent. Failures
+reported by the service are `ServiceError` subclasses carrying `status_code`,
+`url` and the server's message; they also subclass the matching `pysdmx.errors`
+class.
 
 ```{python}
-from py_xcore import parse_names
+#| eval: false
+from py_xcore import ServiceNotFoundError
 
-parse_names(["ada", "grace"])
+try:
+    client.get_data("TN1", "NO_SUCH_FLOW")
+except ServiceNotFoundError as err:
+    print(err.status_code, err.url, err.server_message)
 ```
 
-A payload of the wrong type is a `TypeError`, not a crash three calls later:
+## Another service
 
 ```{python}
-#| error: true
-parse_names(["ada", 1])
+#| eval: false
+from py_xcore import ApiVersion, SdmxClient
+
+bis = SdmxClient("https://stats.bis.org/api/v2", api_version=ApiVersion.V2_0_0)
+eer = bis.get_data("BIS", "WS_EER", "1.0", key="D.N.B.AT", last_n_observations=12)
 ```
+
+`api_version` selects the SDMX-REST grammar; `data_format` selects any format
+pysdmx can read (SDMX-CSV by default); `validate=True` turns on pysdmx's schema
+validation of structure messages.
 
 ## Where to next
 
-- The [API reference](../reference/index.html) documents every public function.
-- The [changelog](../changelog.html) records what changed in each release.
+- The [API reference](../reference/index.html) documents every public name.
+- `docs/api/DEVIATIONS.md` in the repository lists what the xcore service does
+  differently from SDMX 3.0, and `docs/upstream/` what the client works around.

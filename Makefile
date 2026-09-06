@@ -30,14 +30,19 @@ fmt: ## Auto-fix lint violations and format
 	uv run python -m ruff check --fix .
 	uv run python -m ruff format .
 
+# typecheck/test/cov all need the `spec` group: tests/test_openapi_contract.py
+# imports httpx, jsonschema and openapi-spec-validator at module scope, so
+# without it collection dies and mypy cannot resolve them. `uv run`'s sync is
+# inexact and never removes packages, so omitting this fails only on a clean
+# machine — which is exactly what CI is.
 typecheck: ## Run mypy in strict mode
-	uv run python -m mypy
+	uv run --group spec python -m mypy
 
 test: ## Run unit tests (no coverage gate, so -k works as expected)
-	uv run python -m pytest -m "not integration"
+	uv run --group spec python -m pytest -m "not integration"
 
 cov: ## Run unit tests with coverage and enforce the gate
-	uv run python -m pytest -m "not integration" --cov --cov-report=term-missing --cov-report=xml
+	uv run --group spec python -m pytest -m "not integration" --cov --cov-report=term-missing --cov-report=xml
 
 # Validates the as-built API description in docs/api/. Offline and fast, so it is
 # part of `check` and therefore runs in CI. oas_lint.py is the checker bundled

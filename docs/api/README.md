@@ -7,7 +7,7 @@ endpoint. This directory is that documentation, reconstructed by probing.
 | File | What it is |
 |---|---|
 | [`openapi.yaml`](./openapi.yaml) | OpenAPI 3.1 description of what the service **actually does** |
-| [`DEVIATIONS.md`](./DEVIATIONS.md) | 49 numbered deviations from SDMX 3.0, with evidence and severity |
+| [`DEVIATIONS.md`](./DEVIATIONS.md) | Numbered deviations from SDMX 3.0, with evidence and severity |
 | [`examples/`](./examples/) | Response payloads captured verbatim from the live service |
 | [`schemas/`](./schemas/) | Vendored normative SDMX-JSON **2.0.0** schemas — the baseline |
 
@@ -34,8 +34,9 @@ Two extensions carry the metadata:
 
 - `x-implementation-status` — `implemented` | `partial` | `not-implemented`, on
   every operation.
-- `x-sdmx-deviation` — list of `D-nn` ids, on operations, parameters and schema
-  properties.
+- `x-sdmx-deviation` — list of `D-nn` ids, **on operations**. Parameters and
+  schema properties cite ids in their prose instead; a test asserts every
+  registered id is cited somewhere in the spec or listed as deliberately uncited.
 - `x-sdmx-vendor-extension: true` — on schema properties SDMX-JSON does not
   define.
 
@@ -56,7 +57,9 @@ hard error if the service ever moves to SDMX 3.1.
 
 ## Scope
 
-All six SDMX 3.0 read resources are described. Three work:
+All five SDMX 3.0 read resources are described, and `/registration` besides —
+which is **not** SDMX 3.0 surface (it arrives in SDMX-REST v2.1.0) but is
+documented because the service answers the path. Three work:
 
 | Resource | Status |
 |---|---|
@@ -74,8 +77,15 @@ untested endpoint would be fabrication. See "Unverified surface" in
 
 ## How schema depth was chosen
 
-The envelope, the `structures` block, components, constraints and the error shape
-are modelled in full — that is where a client spends its time.
+The envelope, the `structures` block, components and the error shape are modelled
+closely — that is where a client spends its time.
+
+The constraint schemas (`DataConstraint`, `CubeRegion`, `KeyValue`, `TimeRange`)
+are **reduced to what this service emits**: `releaseCalendar`, `dataKeySets` and
+`components` are omitted, and `TimeRange` models the observed
+`startPeriod`/`endPeriod` branch as optional siblings rather than reproducing the
+normative three-branch `oneOf`. That is the right call for an as-built document,
+but it means they are not a substitute for the normative schema.
 
 The `observations` map is deliberately loose:
 

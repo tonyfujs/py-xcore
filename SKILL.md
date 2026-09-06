@@ -1,75 +1,58 @@
 ---
 name: py-xcore
 description: >-
-  Python client to the SDMX xcore API Use when working with py-xcore: calling its
-  public API, or writing code against it.
+  Python client for SDMX-REST services, with a profile for the xcore service at
+  idpms-qa.worldbank.org. Use when pulling SDMX structures or data into pandas,
+  or writing code against this package.
 ---
 
 # py-xcore
 
-Python client to the SDMX xcore API
+`py_xcore` exposes two clients:
 
-<!--
-DELETE-ME: this file documents the placeholder example module. Rewrite it for
-your own API.
+| Class | Use it for |
+|---|---|
+| `XcoreClient(base_url)` | the xcore service; refuses requests on which the service silently loses data |
+| `SdmxClient(base_url, api_version=..., data_format=..., validate=...)` | any conforming SDMX-REST 2.x service |
 
-great-docs auto-discovers SKILL.md from the repository root and publishes it with
-the site, so consumers' AI agents get accurate, curated usage guidance instead of
-inferring your API from its name. Keep it short and example-led — it is read by
-agents, not browsed by people.
--->
+Both are context managers. Methods, all synchronous:
 
-## Installation
+| Method | Returns |
+|---|---|
+| `get_dataflows(agency="*")` | `list[pysdmx.model.Dataflow]` |
+| `get_dataflow(agency, resource_id, version=None)` | `Dataflow` |
+| `get_data_structure(agency, resource_id, version=None)` | `DataStructureDefinition` |
+| `get_codelist(agency, resource_id, version=None)` | `Codelist` |
+| `get_schema(agency, resource_id, version=None)` | `Schema` (dataflow context, cached) |
+| `get_structures(artefact_type, agency="*", resource_id="*", version=None, *, references="none", detail="full")` | `StructureMessage` |
+| `get_availability(agency, resource_id, version=None, *, key, filters, start_period, end_period, updated_after, component_id, mode)` | `Availability` |
+| `get_data(agency, resource_id, version=None, *, key, filters, start_period, end_period, updated_after, first_n_observations, last_n_observations, attributes, measures, limit, offset)` | `pysdmx.io.pd.PandasDataset` (`.data` is the DataFrame) |
 
-```bash
-pip install git+https://github.com/WB-DECIS/py-xcore.git
-```
+Rules that hold on every call: `version=None` means the service's latest;
+`filters` keys must be component ids of the dataflow; `key` covers the non-time
+dimensions only; time is filtered with `start_period` / `end_period`;
+`updated_after` must be timezone-aware; `limit >= 1`, `offset >= 0`. Validation
+failures are `ValueError`; service failures are `ServiceError` subclasses
+(`ServiceNotFoundError`, `ServiceBadRequestError`, `ServiceNotImplementedError`,
+`ServiceInternalError`, `ServiceUnavailableError`) carrying `status_code`,
+`url` and `server_message`, and also subclassing `pysdmx.errors`.
 
-## Public API
+`XcoreClient` additionally rejects: version `+` and `all`; `offset` without
+`limit`; `attributes` other than `all`/`dsd`; `measures` other than `all`;
+`TIME_PERIOD` inside `filters`; `updated_after` on `get_availability`. Each rule
+answers an entry in `docs/api/DEVIATIONS.md`.
 
-Everything is re-exported from the top-level `py_xcore` package.
+## The upstream API and the registers
 
-### `greet(name, greeting="Hello") -> str`
-
-Formats a salutation. Strips surrounding whitespace from `name`. Raises
-`ValueError` if `name` is empty or whitespace-only.
-
-```python
-from py_xcore import greet
-
-greet("world")  # 'Hello, world!'
-greet("world", greeting="Hei")  # 'Hei, world!'
-```
-
-### `summarise_lengths(items) -> dict[str, int]`
-
-Maps each string in `items` to its length, preserving first-seen order.
-Accepts any iterable and consumes it once, so generators are fine. Duplicate
-items collapse to one entry.
-
-```python
-from py_xcore import summarise_lengths
-
-summarise_lengths(["alpha", "be"])  # {'alpha': 5, 'be': 2}
-```
-
-### `parse_names(raw) -> list[str]`
-
-Validates an untrusted payload (a decoded JSON body, a config value) as a list
-of strings and returns a new list. Raises `TypeError` naming the offending
-index and actual type if `raw` is not a list or an element is not a string;
-raises `ValueError` if the list is empty.
-
-```python
-from py_xcore import parse_names
-
-parse_names(["ada", "grace"])  # ['ada', 'grace']
-parse_names(["ada", 1])  # TypeError: names[1] must be a str, got int
-```
+- `docs/api/openapi.yaml`, `docs/api/DEVIATIONS.md`, `docs/api/examples/`:
+  the as-built description of the xcore service and its 51 deviations.
+  **Read `DEVIATIONS.md` before extending the client.**
+- `docs/upstream/pysdmx-issues.md`: pysdmx defects the client works around.
+- `docs/upstream/workarounds.md`: every workaround, where it lives, and what
+  retires it. Markers in code read `# WORKAROUND(<id>): ...`.
 
 ## Conventions worth knowing
 
-- The package ships `py.typed`, so type checkers use its annotations directly.
+- The package ships `py.typed`; pysdmx types are re-exported from `py_xcore`.
 - `py_xcore.__version__` reports the installed version.
-- Errors are raised as specific built-in exceptions (`ValueError`, `TypeError`),
-  never bare `Exception`.
+- Data travels as SDMX-CSV because pysdmx has no SDMX-JSON data reader (P-01).

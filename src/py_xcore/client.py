@@ -1,0 +1,607 @@
+"""The generic SDMX-REST client and the xcore profile."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from types import TracebackType
+from typing import Literal, Self, TypeVar
+
+import httpx
+from pysdmx.api.qb import ApiVersion, DataFormat, StructureFormat, StructureQuery
+from pysdmx.errors import PysdmxError
+from pysdmx.io.pd import PandasDataset
+from pysdmx.model import Codelist, Dataflow, DataStructureDefinition, Schema
+from pysdmx.model.message import StructureMessage
+
+from py_xcore import _decode, _queries
+from py_xcore._queries import Filters
+from py_xcore._transport import Transport
+from py_xcore.availability import Availability, parse_availability
+from py_xcore.errors import ServiceInternalError, ServiceNotFoundError
+
+#: ``Accept`` header for structure and availability queries.
+STRUCTURE_ACCEPT: str = StructureFormat.SDMX_JSON_2_0_0.value
+
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class _ResolvedDataflow:
+    """What one ``references=descendants`` call yields, cached per client."""
+
+    dataflow: Dataflow
+    schema: Schema
+
+
+class SdmxClient:
+    """A client for any SDMX-REST 2.x service.
+
+    Structures come back as pysdmx model objects, data as a pysdmx
+    ``PandasDataset`` typed by the dataflow's schema, availability as
+    :class:`~py_xcore.availability.Availability`. Data and availability queries
+    resolve the dataflow's schema first (one cached structure request), which is
+    what validates keys and filters and settles the version sent.
+
+    Args:
+        base_url: The service root, e.g. ``https://stats.bis.org/api/v2``.
+        api_version: The SDMX-REST version whose URL grammar to use. It also
+            decides which parameters are legal; ``offset`` needs 2.2 or later.
+        data_format: The format data is requested in. Must be one pysdmx can
+            read: SDMX-CSV, or SDMX-ML with the ``pysdmx[xml]`` extra installed.
+        validate: Run pysdmx's JSON-schema validation on structure messages.
+            Off by default because real services declare versions they do not
+            emit.
+        timeout: Seconds to wait for a response.
+        http_client: An existing ``httpx.Client`` to send through (proxies,
+            certificates, tests). It is not closed by :meth:`close`.
+
+    Raises:
+        ValueError: If ``data_format`` is an SDMX-JSON format.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        api_version: ApiVersion = ApiVersion.V2_0_0,
+        data_format: DataFormat = DataFormat.SDMX_CSV_2_0_0,
+        validate: bool = False,
+        timeout: float = 60.0,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        # WORKAROUND(P-01): pysdmx has no SDMX-JSON data reader.
+        if "json" in data_format.value:
+            raise ValueError(
+                f"{data_format.name} cannot be read by pysdmx; "
+                "choose an SDMX-CSV or SDMX-ML format"
+            )
+        # WORKAROUND(P-03, D-32, D-39): validation is off by default because
+        # pysdmx validates against the version a message declares, and xcore
+        # declares one it does not emit.
+        self.api_version = api_version
+        self.data_format = data_format
+        self.validate = validate
+        self._transport = Transport(base_url, timeout=timeout, http_client=http_client)
+        self._cache: dict[tuple[str, str, str | None], _ResolvedDataflow] = {}
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Release the HTTP connection pool this client created."""
+        self._transport.close()
+
+    # -- structures ---------------------------------------------------------
+
+    def get_structures(
+        self,
+        artefact_type: str,
+        agency: str = "*",
+        resource_id: str = "*",
+        version: str | None = None,
+        *,
+        references: str = "none",
+        detail: str = "full",
+    ) -> StructureMessage:
+        """Run a raw structure query.
+
+        Args:
+            artefact_type: Any artefact type the service accepts, e.g.
+                ``"dataflow"``, ``"codelist"``, or ``"*"``.
+            agency: Agency id, or ``"*"``.
+            resource_id: Artefact id, or ``"*"``.
+            version: Version token, or ``None`` for the service's latest.
+            references: The SDMX ``references`` parameter.
+            detail: The SDMX ``detail`` parameter.
+
+        Returns:
+            The parsed message; use its ``get_*`` methods.
+
+        Raises:
+            ValueError: If a vocabulary value is unknown.
+            ServiceError: If the service fails the request.
+        """
+        query = _queries.structure_query(
+            artefact_type,
+            agency,
+            resource_id,
+            version,
+            references=references,
+            detail=detail,
+        )
+        return self._fetch_structures(query)[1]
+
+    def get_dataflows(self, agency: str = "*") -> list[Dataflow]:
+        """List the dataflows of one agency, or of all.
+
+        Args:
+            agency: Agency id, or ``"*"`` for every agency.
+
+        Returns:
+            The dataflows, possibly empty.
+
+        Raises:
+            ServiceError: If the service fails the request.
+        """
+        return self.get_structures("dataflow", agency).get_dataflows()
+
+    def get_dataflow(
+        self, agency: str, resource_id: str, version: str | None = None
+    ) -> Dataflow:
+        """Fetch one dataflow.
+
+        Args:
+            agency: Agency id.
+            resource_id: Dataflow id.
+            version: Version, or ``None`` for the latest.
+
+        Returns:
+            The dataflow.
+
+        Raises:
+            ValueError: If ``agency`` or ``resource_id`` is a wildcard.
+            ServiceNotFoundError: If the service has no such dataflow.
+            ServiceError: If the service fails the request.
+        """
+        _queries.check_concrete(agency, resource_id)
+        self._check_version(version)
+        query = _queries.structure_query(
+            "dataflow", agency, resource_id, version, references="none", detail="full"
+        )
+        url, message = self._fetch_structures(query)
+        return self._single(message.get_dataflows(), "dataflow", url)
+
+    def get_data_structure(
+        self, agency: str, resource_id: str, version: str | None = None
+    ) -> DataStructureDefinition:
+        """Fetch one data structure definition.
+
+        Args:
+            agency: Agency id.
+            resource_id: DSD id.
+            version: Version, or ``None`` for the latest.
+
+        Returns:
+            The data structure definition.
+
+        Raises:
+            ValueError: If ``agency`` or ``resource_id`` is a wildcard.
+            ServiceNotFoundError: If the service has no such DSD.
+            ServiceError: If the service fails the request.
+        """
+        _queries.check_concrete(agency, resource_id)
+        self._check_version(version)
+        query = _queries.structure_query(
+            "datastructure",
+            agency,
+            resource_id,
+            version,
+            references="none",
+            detail="full",
+        )
+        url, message = self._fetch_structures(query)
+        return self._single(
+            message.get_data_structure_definitions(), "data structure", url
+        )
+
+    def get_codelist(
+        self, agency: str, resource_id: str, version: str | None = None
+    ) -> Codelist:
+        """Fetch one codelist with all its codes.
+
+        Args:
+            agency: Agency id.
+            resource_id: Codelist id.
+            version: Version, or ``None`` for the latest.
+
+        Returns:
+            The codelist.
+
+        Raises:
+            ValueError: If ``agency`` or ``resource_id`` is a wildcard.
+            ServiceNotFoundError: If the service has no such codelist.
+            ServiceError: If the service fails the request.
+        """
+        _queries.check_concrete(agency, resource_id)
+        self._check_version(version)
+        query = _queries.structure_query(
+            "codelist", agency, resource_id, version, references="none", detail="full"
+        )
+        url, message = self._fetch_structures(query)
+        return self._single(message.get_codelists(), "codelist", url)
+
+    def get_schema(
+        self, agency: str, resource_id: str, version: str | None = None
+    ) -> Schema:
+        """The dataflow's schema: components, codes and data types.
+
+        One structure request per dataflow and client; the result is cached.
+
+        Args:
+            agency: Agency id.
+            resource_id: Dataflow id.
+            version: Version, or ``None`` for the latest.
+
+        Returns:
+            A schema whose ``context`` is ``"dataflow"``.
+
+        Raises:
+            ValueError: If ``agency`` or ``resource_id`` is a wildcard.
+            ServiceError: If the service fails the request or its answer is
+                unusable.
+        """
+        return self._resolve(agency, resource_id, version).schema
+
+    # -- availability -------------------------------------------------------
+
+    def get_availability(
+        self,
+        agency: str,
+        resource_id: str,
+        version: str | None = None,
+        *,
+        key: str | None = None,
+        filters: Filters | None = None,
+        start_period: str | None = None,
+        end_period: str | None = None,
+        updated_after: datetime | None = None,
+        component_id: str | None = None,
+        mode: Literal["exact", "available"] = "exact",
+    ) -> Availability:
+        """What the dataflow can answer for a query.
+
+        Args:
+            agency: Agency id.
+            resource_id: Dataflow id.
+            version: Version, or ``None`` for the latest.
+            key: Positional key over the non-time dimensions.
+            filters: Component id to one value, or several (OR).
+            start_period: Inclusive lower bound on the time dimension.
+            end_period: Inclusive upper bound on the time dimension.
+            updated_after: Timezone-aware cutoff.
+            component_id: Restrict the answer to one component.
+            mode: ``"exact"`` (values matching the query) or ``"available"``
+                (values that would still match if the query were relaxed).
+
+        Returns:
+            The available values, time range and observation count.
+
+        Raises:
+            ValueError: If an argument fails validation.
+            ServiceError: If the service fails the request or its answer is
+                unusable.
+        """
+        resolved = self._resolve(agency, resource_id, version)
+        self._check_availability_arguments(updated_after=updated_after)
+        query = _queries.availability_query(
+            resolved.schema,
+            agency=agency,
+            resource_id=resource_id,
+            version=resolved.dataflow.version,
+            key=key,
+            filters=filters,
+            start_period=start_period,
+            end_period=end_period,
+            updated_after=updated_after,
+            component_id=component_id,
+            mode=mode,
+        )
+        url = _queries.render(query, self.api_version)
+        body = self._transport.get(url, accept=STRUCTURE_ACCEPT)
+        return self._decode(url, lambda: parse_availability(body))
+
+    # -- data ---------------------------------------------------------------
+
+    def get_data(
+        self,
+        agency: str,
+        resource_id: str,
+        version: str | None = None,
+        *,
+        key: str | None = None,
+        filters: Filters | None = None,
+        start_period: str | None = None,
+        end_period: str | None = None,
+        updated_after: datetime | None = None,
+        first_n_observations: int | None = None,
+        last_n_observations: int | None = None,
+        attributes: str | Sequence[str] = "dsd",
+        measures: str | Sequence[str] = "all",
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> PandasDataset:
+        """Pull observations into a pandas-backed dataset.
+
+        The dataflow's schema is resolved first (cached), so keys and filters
+        are validated before anything is sent, the version in the URL is always
+        explicit, and the frame's columns get the schema's data types.
+
+        Args:
+            agency: Agency id.
+            resource_id: Dataflow id.
+            version: Version, or ``None`` for the latest.
+            key: Positional key over the non-time dimensions (``.`` separates,
+                an empty part is a wildcard, ``,`` is OR).
+            filters: Component id to one value, or several (OR); values are
+                sent verbatim.
+            start_period: Inclusive lower bound on the time dimension.
+            end_period: Inclusive upper bound on the time dimension.
+            updated_after: Timezone-aware cutoff; only later changes are
+                returned. The dataset's ``action`` is then informational.
+            first_n_observations: Keep the first N observations per series.
+            last_n_observations: Keep the last N observations per series.
+            attributes: The SDMX ``attributes`` parameter.
+            measures: The SDMX ``measures`` parameter.
+            limit: Page size.
+            offset: Rows to skip (needs ``api_version`` 2.2 or later).
+
+        Returns:
+            One dataset; ``.data`` is the DataFrame, ``.structure`` the dataflow
+            schema. Every dataset-level attribute has a key in ``.attributes``. One
+            whose value is constant holds that value and its column is dropped; one
+            whose value varies holds ``None`` and keeps its column, and is logged
+            (D-53). A ``None`` does not by itself say whether the column is
+            present, so check ``.data.columns`` when that matters. Rows that
+            carry only attributes (SDMX-CSV 2.0 group or series
+            rows) come back as rows with an empty ``TIME_PERIOD`` and a measure that
+            is ``""`` when the DSD types it as a string and null when it is numeric
+            (P-12).
+
+        Raises:
+            ValueError: If an argument fails validation.
+            pysdmx.errors.Invalid: If a parameter is not legal for
+                ``api_version``.
+            ServiceError: If the service fails the request or its answer is
+                unusable.
+        """
+        resolved = self._resolve(agency, resource_id, version)
+        self._check_data_arguments(
+            resolved.schema,
+            filters=filters,
+            attributes=attributes,
+            measures=measures,
+            limit=limit,
+            offset=offset,
+        )
+        query = _queries.data_query(
+            resolved.schema,
+            agency=agency,
+            resource_id=resource_id,
+            version=resolved.dataflow.version,
+            key=key,
+            filters=filters,
+            start_period=start_period,
+            end_period=end_period,
+            updated_after=updated_after,
+            first_n_observations=first_n_observations,
+            last_n_observations=last_n_observations,
+            attributes=attributes,
+            measures=measures,
+            limit=limit,
+            offset=offset,
+        )
+        url = _queries.render(query, self.api_version)
+        body = self._transport.get(url, accept=self.data_format.value)
+
+        def decode() -> PandasDataset:
+            return _decode.read_dataset(body, schema=resolved.schema)
+
+        return self._decode(url, decode)
+
+    # -- hooks overridden by profiles ------------------------------------------
+
+    def _prepare_structure_message(self, body: bytes) -> bytes:
+        """Adjust a structure message before pysdmx decodes it. Identity here."""
+        return body
+
+    def _check_version(self, version: str | None) -> None:
+        """Reject version tokens the service cannot resolve. Accepts all here."""
+
+    def _check_data_arguments(
+        self,
+        schema: Schema,
+        *,
+        filters: Filters | None,
+        attributes: str | Sequence[str],
+        measures: str | Sequence[str],
+        limit: int | None,
+        offset: int | None,
+    ) -> None:
+        """Profile rules for ``get_data``; the generic checks run in ``_queries``."""
+
+    def _check_availability_arguments(self, *, updated_after: datetime | None) -> None:
+        """Profile rules for ``get_availability``."""
+
+    # -- internals ----------------------------------------------------------
+
+    def _fetch_structures(self, query: StructureQuery) -> tuple[str, StructureMessage]:
+        url = _queries.render(query, self.api_version)
+        raw = self._transport.get(url, accept=STRUCTURE_ACCEPT)
+        body = self._decode(url, lambda: self._prepare_structure_message(raw))
+        message = self._decode(
+            url, lambda: _decode.read_structures(body, validate=self.validate)
+        )
+        return url, message
+
+    def _resolve(
+        self, agency: str, resource_id: str, version: str | None
+    ) -> _ResolvedDataflow:
+        _queries.check_concrete(agency, resource_id)
+        self._check_version(version)
+        cache_key = (agency, resource_id, version)
+        cached = self._cache.get(cache_key)
+        if cached is not None:
+            return cached
+        query = _queries.structure_query(
+            "dataflow",
+            agency,
+            resource_id,
+            version,
+            references="descendants",
+            detail="full",
+        )
+        url, message = self._fetch_structures(query)
+        dataflow, schema = self._decode(url, lambda: _decode.dataflow_schema(message))
+        resolved = _ResolvedDataflow(dataflow=dataflow, schema=schema)
+        self._cache[cache_key] = resolved
+        self._cache[(agency, resource_id, dataflow.version)] = resolved
+        return resolved
+
+    def _decode(self, url: str, decode: Callable[[], T]) -> T:
+        try:
+            return decode()
+        except PysdmxError as exc:
+            raise ServiceInternalError(
+                f"Unusable response from {url}: {exc}", url=url, status_code=200
+            ) from exc
+
+    def _single(self, items: list[T], kind: str, url: str) -> T:
+        if not items:
+            raise ServiceNotFoundError(
+                f"The service returned no {kind} for {url}", url=url, status_code=200
+            )
+        if len(items) > 1:
+            raise ServiceInternalError(
+                f"Expected one {kind} from {url}, got {len(items)}",
+                url=url,
+                status_code=200,
+            )
+        return items[0]
+
+
+class XcoreClient(SdmxClient):
+    """`SdmxClient` configured for the xcore service.
+
+    Every difference from the base class answers an entry in
+    ``docs/api/DEVIATIONS.md`` or ``docs/upstream/pysdmx-issues.md`` and is
+    listed in ``docs/upstream/workarounds.md`` with the condition for its
+    removal. Arguments are those of :class:`SdmxClient`; ``api_version``
+    defaults to SDMX-REST 2.2.2 because xcore implements the ``limit`` and
+    ``offset`` parameters that arrived in that revision. ``get_structures``
+    returns only the artefact arrays the client consumes; the others are
+    dropped before decoding (P-04).
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        api_version: ApiVersion = ApiVersion.V2_2_2,
+        data_format: DataFormat = DataFormat.SDMX_CSV_2_0_0,
+        validate: bool = False,
+        timeout: float = 60.0,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        # WORKAROUND(D-14): limit/offset are SDMX-REST 2.2 surface that xcore
+        # implements on an otherwise 2.0.0 service.
+        super().__init__(
+            base_url,
+            api_version=api_version,
+            data_format=data_format,
+            validate=validate,
+            timeout=timeout,
+            http_client=http_client,
+        )
+
+    def _prepare_structure_message(self, body: bytes) -> bytes:
+        """Keep only the artefact arrays the client consumes."""
+        # WORKAROUND(P-04): pysdmx rejects xcore's metadataStructures, which
+        # every descendants query carries.
+        return _decode.keep_structure_arrays(body)
+
+    def _check_version(self, version: str | None) -> None:
+        """Reject version tokens this service cannot resolve.
+
+        Args:
+            version: The version token, if any.
+
+        Raises:
+            ValueError: If the token is one the service cannot resolve.
+        """
+        # WORKAROUND(D-04): the SDMX "latest stable" operator resolves to
+        # nothing on this service, so `+` must never be sent.
+        if version == "+":
+            raise ValueError(
+                "version '+' is not resolvable by xcore; use None for the "
+                "latest version"
+            )
+        # Not a workaround: `all` is the SDMX 2.1 idiom for every version and
+        # is not an SDMX 3.0 version token at all, so reject it here with a
+        # message that says what to do.
+        if version == "all":
+            raise ValueError(
+                "version 'all' is an SDMX 2.1 idiom, not a version token; use "
+                "None for the latest version"
+            )
+
+    def _check_data_arguments(
+        self,
+        schema: Schema,
+        *,
+        filters: Filters | None,
+        attributes: str | Sequence[str],
+        measures: str | Sequence[str],
+        limit: int | None,
+        offset: int | None,
+    ) -> None:
+        """Reject the parameter values on which xcore silently loses data."""
+        # WORKAROUND(D-11): any attributes value other than all/dsd strips
+        # every attribute with a 200.
+        if attributes not in ("all", "dsd"):
+            raise ValueError(
+                f"attributes must be 'all' or 'dsd' on xcore, got {attributes!r}"
+            )
+        # WORKAROUND(D-12): any measures value other than all strips the measure
+        # and shifts an attribute into its place.
+        if measures != "all":
+            raise ValueError(f"measures must be 'all' on xcore, got {measures!r}")
+        # WORKAROUND(D-14): offset without limit returns nothing.
+        if offset is not None and limit is None:
+            raise ValueError(
+                "offset without limit returns nothing on xcore; pass limit too"
+            )
+        # WORKAROUND(D-13): the time dimension needs a range operator, which
+        # equality filters cannot express.
+        if filters and _queries.TIME_DIMENSION in filters:
+            raise ValueError(
+                "xcore requires an operator on TIME_PERIOD; "
+                "use start_period/end_period instead of filters"
+            )
+
+    def _check_availability_arguments(self, *, updated_after: datetime | None) -> None:
+        """Reject the availability parameter xcore validates and then ignores."""
+        # WORKAROUND(D-17): updatedAfter is format-checked then ignored.
+        if updated_after is not None:
+            raise ValueError(
+                "xcore ignores updatedAfter on /availability; do not pass it"
+            )

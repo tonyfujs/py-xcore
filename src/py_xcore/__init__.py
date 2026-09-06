@@ -1,8 +1,26 @@
-"""Python client to the SDMX xcore API."""
+"""SDMX-REST clients: a generic one, and the profile for the xcore service.
+
+Everything public is importable from here. The pysdmx types that the clients
+return are re-exported for convenience.
+"""
 
 from importlib.metadata import PackageNotFoundError, version
 
-from py_xcore.example import greet, parse_names, summarise_lengths
+from pysdmx.api.qb import ApiVersion, DataFormat
+from pysdmx.io.pd import PandasDataset
+from pysdmx.model import Codelist, Dataflow, DataStructureDefinition, Schema
+from pysdmx.model.message import StructureMessage
+
+from py_xcore.availability import Availability
+from py_xcore.client import SdmxClient, XcoreClient
+from py_xcore.errors import (
+    ServiceBadRequestError,
+    ServiceError,
+    ServiceInternalError,
+    ServiceNotFoundError,
+    ServiceNotImplementedError,
+    ServiceUnavailableError,
+)
 
 try:
     __version__ = version("py-xcore")
@@ -10,8 +28,22 @@ except PackageNotFoundError:  # pragma: no cover - only hit in a non-installed t
     __version__ = "0.0.0.dev0"
 
 __all__ = [
+    "ApiVersion",
+    "Availability",
+    "Codelist",
+    "DataFormat",
+    "DataStructureDefinition",
+    "Dataflow",
+    "PandasDataset",
+    "Schema",
+    "SdmxClient",
+    "ServiceBadRequestError",
+    "ServiceError",
+    "ServiceInternalError",
+    "ServiceNotFoundError",
+    "ServiceNotImplementedError",
+    "ServiceUnavailableError",
+    "StructureMessage",
+    "XcoreClient",
     "__version__",
-    "greet",
-    "parse_names",
-    "summarise_lengths",
 ]

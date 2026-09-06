@@ -56,16 +56,16 @@ build and the docs are all green from the first commit. These files reference
 `greet`, `summarise_lengths` and `parse_names` **by name** — if you delete the
 module without updating them, `great-docs build` fails:
 
-- [ ] `src/py_xcore/example.py` — delete or replace
-- [ ] `src/py_xcore/__init__.py` — update the imports and `__all__`
-- [ ] `tests/test_example.py` — delete or replace
-- [ ] `tests/fixtures/fxtr_example.py` and the fixture in `tests/conftest.py`
-- [ ] **`great-docs.yml`** → `reference.sections.contents` — **this one breaks the
+- [x] `src/py_xcore/example.py` — delete or replace
+- [x] `src/py_xcore/__init__.py` — update the imports and `__all__`
+- [x] `tests/test_example.py` — delete or replace
+- [x] `tests/fixtures/fxtr_example.py` and the fixture in `tests/conftest.py`
+- [x] **`great-docs.yml`** → `reference.sections.contents` — **this one breaks the
       docs build if you forget it**
-- [ ] `index.qmd` — the usage snippet
-- [ ] `user_guide/02-quick-start.qmd` — written entirely against the example
-- [ ] `SKILL.md` — the API summary published for AI agents
-- [ ] `README.md` — the Usage section
+- [x] `index.qmd` — the usage snippet
+- [x] `user_guide/02-quick-start.qmd` — written entirely against the example
+- [x] `SKILL.md` — the API summary published for AI agents
+- [x] `README.md` — the Usage section
 
 Then confirm nothing is stale:
 
@@ -75,10 +75,10 @@ make check && make docs
 
 ## 3. Set the real metadata
 
-- [ ] `pyproject.toml`: fill in `keywords`, and add real `dependencies`
-- [ ] `pyproject.toml`: `classifiers` — `Development Status` starts at
+- [x] `pyproject.toml`: fill in `keywords`, and add real `dependencies`
+- [x] `pyproject.toml`: `classifiers` — `Development Status` starts at
       `3 - Alpha`; also add `Intended Audience` and `Topic` entries
-- [ ] `[tool.coverage.report] fail_under` is **80**. Once you have real code,
+- [x] `[tool.coverage.report] fail_under` is **80**. Once you have real code,
       raise it to just under your actual coverage — a gate far below reality
       cannot catch a regression.
 

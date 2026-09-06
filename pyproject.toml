@@ -4,23 +4,33 @@ name = "py-xcore"
 version = "0.1.0"
 description = "Python client to the SDMX xcore API"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.14"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Tony FUJS", email = "tonyfujs@gmail.com" }]
-keywords = []
+keywords = ["sdmx", "sdmx-rest", "pysdmx", "pandas", "xcore"]
 # Licence classifiers are deliberately absent: PEP 639 supersedes them with the
 # SPDX `license` expression above.
 classifiers = [
     "Development Status :: 3 - Alpha",
-"Programming Language :: Python :: 3.11",
-"Programming Language :: Python :: 3.12",
-"Programming Language :: Python :: 3.13",
-"Programming Language :: Python :: 3.14",
-"Typing :: Typed",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
     "Operating System :: OS Independent",
 ]
-dependencies = []
+# Python 3.14 is excluded on purpose: pysdmx's `data` extra pins numpy<2.3,
+# which has no CPython 3.14 wheels (docs/upstream/pysdmx-issues.md, P-09).
+# `json` is needed because pysdmx's SDMX-JSON structure reader imports
+# jsonschema at module level even when validation is off (P-02).
+dependencies = [
+    "httpx>=0.28",
+    "pysdmx[data,json]>=1.19",
+]
 
 [project.urls]
 Homepage = "https://github.com/WB-DECIS/py-xcore"
@@ -57,6 +67,8 @@ dev = [
     # `ruff` pin above by hand. Captured in uv.lock, Dependabot updates them.
     "pre-commit-hooks>=6.0",
     "conventional-pre-commit>=4.4",
+    # pandas ships no inline types; mypy --strict needs the stubs.
+    "pandas-stubs>=2.2",
 ]
 # great-docs is pinned exactly rather than floated: it is a young, pre-1.0
 # project whose config schema can still change, and an unpinned docs tool
@@ -69,21 +81,26 @@ dev = [
 # one fewer pinned third-party action in the workflow.
 docs = ["great-docs==0.17.0", "quarto-cli==1.10.18"]
 release = ["python-semantic-release>=10.6,<11"]
+# twine only checks built distribution metadata. It lives in its own group so
+# the build jobs can install it alone, and so it resolves from uv.lock rather
+# than from the network at run time — SECURITY.md promises the latter never
+# happens in CI.
+build = ["twine>=6.1"]
 security = ["pip-audit>=2.10"]
 # Tooling for the as-built API description in docs/api/. Kept out of `dev` so a
-# contributor who only touches src/ does not pay for it, but installed by
-# `uv sync --all-groups` and therefore present in CI.
+# contributor who only touches src/ does not pay for it. The typecheck, test
+# and openapi jobs in .github/workflows/ci.yml install it explicitly with
+# `--group spec`; no CI job uses `--all-groups`, which would additionally
+# build quarto-cli from source for no test value.
 #   openapi-spec-validator — conformance of docs/api/openapi.yaml itself
 #   jsonschema[format]     — captured payloads vs the spec and vs SDMX-JSON 2.0.0
 #   pyyaml                 — parsing the description
-#   httpx                  — the live contract tests in `make contract`
 # The two stub packages are required, not optional: mypy runs --strict over
 # tests/, and neither jsonschema nor pyyaml ships inline types.
 spec = [
     "openapi-spec-validator>=0.7",
     "jsonschema[format]>=4.18",
     "pyyaml>=6.0",
-    "httpx>=0.28",
     "types-PyYAML>=6.0",
     "types-jsonschema>=4.18",
 ]
@@ -242,7 +259,10 @@ source = ["src/py_xcore"]
 relative_files = true
 
 [tool.coverage.report]
-fail_under = 80
+# Measured 96.07% on 2026-09-05 (uv run --group spec python -m pytest
+# -m "not integration" --cov); 90 leaves headroom below that without gating
+# far below reality.
+fail_under = 90
 show_missing = true
 exclude_lines = [
     "pragma: no cover",
