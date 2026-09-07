@@ -50,7 +50,7 @@ jobs:
         # No `model:` is set on purpose — the action's default tracks a current
         # model, so this workflow cannot rot the way a hardcoded dated model id
         # does.
-        uses: anthropics/claude-code-action@9d7150bc8a3dae8149739a88019d192b579ad90c # v1.0.193
+        uses: anthropics/claude-code-action@833fb0f8c9f6686b33d963a8bae0a94f4936ab2a # v1.0.211
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
