@@ -36,8 +36,9 @@ jobs:
         id: diff
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
+        # No fetch here: fetch-depth 0 above already brought every branch, and
+        # persist-credentials: false means a fetch would fail on auth.
         run: |
-          git fetch --quiet origin "$BASE_REF"
           if git diff --quiet "origin/$BASE_REF...HEAD" -- '*.py'; then
             echo "has_python_changes=false" >> "$GITHUB_OUTPUT"
           else

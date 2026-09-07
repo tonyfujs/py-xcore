@@ -167,6 +167,8 @@ def empty_dataset(schema: Schema) -> PandasDataset:
         if c.attachment_level == _DATASET_LEVEL
     ]
     columns = [c.id for c in schema.components if c.id not in dataset_level]
+    # Object dtype is only the pre-cast input: PandasDataset.__post_init__
+    # applies the schema's PyArrow dtypes, the same cast read_dataset triggers.
     frame = pd.DataFrame({name: pd.Series(dtype="object") for name in columns})
     return PandasDataset(
         structure=schema,

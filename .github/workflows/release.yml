@@ -9,9 +9,14 @@ on:
   # test matrix AND the build/twine check (so a broken sdist cannot reach a tag).
   #
   # No release loop: the version commit is pushed with `[skip ci]`, so it starts
-  # no CI run and therefore fires no workflow_run. PR builds are filtered out by
-  # `branches`, which matches CI's head_branch.
-  workflow_run:
+  # no CI run and therefore fires no workflow_run.
+  #
+  # zizmor flags workflow_run (dangerous-triggers): it runs with this
+  # repository's permissions after CI runs that pull requests, forks included,
+  # can start. `branches` only matches the CI run's head_branch, which a fork
+  # can name `main`, so the release job below also requires the CI run to have
+  # been triggered by a push, which only this repository can produce.
+  workflow_run: # zizmor: ignore[dangerous-triggers] the release job admits push-triggered CI runs only
     workflows: [CI]
     types: [completed]
     branches: [main]
@@ -28,15 +33,20 @@ permissions:
 jobs:
   release:
     name: Semantic release
-    # Two guards. Only main may release (semantic-release's branch config would
-    # refuse anything else anyway; this skips cleanly instead of failing), and a
-    # workflow_run trigger must carry a SUCCESSFUL CI conclusion. A manual
-    # workflow_dispatch bypasses the CI gate deliberately — that is the escape
-    # hatch, and it is why the dispatch input exists.
+    # Three guards. Only main may release: that check bites on workflow_dispatch
+    # (semantic-release's branch config would refuse anything else anyway; this
+    # skips cleanly instead of failing), while under workflow_run github.ref_name
+    # is always the default branch and decides nothing. A workflow_run trigger
+    # must come from a push, since a pull request's CI run, which a fork can
+    # start from a branch named main, must never release. And it must carry a
+    # SUCCESSFUL CI conclusion. A manual workflow_dispatch bypasses the CI gate
+    # deliberately: that is the escape hatch, and it is why the dispatch input
+    # exists.
     if: >-
       github.ref_name == 'main' &&
       (github.event_name == 'workflow_dispatch' ||
-       github.event.workflow_run.conclusion == 'success')
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-latest
     concurrency:
       group: ${{ github.workflow }}-release-${{ github.ref_name }}

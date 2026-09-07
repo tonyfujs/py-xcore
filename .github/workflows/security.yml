@@ -39,14 +39,20 @@ jobs:
   workflows:
     name: Workflow security lint
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write # upload SARIF to code scanning
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Checks these workflows for template injection, credential persistence
       # and excessive permissions.
+      #
+      # advanced-security: false prints the findings and fails the job on them.
+      # The default uploads SARIF to code scanning instead, which needs GitHub
+      # Advanced Security; a private repository under a personal account cannot
+      # have it, so every upload failed and no finding was ever seen. Silence a
+      # finding with an in-line `# zizmor: ignore[rule]` plus a reason, never by
+      # lowering the persona.
       - name: Run zizmor
         uses: zizmorcore/zizmor-action@3dc1ecc9bcb9e94e9b2c709687979e1298497054 # v0.6.2
+        with:
+          advanced-security: false
