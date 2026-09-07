@@ -18,6 +18,7 @@ wheels/
 venv/
 env/
 ENV/
+.venv_old_3_14/
 
 # uv
 # NOTE: uv.lock is deliberately NOT ignored. It is the reproducible build record,
