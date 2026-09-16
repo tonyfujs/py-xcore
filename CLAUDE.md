@@ -44,7 +44,14 @@ commands, and update the `Makefile` rather than inventing new invocations.
 - `make openapi` — validate `docs/api/openapi.yaml` (offline; part of `check`)
 - `make contract` — replay every documented request against the live QA service
   (needs network; deliberately **not** part of `check`)
-- `make docs` / `make docs-preview` — build / live-preview the docs site
+- `make docs` / `make docs-preview` — build / live-preview the *client* docs site
+- `make api-site` / `make api-site-preview` — build / preview the *API* site
+  published to Posit Connect from `docs/api/`
+- `make api-manifest` — regenerate `docs/api/manifest.json`; **required after
+  any change under `docs/api/`**, because Connect redeploys only when that
+  file changes
+- `make api-sri` / `make api-sri-check` — write / verify the pinned Swagger UI
+  subresource-integrity digests (both need network)
 - `make audit` — pip-audit over the locked dependencies
 - `make release-dry` — show what the next release would be, changing nothing
 
@@ -81,11 +88,17 @@ tests/
 
 .github/workflows/  — ci, release, docs, security, pr-review
 
-docs/api/           — as-built description of the upstream xcore SDMX API
+docs/api/           — as-built description of the upstream xcore SDMX API,
+                      and the Posit Connect site that publishes it
 ├── openapi.yaml    — OpenAPI 3.1, what the service actually does
 ├── DEVIATIONS.md   — 51 numbered deviations from SDMX 3.0, with evidence
 ├── examples/       — response payloads captured verbatim from the QA service
-└── schemas/        — vendored normative SDMX-JSON 2.0.0 schemas (the baseline)
+├── schemas/        — vendored normative SDMX-JSON 2.0.0 schemas (the baseline)
+├── index.qmd       — Swagger UI console; deviations.qmd renders the register
+├── _profile.py     — per-environment profiling (server, title, banner, links)
+├── _render.py      — page construction; every decision the .qmd files make
+├── _sri.py         — fetch/verify the pinned Swagger UI integrity digests
+└── manifest.json   — Connect deployment. REGENERATE IT AFTER ANY CHANGE HERE
 
 docs/upstream/      — pysdmx issue register, workaround register, marker convention
 
@@ -102,7 +115,11 @@ SKILL.md          — API summary published for AI agents consuming this package
 
 `py_xcore` wraps the SDMX service at
 `https://idpms-qa.worldbank.org/disseminate/sdmx`, which ships **no documentation
-of its own**. `docs/api/` is that documentation, reconstructed by probing.
+of its own**. `docs/api/` is that documentation, reconstructed by probing — and
+it is published as a browsable site on Posit Connect, deployed straight from that
+directory. See `docs/api/README.md` for how that works; the one rule you cannot
+skip is that `manifest.json` must be regenerated in the same commit as any change
+there, or the published site silently serves the previous revision.
 
 **Read `docs/api/DEVIATIONS.md` before writing client code against it.** The
 service is a partial SDMX 3.0 implementation with six behaviours that return
@@ -173,6 +190,11 @@ same way and add the `# vX.Y.Z` comment.
   `# WORKAROUND(<id>)` marker; `tests/test_workarounds.py` enforces both.
 - Do not add `--cov` to pytest's `addopts`; it would make focused `-k` runs trip
   the coverage gate. Use `make cov`.
+- Do not change anything under `docs/api/` without running `make api-manifest` in
+  the same commit. Posit Connect triggers a redeploy on `manifest.json` alone, so
+  skipping it publishes nothing and reports nothing. CI fails the PR.
+- Do not add the Swagger UI `integrity` attributes by hand, or drop them to make a
+  render succeed. Run `make api-sri`; the page fails closed on purpose.
 - Do not replace the local hooks in `.pre-commit-config.yaml` with remote `repo:`
   entries, and do not call a tool by its console-script name where a module entry
   point exists. Both reintroduce pip-generated `.exe` launchers, which managed

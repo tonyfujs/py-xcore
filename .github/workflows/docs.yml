@@ -66,6 +66,71 @@ jobs:
           path: great-docs/_site
           if-no-files-found: error
 
+  api-site:
+    name: API site (Posit Connect)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          # Full history so the manifest check below can diff against the base.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Posit Connect redeploys docs/api/ only when manifest.json changes. A
+      # content edit that leaves it alone publishes nothing: the site keeps
+      # serving the previous revision, and nothing anywhere reports an error.
+      # That silence is why this is a CI failure rather than a convention.
+      - name: Require a refreshed manifest alongside any docs/api change
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE_SHA"...HEAD -- docs/api/ \
+            | grep -Ev '^docs/api/(_site|\.quarto)/' || true)
+          if [ -z "$changed" ]; then
+            echo "No docs/api/ changes in this pull request."
+            exit 0
+          fi
+          echo "Changed under docs/api/:"
+          echo "$changed"
+          if echo "$changed" | grep -qx 'docs/api/manifest.json'; then
+            echo "manifest.json refreshed - Connect will redeploy."
+            exit 0
+          fi
+          echo "docs/api/ changed but docs/api/manifest.json did not."
+          echo "Connect redeploys only when the manifest changes, so this edit"
+          echo "would never reach the published site - silently, with no error"
+          echo "anywhere. Run 'make api-manifest' and commit the result."
+          echo "::error file=docs/api/manifest.json::Stale manifest: run 'make api-manifest'"
+          exit 1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          python-version: "3.11"
+      - run: uv sync --locked --group docs
+
+      # The console loads Swagger UI from a CDN under a pinned version and a
+      # committed integrity digest. If the CDN ever serves different bytes for
+      # that version, the page breaks in readers' browsers with no warning -
+      # catching it here is the point. Also fails, correctly, while the digests
+      # are still empty: the page refuses to render without them.
+      - name: Verify the pinned Swagger UI digests
+        run: make api-sri-check
+
+      - name: Render the API site
+        run: make api-site
+
+      - name: Upload API site artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: api-site-html
+          path: docs/api/_site
+          if-no-files-found: error
+
   publish:
     name: Publish to GitHub Pages
     needs: build

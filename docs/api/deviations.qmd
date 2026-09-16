@@ -1,0 +1,20 @@
+---
+title: "Deviations from SDMX 3.0"
+toc: true
+toc-depth: 3
+---
+
+```{python}
+# | output: asis
+import sys
+from pathlib import Path
+
+ROOT = next(
+    p for p in (Path.cwd(), *Path.cwd().parents) if (p / "_render.py").is_file()
+)
+sys.path.insert(0, str(ROOT))
+
+from _render import anchored_register  # noqa: E402
+
+print(anchored_register((ROOT / "DEVIATIONS.md").read_text(encoding="utf-8")))
+```

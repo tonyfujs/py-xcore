@@ -10,6 +10,10 @@ endpoint. This directory is that documentation, reconstructed by probing.
 | [`DEVIATIONS.md`](./DEVIATIONS.md) | Numbered deviations from SDMX 3.0, with evidence and severity |
 | [`examples/`](./examples/) | Response payloads captured verbatim from the live service |
 | [`schemas/`](./schemas/) | Vendored normative SDMX-JSON **2.0.0** schemas — the baseline |
+| `index.qmd`, `deviations.qmd`, `_quarto.yml` | The published site — see *Published documentation* |
+| `_profile.py`, `_render.py` | What the published pages are built from |
+| `_sri.py`, `cdn.json` | The pinned Swagger UI build and its integrity digests |
+| `manifest.json`, `requirements.txt`, `.python-version` | Posit Connect deployment config |
 
 ## Start here
 
@@ -18,6 +22,83 @@ If you are about to write code against this API, read
 or the six `data-loss` entries in `DEVIATIONS.md`. They cover the ways this
 service returns wrong results with a `200` and no warning — which no amount of
 careful SDMX knowledge will protect you from.
+
+## Published documentation
+
+This directory is also a **Posit Connect deployment**. Connect targets a
+repository, a branch and a directory, and runs `git archive` over that
+directory — so everything the render needs lives here, including
+`.python-version` and `requirements.txt`, which the repository root's copies do
+not cover.
+
+`index.qmd` renders `openapi.yaml` as a Swagger UI console; `deviations.qmd`
+renders `DEVIATIONS.md` with a stable `#d-nn` anchor per entry, and every
+`` `D-nn` `` citation in the description links to it. That cross-link is the
+main reason this is worth publishing rather than pointing people at the raw
+file: the backlog entry is one click from the operation that suffers it.
+
+Nothing environment-specific is committed. One repository, N content items:
+
+| Variable | Example | If unset |
+|---|---|---|
+| `XCORE_BASE_URL` | `https://idpms-qa.worldbank.org/disseminate/sdmx` | the server declared in `openapi.yaml` is kept |
+| `XCORE_ENV_LABEL` | `QA` | omitted from the title and the banner |
+| `XCORE_TRY_IT_OUT` | `true` | the "Try it out" control is not offered |
+
+Every page carries a banner naming the environment and stating that only the QA
+instance was ever verified — see *Caveats* below for why that matters.
+
+### Publishing a change — read this before editing anything here
+
+**Connect redeploys only when `manifest.json` changes.** A content edit that
+leaves it alone publishes nothing: the site keeps serving the previous revision,
+and nothing anywhere reports an error. So any commit that touches this directory
+must also refresh the manifest:
+
+```bash
+make api-manifest   # regenerate manifest.json — ALWAYS, after any change here
+```
+
+`.github/workflows/docs.yml` fails a pull request that changes this directory
+without it, because the failure mode is otherwise invisible.
+
+### Rendering it locally
+
+```bash
+make api-site           # renders into docs/api/_site
+make api-site-preview   # live preview
+XCORE_ENV_LABEL=QA XCORE_BASE_URL=https://example.org/sdmx make api-site
+```
+
+### The renderer
+
+Swagger UI is loaded from jsDelivr at a pinned version, with a
+[subresource-integrity](https://developer.mozilla.org/docs/Web/Security/Subresource_Integrity)
+digest committed in `cdn.json`. Without `integrity`, a tampered CDN response
+would execute in every reader's browser; with it, a tampered file simply fails
+to load. The page **refuses to render** when a digest is missing, rather than
+quietly dropping the attribute.
+
+```bash
+make api-sri         # fetch the pinned assets and write the digests
+make api-sri-check   # verify the committed digests, changing nothing
+```
+
+This is a deliberate divergence from the sibling `fmr-openapi` repository, which
+vendors the Swagger UI bundle instead. That repository must work for readers who
+cannot reach a CDN; this one is published where they can. It is a decision, not
+drift.
+
+**"Try it out" is off by default.** All 15 operations are anonymous `GET`s, so
+executing them is harmless — but the service was only ever probed with `curl`,
+so there is no evidence it sends `Access-Control-Allow-Origin`. Without that
+header every request from the published page fails with an opaque *Failed to
+fetch*. Check before enabling `XCORE_TRY_IT_OUT`:
+
+```bash
+curl -sSI -H "Origin: https://example.org" \
+  "$XCORE_BASE_URL/structure/dataflow/TN1/MILLED_RICE/1.0" | grep -i access-control
+```
 
 ## What "as-built" means
 

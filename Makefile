@@ -12,7 +12,9 @@
 # module entry point, so those two keep their console scripts.
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint fmt typecheck test cov openapi contract docs docs-preview audit release-dry check
+.PHONY: help install lint fmt typecheck test cov openapi contract docs docs-preview \
+        api-site api-site-preview api-manifest api-sri api-sri-check \
+        audit release-dry check
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -67,6 +69,35 @@ docs: ## Build the documentation site
 
 docs-preview: ## Serve the documentation site locally with live reload
 	uv run --group docs great-docs preview
+
+# The as-built description in docs/api/ is also a Posit Connect deployment.
+# Connect targets that directory and runs `git archive` over it, so the whole
+# render lives there. These targets are deliberately named apart from `docs` /
+# `docs-preview`, which build the *client* documentation site from the
+# repository root — the two share nothing but the Quarto binary.
+api-site: ## Render the Connect API site into docs/api/_site
+	cd docs/api && uv run --group docs quarto render
+
+api-site-preview: ## Live-preview the Connect API site
+	cd docs/api && uv run --group docs quarto preview
+
+# Connect redeploys only when manifest.json changes. A spec edit that leaves it
+# alone publishes nothing: the site keeps serving the previous revision, with no
+# error anywhere. Run this in the same commit as any change under docs/api/ —
+# .github/workflows/docs.yml fails a PR that does not.
+api-manifest: ## Regenerate docs/api/manifest.json — required after ANY docs/api change
+	cd docs/api && uv run --group docs python -m rsconnect.main \
+		write-manifest quarto . -o -x _site/ -x .quarto/
+
+# The published console loads Swagger UI from a CDN, pinned by version and
+# verified by a committed subresource-integrity digest. Both targets need
+# outbound access to cdn.jsdelivr.net; neither runs at render time, and the page
+# refuses to render if the digests are missing.
+api-sri: ## Fetch the pinned Swagger UI assets and rewrite docs/api/cdn.json
+	uv run python docs/api/_sri.py
+
+api-sri-check: ## Verify the committed Swagger UI digests, changing nothing
+	uv run python docs/api/_sri.py --check
 
 # --locked so this audits the committed uv.lock rather than a fresh resolution.
 # The export goes to a real file rather than a pipe: /dev/stdin does not exist
