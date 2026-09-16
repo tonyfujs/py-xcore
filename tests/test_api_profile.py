@@ -4,7 +4,14 @@ from typing import Any
 
 import pytest
 
-from _profile import DEVIATIONS_PAGE, deviation_anchor, link_citations, profile
+from _profile import (
+    DEVIATIONS_PAGE,
+    deviation_anchor,
+    effective_base_url,
+    environment_banner,
+    link_citations,
+    profile,
+)
 from tests.fixtures.fxtr_openapi import QA_BASE_URL
 
 
@@ -58,6 +65,52 @@ class TestLinkCitations:
     def test_an_already_linked_citation_is_not_nested(self) -> None:
         once = link_citations("see `D-11`")
         assert link_citations(once) == once
+
+
+class TestEffectiveBaseUrl:
+    def test_the_override_wins(self) -> None:
+        assert (
+            effective_base_url(minimal_spec(), "https://example.org/sdmx")
+            == "https://example.org/sdmx"
+        )
+
+    def test_the_declared_server_is_the_fallback(self) -> None:
+        assert effective_base_url(minimal_spec(), None) == QA_BASE_URL
+
+    def test_an_empty_override_falls_back(self) -> None:
+        # An unset Connect variable arrives as "" as readily as as None.
+        assert effective_base_url(minimal_spec(), "") == QA_BASE_URL
+
+
+class TestEnvironmentBanner:
+    def test_every_line_is_a_blockquote(self) -> None:
+        lines = environment_banner("https://example.org", "QA").splitlines()
+        assert all(line.startswith(">") for line in lines)
+
+    def test_the_label_is_named(self) -> None:
+        assert "**QA**" in environment_banner("https://example.org", "QA")
+
+    def test_an_absent_label_is_not_invented(self) -> None:
+        # The caveat legitimately contains bold text, so assert on the lead
+        # line: with no label it must describe "this environment", unnamed.
+        lead = environment_banner("https://example.org", None).splitlines()[0]
+        assert "this environment" in lead
+
+    def test_the_url_is_named(self) -> None:
+        assert "https://example.org" in environment_banner("https://example.org", None)
+
+    def test_the_evidence_caveat_is_always_present(self) -> None:
+        # This is the reason the register page shares the banner at all.
+        assert "NonProductionDataflow=true" in environment_banner("https://x", None)
+
+    def test_the_register_page_and_the_console_agree(self) -> None:
+        # deviations.qmd builds its banner from effective_base_url +
+        # environment_banner; profile() must produce the identical text, or the
+        # two published pages would describe different environments.
+        spec = minimal_spec()
+        standalone = environment_banner(effective_base_url(spec, None), "QA")
+        profiled = profile(spec, base_url=None, label="QA")
+        assert profiled["info"]["description"].startswith(standalone)
 
 
 class TestProfileServers:

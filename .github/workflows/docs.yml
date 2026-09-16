@@ -94,7 +94,12 @@ jobs:
           fi
           echo "Changed under docs/api/:"
           echo "$changed"
-          if echo "$changed" | grep -qx 'docs/api/manifest.json'; then
+          # grep -x anchors to a whole LINE, so this matches when the manifest
+          # is one of several changed paths. The -f test is separate: a deletion
+          # also shows up in `git diff --name-only`, and a deleted manifest is
+          # not a refreshed one — Connect would have nothing to deploy.
+          if echo "$changed" | grep -qx 'docs/api/manifest.json' \
+             && [ -f docs/api/manifest.json ]; then
             echo "manifest.json refreshed - Connect will redeploy."
             exit 0
           fi

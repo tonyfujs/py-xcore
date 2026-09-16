@@ -34,7 +34,7 @@
       "checksum": "861caa06d973dec0aee4b1a3436b77ab"
     },
     "_profile.py": {
-      "checksum": "bb65e5929b12cd1044b59c270adaa9f6"
+      "checksum": "6f33a709f46a9028d59b3f85d181991c"
     },
     "_quarto.yml": {
       "checksum": "a91f5450b61967295cd490e01dcf87b8"
@@ -43,13 +43,13 @@
       "checksum": "57cdbccee47f95ec9ad0587f4c4cc0ec"
     },
     "_sri.py": {
-      "checksum": "d6e070699c8e45ae5c5906728f7f90e0"
+      "checksum": "d591660cc8bcc0277451460b1d6ec12a"
     },
     "cdn.json": {
-      "checksum": "8a882d387cd3e960d2d59806d9ff1542"
+      "checksum": "1d01bd2a66606cc62bc5fd40334b1ca3"
     },
     "deviations.qmd": {
-      "checksum": "c7725086d161609fbd92b2cffb1b2821"
+      "checksum": "9dd2f45cdcd2399aff3eaa0dadedca3b"
     },
     "examples/availability-empty.json": {
       "checksum": "ec5579434a3371ea5a5db65b3c61c1a2"

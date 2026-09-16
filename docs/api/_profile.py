@@ -96,11 +96,46 @@ def _rewrite_prose(node: object, rewrite: Callable[[str], str]) -> None:
             _rewrite_prose(item, rewrite)
 
 
-def _banner(base_url: str, label: str | None) -> str:
-    """Return the markdown blockquote prepended to ``info.description``."""
+def effective_base_url(spec: dict[str, Any], base_url: str | None) -> str:
+    """Return the service URL this deployment targets.
+
+    Args:
+        spec: The parsed ``openapi.yaml``.
+        base_url: Value of ``XCORE_BASE_URL``, or ``None`` when it is unset.
+
+    Returns:
+        ``base_url`` when set, otherwise the server declared in the
+        description. Every published page resolves the environment through
+        this, so the console and the register cannot disagree about which
+        service they describe.
+    """
+    if base_url:
+        return base_url
+    declared: str = spec["servers"][0]["url"]
+    return declared
+
+
+def environment_banner(base_url: str, label: str | None) -> str:
+    """Return the markdown blockquote that heads every published page.
+
+    Shared by the console and the register rather than belonging to either:
+    a reader who follows a ``D-nn`` link lands on the register directly, and
+    would otherwise be told neither which environment this is nor how far the
+    evidence behind it goes.
+
+    Args:
+        base_url: The service this deployment targets, from
+            ``effective_base_url``.
+        label: Value of ``XCORE_ENV_LABEL``, e.g. ``"QA"``. When ``None`` the
+            environment is simply not named.
+
+    Returns:
+        A markdown blockquote, suitable both for ``info.description`` and for
+        printing at the top of a page.
+    """
     where = f"the **{label}** environment" if label else "this environment"
     lines = [
-        f"This console is pointed at {where}: `{base_url}`.",
+        f"This documentation describes {where}: `{base_url}`.",
         "",
         _EVIDENCE_CAVEAT,
     ]
@@ -140,7 +175,7 @@ def profile(
                 ),
             }
         ]
-    effective_url: str = profiled["servers"][0]["url"]
+    effective_url = effective_base_url(profiled, base_url)
 
     if label:
         info["title"] = f"{info['title']} ({label})"
@@ -150,5 +185,7 @@ def profile(
     )
     _rewrite_prose(profiled, link_citations)
 
-    info["description"] = f"{_banner(effective_url, label)}\n\n{info['description']}"
+    info["description"] = (
+        f"{environment_banner(effective_url, label)}\n\n{info['description']}"
+    )
     return profiled

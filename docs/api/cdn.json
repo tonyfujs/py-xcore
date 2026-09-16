@@ -1,7 +1,7 @@
 {
   "version": "5.32.15",
   "integrity": {
-    "swagger-ui-bundle.js": "",
-    "swagger-ui.css": ""
+    "swagger-ui-bundle.js": "sha384-m7zaGj7MPzU+G4lz2eyy73GxK9bbRDr9bB2CSdj8wodg2wu/Wnt6wsoLP3JD+RS9",
+    "swagger-ui.css": "sha384-fgyWYkUAamzuI8mJFu/xpRP0JWCJRwkwUwsYDoOYVHUJ8NQE5cENn8ib3ppwFFSX"
   }
 }

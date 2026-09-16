@@ -6,15 +6,32 @@ toc-depth: 3
 
 ```{python}
 # | output: asis
+import os
 import sys
 from pathlib import Path
+
+import yaml
 
 ROOT = next(
     p for p in (Path.cwd(), *Path.cwd().parents) if (p / "_render.py").is_file()
 )
 sys.path.insert(0, str(ROOT))
 
+from _profile import effective_base_url, environment_banner  # noqa: E402
 from _render import anchored_register  # noqa: E402
 
+# Every D-nn link in the console lands here, so this page is read directly as
+# often as it is reached from the front page. It carries the same banner for
+# that reason: a reader arriving mid-document still needs to know which
+# environment this describes, and that only QA was ever verified.
+spec = yaml.safe_load((ROOT / "openapi.yaml").read_text(encoding="utf-8"))
+
+print(
+    environment_banner(
+        effective_base_url(spec, os.environ.get("XCORE_BASE_URL")),
+        os.environ.get("XCORE_ENV_LABEL"),
+    )
+)
+print()
 print(anchored_register((ROOT / "DEVIATIONS.md").read_text(encoding="utf-8")))
 ```

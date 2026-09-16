@@ -49,22 +49,12 @@ def digest(content: bytes) -> str:
     )
 
 
-def fetch(version: str, name: str) -> bytes:
-    """Download one pinned asset and sanity-check it.
-
-    Args:
-        version: The pinned ``swagger-ui-dist`` version.
-        name: The asset filename.
-
-    Returns:
-        The asset bytes.
+def _validated(response: httpx.Response, url: str, name: str) -> bytes:
+    """Return the response body, having checked it is really the asset.
 
     Raises:
-        ValueError: If the response is too small or lacks its marker, which is
-            what an error page served with a 200 looks like.
+        ValueError: If the body is too small or lacks its marker.
     """
-    url = asset_url(version, name)
-    response = httpx.get(url, timeout=_TIMEOUT, follow_redirects=True)
     response.raise_for_status()
     content = response.content
     if len(content) < _MIN_BYTES[name]:
@@ -79,15 +69,45 @@ def fetch(version: str, name: str) -> bytes:
     return content
 
 
-def main(argv: list[str] | None = None) -> int:
+def fetch(version: str, name: str, *, client: httpx.Client | None = None) -> bytes:
+    """Download one pinned asset and sanity-check it.
+
+    Args:
+        version: The pinned ``swagger-ui-dist`` version.
+        name: The asset filename.
+        client: HTTP client to use. Defaults to a short-lived one; the tests
+            pass an ``httpx.MockTransport`` client so the size and marker
+            guards can be exercised without the network, the same way
+            ``SdmxClient`` takes ``http_client``.
+
+    Returns:
+        The asset bytes.
+
+    Raises:
+        ValueError: If the response is too small or lacks its marker, which is
+            what an error page served with a 200 looks like.
+    """
+    url = asset_url(version, name)
+    if client is not None:
+        return _validated(client.get(url), url, name)
+    with httpx.Client(timeout=_TIMEOUT, follow_redirects=True) as owned:
+        return _validated(owned.get(url), url, name)
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    client: httpx.Client | None = None,
+) -> int:
     """Refresh or verify ``cdn.json``.
 
     Args:
         argv: Command-line arguments, for testing. Defaults to ``sys.argv``.
+        client: HTTP client to use, passed through to ``fetch``.
 
     Returns:
         A process exit status: ``0`` on success, ``1`` if ``--check`` found a
-        mismatch.
+        mismatch. ``--check`` never writes to ``cdn.json``.
     """
     parser = argparse.ArgumentParser(description="Swagger UI integrity digests")
     parser.add_argument(
@@ -100,7 +120,10 @@ def main(argv: list[str] | None = None) -> int:
     path = Path(__file__).resolve().parent / "cdn.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     version = data["version"]
-    fresh = {name: digest(fetch(version, name)) for name in (SCRIPT_NAME, STYLE_NAME)}
+    fresh = {
+        name: digest(fetch(version, name, client=client))
+        for name in (SCRIPT_NAME, STYLE_NAME)
+    }
 
     if args.check:
         stale = {
