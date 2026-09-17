@@ -79,9 +79,24 @@ class TestLoadCdnAssets:
         with pytest.raises(RuntimeError, match="not a JSON object"):
             load_cdn_assets(path)
 
+    def test_truncated_json_raises_the_documented_error(self, tmp_path: Path) -> None:
+        # The docstring promises RuntimeError for a malformed file; without the
+        # guard a JSONDecodeError escapes and bypasses that contract.
+        path = tmp_path / "cdn.json"
+        path.write_text('{"version": "5.32.15", "integ', encoding="utf-8")
+        with pytest.raises(RuntimeError, match="not valid JSON"):
+            load_cdn_assets(path)
+
+    def test_the_decode_error_names_the_file(self, tmp_path: Path) -> None:
+        path = tmp_path / "cdn.json"
+        path.write_text("not json at all", encoding="utf-8")
+        with pytest.raises(RuntimeError, match=r"cdn\.json"):
+            load_cdn_assets(path)
+
     def test_the_committed_file_pins_a_version(self) -> None:
-        # The digests are empty until `make api-sri` runs somewhere with network,
-        # but the pinned version must always be present and parseable.
+        # The digests themselves are asserted in tests/test_api_sri.py; what
+        # matters here is that the pinned version is present and parseable,
+        # since every asset URL is built from it.
         committed = json.loads(
             (Path(__file__).resolve().parents[1] / "docs/api/cdn.json").read_text(
                 encoding="utf-8"

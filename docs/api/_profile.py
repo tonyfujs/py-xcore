@@ -164,10 +164,16 @@ def profile(
     profiled: dict[str, Any] = copy.deepcopy(spec)
     info = profiled["info"]
 
-    if base_url:
+    # Resolve before overwriting: with no XCORE_BASE_URL the effective URL is
+    # the one the description already declares.
+    effective_url = effective_base_url(profiled, base_url)
+    if base_url or label:
+        # Rebuilt when *either* value is set. Keying this on base_url alone left
+        # a label-only deployment titled "(staging)" while its server block
+        # still read "QA instance." - the page contradicting itself.
         profiled["servers"] = [
             {
-                "url": base_url,
+                "url": effective_url,
                 "description": (
                     f"{label} instance."
                     if label
@@ -175,7 +181,6 @@ def profile(
                 ),
             }
         ]
-    effective_url = effective_base_url(profiled, base_url)
 
     if label:
         info["title"] = f"{info['title']} ({label})"

@@ -129,6 +129,20 @@ class TestProfileServers:
         profiled = profile(minimal_spec(), base_url=None, label=None)
         assert profiled["servers"][0]["url"] == QA_BASE_URL
 
+    def test_a_label_without_a_base_url_still_renames_the_server(self) -> None:
+        # Otherwise the page titles itself "(staging)" while its server block
+        # still reads "QA instance." - the document contradicting itself.
+        profiled = profile(minimal_spec(), base_url=None, label="staging")
+        assert profiled["servers"][0]["description"] == "staging instance."
+
+    def test_a_label_without_a_base_url_keeps_the_declared_url(self) -> None:
+        profiled = profile(minimal_spec(), base_url=None, label="staging")
+        assert profiled["servers"][0]["url"] == QA_BASE_URL
+
+    def test_neither_value_leaves_the_server_untouched(self) -> None:
+        profiled = profile(minimal_spec(), base_url=None, label=None)
+        assert profiled["servers"] == minimal_spec()["servers"]
+
     def test_label_names_the_server(self) -> None:
         profiled = profile(
             minimal_spec(), base_url="https://example.org/sdmx", label="QA"

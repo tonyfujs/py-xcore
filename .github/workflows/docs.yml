@@ -77,38 +77,24 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Posit Connect redeploys docs/api/ only when manifest.json changes. A
-      # content edit that leaves it alone publishes nothing: the site keeps
-      # serving the previous revision, and nothing anywhere reports an error.
-      # That silence is why this is a CI failure rather than a convention.
-      - name: Require a refreshed manifest alongside any docs/api change
+      # Whether this pull request touches the deployment at all. Used only to
+      # keep the live-CDN check below off unrelated pull requests.
+      - name: Detect docs/api changes
+        id: changes
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           changed=$(git diff --name-only "$BASE_SHA"...HEAD -- docs/api/ \
             | grep -Ev '^docs/api/(_site|\.quarto)/' || true)
-          if [ -z "$changed" ]; then
+          if [ -n "$changed" ]; then
+            echo "Changed under docs/api/:"
+            echo "$changed"
+            echo "api=true" >> "$GITHUB_OUTPUT"
+          else
             echo "No docs/api/ changes in this pull request."
-            exit 0
+            echo "api=false" >> "$GITHUB_OUTPUT"
           fi
-          echo "Changed under docs/api/:"
-          echo "$changed"
-          # grep -x anchors to a whole LINE, so this matches when the manifest
-          # is one of several changed paths. The -f test is separate: a deletion
-          # also shows up in `git diff --name-only`, and a deleted manifest is
-          # not a refreshed one — Connect would have nothing to deploy.
-          if echo "$changed" | grep -qx 'docs/api/manifest.json' \
-             && [ -f docs/api/manifest.json ]; then
-            echo "manifest.json refreshed - Connect will redeploy."
-            exit 0
-          fi
-          echo "docs/api/ changed but docs/api/manifest.json did not."
-          echo "Connect redeploys only when the manifest changes, so this edit"
-          echo "would never reach the published site - silently, with no error"
-          echo "anywhere. Run 'make api-manifest' and commit the result."
-          echo "::error file=docs/api/manifest.json::Stale manifest: run 'make api-manifest'"
-          exit 1
 
       - name: Install uv
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
@@ -118,12 +104,28 @@ jobs:
           python-version: "3.11"
       - run: uv sync --locked --group docs
 
+      # Posit Connect redeploys docs/api/ only when manifest.json changes. A
+      # content edit that leaves it alone publishes nothing: the site keeps
+      # serving the previous revision, and nothing anywhere reports an error.
+      #
+      # Checking that manifest.json merely appears in the diff does not
+      # establish that it was regenerated - an unrelated edit to it, or a stale
+      # checksum map, passes that test while the deployment metadata is wrong.
+      # The manifest records an md5 per file, so this verifies it directly and
+      # needs no diff at all.
+      - name: Require a current Connect manifest
+        run: make api-manifest-check
+
       # The console loads Swagger UI from a CDN under a pinned version and a
       # committed integrity digest. If the CDN ever serves different bytes for
-      # that version, the page breaks in readers' browsers with no warning -
-      # catching it here is the point. Also fails, correctly, while the digests
-      # are still empty: the page refuses to render without them.
+      # that version the page breaks in readers' browsers with no warning, so
+      # this is worth catching - but it is a live request, and a CDN or runner
+      # network blip must not fail a pull request that never touched docs/api.
+      # It therefore runs on pushes to main and on pull requests that do.
       - name: Verify the pinned Swagger UI digests
+        if: >-
+          github.event_name != 'pull_request' ||
+          steps.changes.outputs.api == 'true'
         run: make api-sri-check
 
       - name: Render the API site

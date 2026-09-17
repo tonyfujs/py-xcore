@@ -110,7 +110,12 @@ def load_cdn_assets(path: Path) -> CdnAssets:
         RuntimeError: If the file is malformed, or a digest is missing — see
             ``_digest``. Failing closed is deliberate.
     """
-    data = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        # The docstring promises RuntimeError for a malformed file; a truncated
+        # cdn.json would otherwise escape as JSONDecodeError and bypass it.
+        raise RuntimeError(f"{path} is not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise RuntimeError(f"{path} is not a JSON object")
     version = data.get("version")

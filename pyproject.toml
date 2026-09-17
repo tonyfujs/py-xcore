@@ -220,10 +220,11 @@ max-complexity = 10
     "ANN",
 ]
 
-# docs/api/_sri.py is a hand-run command-line tool, not library code: stdout is
-# how it reports what it fetched and what it verified. The T20 ban on print()
-# exists for src/, where a stray print is a bug.
+# docs/api/_sri.py and _manifest.py are command-line tools, not library code:
+# stdout is how they report what they fetched, verified or found stale. The T20
+# ban on print() exists for src/, where a stray print is a bug.
 "docs/api/_sri.py" = ["T20"]
+"docs/api/_manifest.py" = ["T20"]
 
 # ----------------------------------------------------------------------
 # Static typing

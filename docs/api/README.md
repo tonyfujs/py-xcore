@@ -96,9 +96,16 @@ header every request from the published page fails with an opaque *Failed to
 fetch*. Check before enabling `XCORE_TRY_IT_OUT`:
 
 ```bash
-curl -sSI -H "Origin: https://example.org" \
-  "$XCORE_BASE_URL/structure/dataflow/TN1/MILLED_RICE/1.0" | grep -i access-control
+BASE="${XCORE_BASE_URL:-https://idpms-qa.worldbank.org/disseminate/sdmx}"
+curl -sS -o /dev/null -D - -H "Origin: https://example.org" \
+  "$BASE/structure/dataflow/TN1/MILLED_RICE/1.0" | grep -i access-control
 ```
+
+**This has to be a `GET`.** `curl -I` sends `HEAD`, and `D-44` records that
+`HEAD /structure/...` returns `400` on this service where `GET` returns `200` —
+so a `HEAD` probe reports no CORS headers whether or not they exist, and would
+talk you out of enabling a console that works. `-o /dev/null -D -` discards the
+body and keeps the headers.
 
 ## What "as-built" means
 

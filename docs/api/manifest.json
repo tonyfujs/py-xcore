@@ -31,16 +31,19 @@
       "checksum": "a1855672d1840d5d0f68f033e7de5e19"
     },
     "README.md": {
-      "checksum": "861caa06d973dec0aee4b1a3436b77ab"
+      "checksum": "2bdce7d90b2bc65eb38e2498affcc2dd"
+    },
+    "_manifest.py": {
+      "checksum": "85253494c946b8c2ec7b49a2de639bd3"
     },
     "_profile.py": {
-      "checksum": "6f33a709f46a9028d59b3f85d181991c"
+      "checksum": "807b8125b4b990b4c1efb2610a19e2bc"
     },
     "_quarto.yml": {
       "checksum": "a91f5450b61967295cd490e01dcf87b8"
     },
     "_render.py": {
-      "checksum": "57cdbccee47f95ec9ad0587f4c4cc0ec"
+      "checksum": "85d153a00fc808213f22c6279f1ee7a9"
     },
     "_sri.py": {
       "checksum": "d591660cc8bcc0277451460b1d6ec12a"

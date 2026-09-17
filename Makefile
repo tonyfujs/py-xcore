@@ -13,7 +13,8 @@
 
 .DEFAULT_GOAL := help
 .PHONY: help install lint fmt typecheck test cov openapi contract docs docs-preview \
-        api-site api-site-preview api-manifest api-sri api-sri-check \
+        api-site api-site-preview api-manifest api-manifest-check \
+        api-sri api-sri-check \
         audit release-dry check
 
 help: ## Show this help
@@ -88,6 +89,13 @@ api-site-preview: ## Live-preview the Connect API site
 api-manifest: ## Regenerate docs/api/manifest.json — required after ANY docs/api change
 	cd docs/api && uv run --group docs python -m rsconnect.main \
 		write-manifest quarto . -o -x _site/ -x .quarto/
+
+# Verifies the committed manifest against the files actually in docs/api/,
+# using the md5 map rsconnect records. Catches all three ways it goes stale: a
+# file whose content changed, one added without regenerating, and an entry left
+# behind after a removal. Offline, so it runs on every pull request.
+api-manifest-check: ## Check docs/api/manifest.json is current (offline)
+	uv run python docs/api/_manifest.py
 
 # The published console loads Swagger UI from a CDN, pinned by version and
 # verified by a committed subresource-integrity digest. Both targets need
