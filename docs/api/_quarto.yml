@@ -1,0 +1,39 @@
+# Posit Connect deployment of the as-built xcore API description.
+#
+# Connect targets this directory (repository + branch + directory) and runs
+# `git archive` over it, so everything the render needs lives here — including
+# .python-version and requirements.txt, which the repository root's copies do
+# not cover.
+#
+# This is a second, independent Quarto project inside py-xcore. The client's
+# documentation site is built from the repository root by great-docs
+# (`make docs`); this one is built by `make api-site`. They share nothing.
+
+project:
+  type: website
+  output-dir: _site
+  render:
+    - index.qmd
+    - deviations.qmd
+
+website:
+  title: "xcore SDMX API"
+  navbar:
+    left:
+      - href: index.qmd
+        text: "API reference"
+      - href: deviations.qmd
+        text: "Deviations"
+
+execute:
+  echo: false
+  warning: false
+  # A reused kernel keeps the environment it started with. Several Connect
+  # content items render from this same directory with different variables, so
+  # a daemon would silently republish the previous item's page.
+  daemon: false
+
+format:
+  html:
+    theme: cosmo
+    toc: false

@@ -1,0 +1,12 @@
+# Render-only dependencies for the Posit Connect deployment of this directory.
+#
+# Deliberately minimal: the render loads an already-validated openapi.yaml and
+# profiles it. The validators (openapi-spec-validator, jsonschema) belong to
+# `make openapi` and the test suite, not to rendering, so they are NOT here —
+# they live in the `spec` dependency group in ../../pyproject.toml.
+#
+# The three notebook packages are what Quarto's Python engine needs.
+pyyaml>=6.0
+ipykernel>=6.29
+nbclient>=0.10
+nbformat>=5.10
