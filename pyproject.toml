@@ -79,7 +79,10 @@ dev = [
 # installing Quarto separately means the Quarto version lives in uv.lock, so a
 # local `make docs` and the CI docs job render byte-identically — and there is
 # one fewer pinned third-party action in the workflow.
-docs = ["great-docs==0.17.0", "quarto-cli==1.10.18"]
+# rsconnect-python writes docs/api/manifest.json. Connect redeploys only
+# when that file changes, so regenerating it is what publishes a spec edit
+# — see docs/api/README.md and the `api-manifest` target.
+docs = ["great-docs==0.17.0", "quarto-cli==1.10.18", "rsconnect-python>=1.25"]
 release = ["python-semantic-release>=10.6,<11"]
 # twine only checks built distribution metadata. It lives in its own group so
 # the build jobs can install it alone, and so it resolves from uv.lock rather
@@ -155,7 +158,9 @@ changelog_file = "CHANGELOG.md"
 # Lint and format
 # ----------------------------------------------------------------------
 [tool.ruff]
-src = ["src"]
+# docs/api is listed so isort treats the Connect render modules (_profile,
+# _render) as first-party; without it they sort as third-party imports.
+src = ["src", "docs/api"]
 target-version = "py311"
 line-length = 88
 # Vendored agent-skill scripts. They are verbatim third-party copies (see each
@@ -215,11 +220,11 @@ max-complexity = 10
     "ANN",
 ]
 
-# Developer command-line tools, not library code. Telling the user which URL
-# the viewer is on, or which file was written, is the whole point of them, so
-# T20's no-print rule does not apply. Everything else — docstrings,
-# annotations, bandit — is enforced here exactly as it is in src/.
-"scripts/**/*.py" = ["T20"]
+# docs/api/_sri.py and _manifest.py are command-line tools, not library code:
+# stdout is how they report what they fetched, verified or found stale. The T20
+# ban on print() exists for src/, where a stray print is a bug.
+"docs/api/_sri.py" = ["T20"]
+"docs/api/_manifest.py" = ["T20"]
 
 # ----------------------------------------------------------------------
 # Static typing
@@ -228,7 +233,11 @@ max-complexity = 10
 python_version = "3.11"
 strict = true
 warn_unreachable = true
-files = ["src", "tests", "scripts"]
+# docs/api/ holds the Posit Connect render (_profile.py, _render.py). ruff
+# already lints it deliberately; without it here those modules would ship
+# unchecked, and a wrong annotation there publishes a wrong page silently.
+files = ["src", "tests", "docs/api"]
+mypy_path = "docs/api"
 
 [[tool.mypy.overrides]]
 # Strict mode over a test suite demands annotations on every fixture and test
@@ -247,6 +256,11 @@ disallow_incomplete_defs = false
 # ----------------------------------------------------------------------
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The Posit Connect render (docs/api/_profile.py, _render.py) lives beside the
+# description it renders rather than in an installed package, so the suite needs
+# it on the path. Declared here rather than poked into sys.path from conftest.py,
+# which would put executable code above the imports in that file.
+pythonpath = ["docs/api"]
 # --cov is deliberately NOT here: it would make `pytest -k one_test` trip the
 # coverage gate. Use `make cov` (or CI) for a gated, measured run.
 addopts = "-ra --strict-markers --strict-config --import-mode=importlib"

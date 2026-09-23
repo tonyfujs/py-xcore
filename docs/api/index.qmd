@@ -1,0 +1,41 @@
+---
+title: "xcore SDMX Dissemination API"
+toc: false
+---
+
+```{python}
+# | output: asis
+import os
+import sys
+from pathlib import Path
+
+import yaml
+
+# Quarto runs this from the project directory; searching upwards as well keeps
+# a preview started from elsewhere working. The modules next to openapi.yaml
+# hold every decision this page makes.
+ROOT = next(
+    p for p in (Path.cwd(), *Path.cwd().parents) if (p / "_render.py").is_file()
+)
+sys.path.insert(0, str(ROOT))
+
+from _profile import profile  # noqa: E402
+from _render import load_cdn_assets, swagger_ui_block  # noqa: E402
+
+spec = yaml.safe_load((ROOT / "openapi.yaml").read_text(encoding="utf-8"))
+
+print(
+    swagger_ui_block(
+        profile(
+            spec,
+            base_url=os.environ.get("XCORE_BASE_URL"),
+            label=os.environ.get("XCORE_ENV_LABEL"),
+        ),
+        load_cdn_assets(ROOT / "cdn.json"),
+        # Off unless the service is known to send CORS headers: without them
+        # every request from this page fails with an opaque "Failed to fetch".
+        # Set XCORE_TRY_IT_OUT=true on the Connect content item once verified.
+        try_it_out=os.environ.get("XCORE_TRY_IT_OUT", "").strip().lower() == "true",
+    )
+)
+```

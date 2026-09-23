@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "locale": "en_US.UTF-8",
+  "metadata": {
+    "appmode": "quarto-static"
+  },
+  "quarto": {
+    "version": "1.10.18",
+    "engines": [
+      "jupyter"
+    ]
+  },
+  "python": {
+    "version": "3.11.9",
+    "package_manager": {
+      "name": "pip",
+      "version": "24.0",
+      "package_file": "requirements.txt"
+    }
+  },
+  "environment": {
+    "python": {
+      "requires": "~=3.11.0"
+    }
+  },
+  "files": {
+    ".python-version": {
+      "checksum": "c0479ff484dacd51dc5ba0461b16b9bf"
+    },
+    "DEVIATIONS.md": {
+      "checksum": "a1855672d1840d5d0f68f033e7de5e19"
+    },
+    "README.md": {
+      "checksum": "2bdce7d90b2bc65eb38e2498affcc2dd"
+    },
+    "_manifest.py": {
+      "checksum": "85253494c946b8c2ec7b49a2de639bd3"
+    },
+    "_profile.py": {
+      "checksum": "807b8125b4b990b4c1efb2610a19e2bc"
+    },
+    "_quarto.yml": {
+      "checksum": "a91f5450b61967295cd490e01dcf87b8"
+    },
+    "_render.py": {
+      "checksum": "85d153a00fc808213f22c6279f1ee7a9"
+    },
+    "_sri.py": {
+      "checksum": "d591660cc8bcc0277451460b1d6ec12a"
+    },
+    "cdn.json": {
+      "checksum": "1d01bd2a66606cc62bc5fd40334b1ca3"
+    },
+    "deviations.qmd": {
+      "checksum": "9dd2f45cdcd2399aff3eaa0dadedca3b"
+    },
+    "examples/availability-empty.json": {
+      "checksum": "ec5579434a3371ea5a5db65b3c61c1a2"
+    },
+    "examples/availability-exact.json": {
+      "checksum": "162b527fa370965b89581c8d17ff46cc"
+    },
+    "examples/data-empty.json": {
+      "checksum": "9ea26efda13ea4ce24b6bc97e0a06e3f"
+    },
+    "examples/data-flat.json": {
+      "checksum": "0e0b31f486c8cabf06ea114a0e0ff05e"
+    },
+    "examples/data-series.json": {
+      "checksum": "ed4e1ebead4ef352d4a32a592899fdb7"
+    },
+    "examples/data.csv": {
+      "checksum": "e05ae5401f44113638596f9d8b1978bb"
+    },
+    "examples/error-malformed.txt": {
+      "checksum": "792b50ae2bcfc7663eee63c0cd16d779"
+    },
+    "examples/error-notfound.json": {
+      "checksum": "e66a7a6c91e2c26803f3f49feb7a883f"
+    },
+    "examples/error-notimplemented.json": {
+      "checksum": "f1bfbf2df5e8cb6248d4f8242f45f78f"
+    },
+    "examples/error-vocabulary.json": {
+      "checksum": "46c20544b5654d5fba2c218129de228e"
+    },
+    "examples/metadata-alias.json": {
+      "checksum": "72a4669a80490da5bb4fc4d6399f9d5d"
+    },
+    "examples/structure-dataflow.json": {
+      "checksum": "0dcc440c51dcd503fc5cf5aee953cbcd"
+    },
+    "examples/structure-datastructure.json": {
+      "checksum": "ddf60b5a592073ee7021a90a17ac0b71"
+    },
+    "examples/structure-references-all.json": {
+      "checksum": "c0f3a15f8cdeb9730056889653bb0dc4"
+    },
+    "index.qmd": {
+      "checksum": "1156043530acc7a19f44b283b5348c12"
+    },
+    "openapi.yaml": {
+      "checksum": "2555a0364986c70e9a36c130984f5ed9"
+    },
+    "requirements.txt": {
+      "checksum": "5884a53ebd31ce7dc5aef15bd9c797b9"
+    },
+    "schemas/PROVENANCE.md": {
+      "checksum": "5a55b822b5d28b80e27b91c88a0fd7bf"
+    },
+    "schemas/sdmx-json-data-schema-2.0.0.json": {
+      "checksum": "e9b80738f21a135499843ffc10cf2004"
+    },
+    "schemas/sdmx-json-structure-schema-2.0.0.json": {
+      "checksum": "0b60b20fd10e8f7e4afcd61a5598a761"
+    }
+  }
+}
