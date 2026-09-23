@@ -105,7 +105,7 @@ api-site-preview: ## Live-preview the Connect API site
 # .github/workflows/docs.yml fails a PR that does not.
 api-manifest: ## Regenerate docs/api/manifest.json — required after ANY docs/api change
 	cd docs/api && uv run --group docs python -m rsconnect.main \
-		write-manifest quarto . -o -x _site/ -x .quarto/
+		write-manifest quarto . -o -x _site/ -x .quarto/ -x viewer/vendor/
 
 # Verifies the committed manifest against the files actually in docs/api/,
 # using the md5 map rsconnect records. Catches all three ways it goes stale: a

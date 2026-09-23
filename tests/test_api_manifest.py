@@ -46,6 +46,14 @@ class TestDeployedFiles:
         (tmp_path / "_site" / "index.html").write_text("x", encoding="utf-8")
         assert deployed_files(tmp_path) == {"openapi.yaml"}
 
+    def test_local_vendor_downloads_are_excluded(self, tmp_path: Path) -> None:
+        # Gitignored and fetched on demand: a clean checkout never has them.
+        build(tmp_path, {"viewer/index.html": "a"})
+        vendor = tmp_path / "viewer" / "vendor"
+        vendor.mkdir()
+        (vendor / "swagger-ui.css").write_text("x", encoding="utf-8")
+        assert deployed_files(tmp_path) == {"viewer/index.html"}
+
     def test_nested_files_are_included(self, tmp_path: Path) -> None:
         build(tmp_path, {"examples/data.json": "{}"})
         assert deployed_files(tmp_path) == {"examples/data.json"}

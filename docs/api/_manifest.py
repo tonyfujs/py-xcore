@@ -22,6 +22,12 @@ from pathlib import Path
 #: Never part of the deployment: build output and interpreter caches.
 EXCLUDED_DIRS = frozenset({"_site", ".quarto", "__pycache__", ".pytest_cache"})
 
+#: Never part of the deployment: gitignored local downloads, relative to the
+#: root. viewer/vendor/ is fetched by scripts/serve_api_docs.py for the loopback
+#: viewer; a clean checkout (CI, Connect) never has it. Keep in step with the
+#: ``-x`` flags on ``make api-manifest``.
+EXCLUDED_PATHS = frozenset({Path("viewer/vendor")})
+
 #: rsconnect omits the manifest from its own file map.
 MANIFEST_NAME = "manifest.json"
 
@@ -57,6 +63,8 @@ def deployed_files(root: Path) -> set[str]:
         if relative.name == MANIFEST_NAME:
             continue
         if any(part in EXCLUDED_DIRS for part in relative.parts):
+            continue
+        if any(relative.is_relative_to(excluded) for excluded in EXCLUDED_PATHS):
             continue
         found.add(relative.as_posix())
     return found

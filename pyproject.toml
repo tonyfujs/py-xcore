@@ -226,6 +226,10 @@ max-complexity = 10
 "docs/api/_sri.py" = ["T20"]
 "docs/api/_manifest.py" = ["T20"]
 
+# scripts/ holds developer CLIs (make api-docs, the Insomnia builder). Like the
+# tools above, stdout is their interface, not a stray debugging print.
+"scripts/*.py" = ["T20"]
+
 # ----------------------------------------------------------------------
 # Static typing
 # ----------------------------------------------------------------------
