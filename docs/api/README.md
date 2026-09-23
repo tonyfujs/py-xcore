@@ -10,6 +10,7 @@ endpoint. This directory is that documentation, reconstructed by probing.
 | [`DEVIATIONS.md`](./DEVIATIONS.md) | Numbered deviations from SDMX 3.0, with evidence and severity |
 | [`examples/`](./examples/) | Response payloads captured verbatim from the live service |
 | [`schemas/`](./schemas/) | Vendored normative SDMX-JSON **2.0.0** schemas — the baseline |
+| [`viewer/`](./viewer/) | Swagger UI shell for `make api-docs` |
 
 ## Start here
 
@@ -18,6 +19,13 @@ If you are about to write code against this API, read
 or the six `data-loss` entries in `DEVIATIONS.md`. They cover the ways this
 service returns wrong results with a `200` and no warning — which no amount of
 careful SDMX knowledge will protect you from.
+
+To read the description in a browser rather than as YAML, and to fire requests
+at the service from it:
+
+```bash
+make api-docs    # Swagger UI on http://127.0.0.1:8080/viewer/
+```
 
 ## What "as-built" means
 

@@ -215,6 +215,12 @@ max-complexity = 10
     "ANN",
 ]
 
+# Developer command-line tools, not library code. Telling the user which URL
+# the viewer is on, or which file was written, is the whole point of them, so
+# T20's no-print rule does not apply. Everything else — docstrings,
+# annotations, bandit — is enforced here exactly as it is in src/.
+"scripts/**/*.py" = ["T20"]
+
 # ----------------------------------------------------------------------
 # Static typing
 # ----------------------------------------------------------------------
@@ -222,7 +228,7 @@ max-complexity = 10
 python_version = "3.11"
 strict = true
 warn_unreachable = true
-files = ["src", "tests"]
+files = ["src", "tests", "scripts"]
 
 [[tool.mypy.overrides]]
 # Strict mode over a test suite demands annotations on every fixture and test

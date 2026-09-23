@@ -12,7 +12,10 @@
 # module entry point, so those two keep their console scripts.
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint fmt typecheck test cov openapi contract docs docs-preview audit release-dry check
+.PHONY: help install lint fmt typecheck test cov openapi contract api-docs docs docs-preview audit release-dry check
+
+# Port for `make api-docs`. Override when 8080 is taken: `make api-docs PORT=8090`.
+PORT ?= 8080
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -57,6 +60,16 @@ openapi: ## Validate the OpenAPI description in docs/api (offline)
 # lane is offline by contract (see .claude/rules/testing-conventions.md).
 contract: ## Replay every documented request against the live QA service (needs network)
 	uv run --group spec python -m pytest -m integration -v
+
+# Browse the as-built description and fire requests at the service from it.
+# Swagger UI's dist is fetched on first run and cached under
+# docs/api/viewer/vendor/ (gitignored) rather than committed: it is 1.7 MB of
+# minified third-party JS, and the viewer needs a network regardless because
+# the API it calls is remote. The version is pinned and every file is checked
+# against a recorded SHA-256 in the script. A bare script, like oas_lint.py
+# above — there is no module entry point to run instead.
+api-docs: ## Browse docs/api/openapi.yaml in Swagger UI (fetches assets once)
+	uv run python scripts/serve_api_docs.py --port $(PORT)
 
 # great-docs has no `python -m` entry point (its CLI is a bare click group with
 # no __main__), and neither has quarto, which great-docs shells out to. Both

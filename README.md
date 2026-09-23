@@ -38,6 +38,31 @@ Full documentation, including the API reference, is at
 
 The site also publishes `llms.txt` and `llms-full.txt` for AI agents.
 
+## Browsing the upstream API description
+
+The service this package wraps ships no documentation of its own.
+[`docs/api/`](docs/api/) is that documentation, reconstructed by probing — an
+OpenAPI 3.1 description of what the service **actually does**, plus a register of
+51 numbered deviations from SDMX 3.0.
+
+```bash
+make api-docs               # Swagger UI on http://127.0.0.1:8080/viewer/
+make api-docs PORT=8090     # if 8080 is taken
+```
+
+The first run downloads Swagger UI (pinned and checksum-verified) into a
+gitignored cache; later runs start straight away. `make openapi` validates the
+same description offline, and is part of `make check`.
+
+The QA instance publishes exactly one dataflow — `TN1` / `MILLED_RICE` / `1.0`,
+97 observations, key order `REF_AREA.UNIT_MEASURE.FREQ` — and needs no
+authentication.
+
+"Try it out" works: the service sends `Access-Control-Allow-Origin: *` and
+answers CORS preflights, so browser requests are not blocked. You do need to be
+on a network that can reach the service — when it is unreachable, every path
+returns `404`, including the host root.
+
 ## Development
 
 ```bash

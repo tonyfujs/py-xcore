@@ -52,6 +52,11 @@ _freeze/
 llms.txt
 llms-full.txt
 
+# Swagger UI assets, fetched on demand by `make api-docs`. Pinned and
+# checksum-verified in scripts/serve_api_docs.py, so this is a cache and not a
+# dependency — 1.7 MB of minified third-party JS does not belong in the repo.
+docs/api/viewer/vendor/
+
 # Editors / IDEs
 .idea/
 *.swp
