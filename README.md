@@ -38,12 +38,14 @@ Full documentation, including the API reference, is at
 
 The site also publishes `llms.txt` and `llms-full.txt` for AI agents.
 
-## Browsing the upstream API description
+## Browsing and testing the upstream API
 
 The service this package wraps ships no documentation of its own.
 [`docs/api/`](docs/api/) is that documentation, reconstructed by probing — an
 OpenAPI 3.1 description of what the service **actually does**, plus a register of
 51 numbered deviations from SDMX 3.0.
+
+### Browse it, and fire requests from it
 
 ```bash
 make api-docs               # Swagger UI on http://127.0.0.1:8080/viewer/
@@ -62,6 +64,24 @@ authentication.
 answers CORS preflights, so browser requests are not blocked. You do need to be
 on a network that can reach the service — when it is unreachable, every path
 returns `404`, including the host root.
+
+### Test the documented deviations by hand
+
+```bash
+make insomnia               # regenerate the collection (it is committed already)
+```
+
+Import `docs/api/insomnia/py-xcore-deviations.insomnia_v4.json` into
+[Insomnia](https://insomnia.rest/). Every deviation in
+[`docs/api/DEVIATIONS.md`](docs/api/DEVIATIONS.md) appears as a request — most as
+a **control/deviation pair**, so you can see the correct response and the wrong
+one side by side. Folders are ordered by severity, with the six that return
+wrong data under a `200` first.
+
+Run folder `0 — baseline` first. If those fail you cannot reach the service, and
+no other result in the collection means anything.
+
+`make contract` asserts the same behaviours from Python, and also needs network.
 
 ## Development
 

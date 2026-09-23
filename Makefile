@@ -12,7 +12,7 @@
 # module entry point, so those two keep their console scripts.
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint fmt typecheck test cov openapi contract api-docs docs docs-preview audit release-dry check
+.PHONY: help install lint fmt typecheck test cov openapi contract api-docs insomnia docs docs-preview audit release-dry check
 
 # Port for `make api-docs`. Override when 8080 is taken: `make api-docs PORT=8090`.
 PORT ?= 8080
@@ -70,6 +70,13 @@ contract: ## Replay every documented request against the live QA service (needs 
 # above — there is no module entry point to run instead.
 api-docs: ## Browse docs/api/openapi.yaml in Swagger UI (fetches assets once)
 	uv run python scripts/serve_api_docs.py --port $(PORT)
+
+# Regenerates the Insomnia collection from docs/api/probes.yaml and the titles
+# and severities in DEVIATIONS.md. Needs the `spec` group for pyyaml. The
+# generated file is committed, and tests/test_insomnia_collection.py fails if
+# it drifts from this output.
+insomnia: ## Regenerate the Insomnia collection for the deviation register
+	uv run --group spec python scripts/build_insomnia.py
 
 # great-docs has no `python -m` entry point (its CLI is a bare click group with
 # no __main__), and neither has quarto, which great-docs shells out to. Both

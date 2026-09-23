@@ -10,6 +10,8 @@ endpoint. This directory is that documentation, reconstructed by probing.
 | [`DEVIATIONS.md`](./DEVIATIONS.md) | Numbered deviations from SDMX 3.0, with evidence and severity |
 | [`examples/`](./examples/) | Response payloads captured verbatim from the live service |
 | [`schemas/`](./schemas/) | Vendored normative SDMX-JSON **2.0.0** schemas — the baseline |
+| [`probes.yaml`](./probes.yaml) | Executable probe per deviation — the source of the Insomnia collection |
+| [`insomnia/`](./insomnia/) | Generated Insomnia collection for testing the deviations by hand |
 | [`viewer/`](./viewer/) | Swagger UI shell for `make api-docs` |
 
 ## Start here
@@ -26,6 +28,13 @@ at the service from it:
 ```bash
 make api-docs    # Swagger UI on http://127.0.0.1:8080/viewer/
 ```
+
+To step through the deviations by hand, import
+[`insomnia/py-xcore-deviations.insomnia_v4.json`](./insomnia/) into Insomnia.
+Most deviations are a control/deviation pair, so you can see the correct
+response and the wrong one side by side. Run the `0 — baseline` folder first:
+those are the same 13 requests `make contract` replays, and if they fail you
+cannot reach the service.
 
 ## What "as-built" means
 
@@ -123,6 +132,7 @@ types, and no benefit to a client that consumes nine artefact types.
 make openapi     # openapi-spec-validator + oas_lint.py, offline
 make test        # includes example-vs-schema conformance, offline
 make contract    # replays every documented request against the live QA service
+make insomnia    # regenerates insomnia/ from probes.yaml + DEVIATIONS.md, offline
 ```
 
 `make openapi` is wired into `make check`, so CI covers it. `make contract` is
