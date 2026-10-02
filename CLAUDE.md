@@ -104,6 +104,7 @@ docs/upstream/      — pysdmx issue register, workaround register, marker conve
 
 docs/testing/       — test plans: the upstream API (conformance + drift lanes)
                       and the client (levels, known defects, roadmap)
+docs/roadmap.md     — proposal: from client to analyst-level workflows, gap by gap
 
 docs/openapi/, docs/sdmx-api/, docs/sdmx-json/
                     — vendored third-party agent skills; excluded from ruff

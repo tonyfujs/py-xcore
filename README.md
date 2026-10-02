@@ -38,6 +38,12 @@ Full documentation, including the API reference, is at
 
 The site also publishes `llms.txt` and `llms-full.txt` for AI agents.
 
+## Roadmap
+
+[docs/roadmap.md](docs/roadmap.md) proposes how py-xcore grows from an SDMX client into
+analyst-level workflows — hierarchies, aggregation with coverage, reconciliation, validated
+output, publishing — measured gap by gap against two runnable pipelines.
+
 ## Browsing and testing the upstream API
 
 The service this package wraps ships no documentation of its own.
