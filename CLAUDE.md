@@ -102,6 +102,9 @@ docs/api/           — as-built description of the upstream xcore SDMX API,
 
 docs/upstream/      — pysdmx issue register, workaround register, marker convention
 
+docs/testing/       — test plans: the upstream API (conformance + drift lanes)
+                      and the client (levels, known defects, roadmap)
+
 docs/openapi/, docs/sdmx-api/, docs/sdmx-json/
                     — vendored third-party agent skills; excluded from ruff
 
