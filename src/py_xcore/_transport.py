@@ -195,8 +195,14 @@ class Transport:
             The response body; ``204 No Content`` yields ``b""``.
 
         Raises:
+            RuntimeError: If the underlying HTTP client has been closed.
             ServiceError: A subclass matching the failure.
         """
+        if self._client.is_closed:
+            raise RuntimeError(
+                "This py_xcore client has been closed, by close() or on leaving "
+                "its `with` block; create a new client to send more requests"
+            )
         url = f"{self.base_url}{encode_query(query)}"
         headers = {"Accept": accept} if accept else None
         started = time.perf_counter()

@@ -98,7 +98,11 @@ class SdmxClient:
         self.close()
 
     def close(self) -> None:
-        """Release the HTTP connection pool this client created."""
+        """Release the HTTP connection pool this client created.
+
+        Any request made after this raises ``RuntimeError``. Leaving a ``with``
+        block calls this.
+        """
         self._transport.close()
 
     # -- structures ---------------------------------------------------------

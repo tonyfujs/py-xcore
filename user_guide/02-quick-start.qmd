@@ -13,23 +13,42 @@ model objects for structures and a pysdmx `PandasDataset` for data.
 
 The chunks below are not executed when the site is built: they need the network.
 
-## Connect
+## List the dataflows
 
 ```{python}
 #| eval: false
 from py_xcore import XcoreClient
 
 client = XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx")
+for flow in client.get_dataflows():
+    print(flow.short_urn, flow.name)
 ```
+
+With no argument, `get_dataflows()` lists the dataflows of every agency. On the
+QA service this prints:
+
+```
+Dataflow=TN1:MILLED_RICE(1.0) Milled rice
+Dataflow=WB.DEC:DF_WDI_LABOR(1.0) World Development Indicators (WDI) Labor
+```
+
+Each short URN reads `Dataflow=AGENCY:ID(VERSION)`: the agency, dataflow id and
+version that the calls below take as their first three arguments.
+
+## In a pipeline
 
 Use the client as a context manager in pipelines, so its connection pool is
 released:
 
 ```{python}
 #| eval: false
-with XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx") as client:
-    dataflows = client.get_dataflows("TN1")
+with XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx") as xcore:
+    dataflows = xcore.get_dataflows("TN1")
 ```
+
+The `with` block closes its client on exit, so that client cannot be used
+afterwards. The rest of this guide uses `client` from the first chunk; call
+`client.close()` when you are done with it.
 
 ## Discover
 
@@ -58,8 +77,19 @@ dataset = client.get_data(
     end_period="2016",
 )
 dataset.data.head()  # a pandas DataFrame with Arrow-backed dtypes
-dataset.attributes  # dataset-level attributes; None where the value varies
-dataset.short_urn  # "Dataflow=TN1:MILLED_RICE(1.0)"
+```
+
+On xcore this query logs a warning about `SOURCE`. The service declares it a
+dataflow-level attribute but sends one value per year (deviation D-53). Rather
+than keep one value and drop the rest, the client leaves `SOURCE` as a column of
+`dataset.data` and sets its `attributes` entry to `None`. With no logging handler
+configured, as in a fresh notebook, Python prints the bare message; an
+application routes or filters it through the `py_xcore` logger like any other.
+
+```{python}
+#| eval: false
+print(dataset.short_urn)  # Dataflow=TN1:MILLED_RICE(1.0)
+dataset.attributes  # {'SOURCE': None}: None where the value varies
 ```
 
 `key` takes the positional SDMX key over the non-time dimensions

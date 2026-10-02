@@ -170,6 +170,13 @@ class TestReadDataset:
         assert "SOURCE" in caplog.text
         assert "4 distinct values" in caplog.text
 
+    def test_read_dataset_names_the_dataflow_when_an_attribute_varies(
+        self, schema, caplog
+    ) -> None:
+        with caplog.at_level(logging.WARNING, logger="py_xcore._decode"):
+            _decode.read_dataset(example_bytes("data.csv"), schema=schema)
+        assert "Dataflow=TN1:MILLED_RICE(1.0)" in caplog.text
+
     def test_read_dataset_hoists_a_constant_dataset_level_attribute(
         self, schema
     ) -> None:

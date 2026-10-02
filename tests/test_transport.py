@@ -228,3 +228,9 @@ class TestTransportGet:
         transport = Transport(BASE_URL)
         transport.close()
         assert transport._client.is_closed
+
+    def test_get_rejects_a_closed_client(self) -> None:
+        transport = Transport(BASE_URL)
+        transport.close()
+        with pytest.raises(RuntimeError, match="py_xcore client has been closed"):
+            transport.get("/structure/dataflow")

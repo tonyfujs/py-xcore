@@ -236,8 +236,9 @@ def _hoist_dataset_attributes(dataset: PandasDataset, schema: Schema) -> None:
         distinct = [value for value in column.dropna().unique() if value != ""]
         if len(distinct) > 1:
             logger.warning(
-                "%s is declared at dataset level but has %d distinct values; "
-                "keeping it as a column",
+                "%s: %s is declared at dataset level but has %d distinct values; "
+                "it stays a column of .data and its .attributes entry is None",
+                schema.short_urn,
                 component.id,
                 len(distinct),
             )
