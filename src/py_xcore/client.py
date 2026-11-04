@@ -354,8 +354,10 @@ class SdmxClient:
             agency: Agency id.
             resource_id: Dataflow id.
             version: Version, or ``None`` for the latest.
-            key: Positional key over the non-time dimensions (``.`` separates,
-                an empty part is a wildcard, ``,`` is OR).
+            key: Positional key over the non-time dimensions (``.`` separates
+                dimensions, an empty part is a wildcard). ``,`` separates whole
+                keys, so ``"A,B.X"`` is key ``A`` OR key ``B.X``; put several
+                values on one dimension with ``filters``.
             filters: Component id to one value, or several (OR); values are
                 sent verbatim.
             start_period: Inclusive lower bound on the time dimension.

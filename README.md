@@ -23,7 +23,13 @@ pip install git+https://github.com/WB-DECIS/py-xcore.git
 from py_xcore import XcoreClient
 
 with XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx") as client:
-    dataset = client.get_data("TN1", "MILLED_RICE", "1.0")
+    dataset = client.get_data(
+        "WB.DEC",
+        "DF_WDI_POPULATION",
+        "1.0",
+        key="KEN.POP._T._T._T.PS.A",  # Kenya, total population
+        start_period="2015",
+    )
 
 dataset.data.head()
 ```
@@ -62,9 +68,10 @@ The first run downloads Swagger UI (pinned and checksum-verified) into a
 gitignored cache; later runs start straight away. `make openapi` validates the
 same description offline, and is part of `make check`.
 
-The QA instance publishes exactly one dataflow — `TN1` / `MILLED_RICE` / `1.0`,
-97 observations, key order `REF_AREA.UNIT_MEASURE.FREQ` — and needs no
-authentication.
+The QA instance publishes three dataflows and needs no authentication. The API
+description was probed against `TN1` / `MILLED_RICE` / `1.0` — 97 observations,
+key order `REF_AREA.UNIT_MEASURE.FREQ` — when it was the only one, and its
+examples still use it.
 
 "Try it out" works: the service sends `Access-Control-Allow-Origin: *` and
 answers CORS preflights, so browser requests are not blocked. You do need to be
