@@ -160,7 +160,7 @@ changelog_file = "CHANGELOG.md"
 [tool.ruff]
 # docs/api is listed so isort treats the Connect render modules (_profile,
 # _render) as first-party; without it they sort as third-party imports.
-src = ["src", "docs/api"]
+src = ["src", "docs/api", "scripts"]
 target-version = "py311"
 line-length = 88
 # Vendored agent-skill scripts. They are verbatim third-party copies (see each
@@ -240,8 +240,10 @@ warn_unreachable = true
 # docs/api/ holds the Posit Connect render (_profile.py, _render.py). ruff
 # already lints it deliberately; without it here those modules would ship
 # unchecked, and a wrong annotation there publishes a wrong page silently.
-files = ["src", "tests", "docs/api"]
-mypy_path = "docs/api"
+# scripts/ holds the probe runner and the collection builders; their shared
+# modules are imported by the tests, so they are checked to the same standard.
+files = ["src", "tests", "docs/api", "scripts"]
+mypy_path = "docs/api,scripts"
 
 [[tool.mypy.overrides]]
 # Strict mode over a test suite demands annotations on every fixture and test
@@ -263,8 +265,11 @@ testpaths = ["tests"]
 # The Posit Connect render (docs/api/_profile.py, _render.py) lives beside the
 # description it renders rather than in an installed package, so the suite needs
 # it on the path. Declared here rather than poked into sys.path from conftest.py,
-# which would put executable code above the imports in that file.
-pythonpath = ["docs/api"]
+# which would put executable code above the imports in that file. scripts/ is
+# here for the same reason: the probe runner and the collection builders share
+# modules (scripts/_probe_manifest.py, ...) that the tests import directly, just
+# as the scripts themselves do when run from the repository root.
+pythonpath = ["docs/api", "scripts"]
 # --cov is deliberately NOT here: it would make `pytest -k one_test` trip the
 # coverage gate. Use `make cov` (or CI) for a gated, measured run.
 addopts = "-ra --strict-markers --strict-config --import-mode=importlib"

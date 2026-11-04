@@ -14,7 +14,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help install lint fmt typecheck test cov openapi contract docs docs-preview \
         api-site api-site-preview api-manifest api-manifest-check \
-        api-sri api-sri-check \
+        api-sri api-sri-check api-docs insomnia postman api-probe \
         audit release-dry check
 
 help: ## Show this help
@@ -77,6 +77,22 @@ api-docs: ## Browse docs/api/openapi.yaml in Swagger UI (fetches assets once)
 # it drifts from this output.
 insomnia: ## Regenerate the Insomnia collection for the deviation register
 	uv run --group spec python scripts/build_insomnia.py
+
+# The same requests and test scripts as a Postman Collection v2.1 file, for
+# whoever uses Postman. Offline; tests/test_postman_collection.py fails if the
+# committed file drifts from this output.
+postman: ## Regenerate the Postman collection for the deviation register
+	uv run --group spec python scripts/build_postman.py
+
+# Replays every request in docs/api/probes.yaml against the live QA service
+# through curl, then renders the developer issue report from the results:
+#   docs/testing/reports/xcore-api-results-<date>.json   (the evidence)
+#   docs/testing/reports/xcore-api-issues-<date>.md      (the report)
+# Needs the network and about four minutes, so it is deliberately NOT part of
+# `check`. Full response bodies land in .probe-evidence/ (gitignored).
+api-probe: ## Probe the live QA service and write the developer issue report (needs network)
+	uv run --group spec python scripts/run_api_probes.py run
+	uv run --group spec python scripts/run_api_probes.py report
 
 # great-docs has no `python -m` entry point (its CLI is a bare click group with
 # no __main__), and neither has quarto, which great-docs shells out to. Both

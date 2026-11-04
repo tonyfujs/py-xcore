@@ -1,0 +1,663 @@
+"""Run the probe manifest against the live xcore service, and report on it.
+
+``make api-probe`` runs both subcommands::
+
+    uv run --group spec python scripts/run_api_probes.py run
+    uv run --group spec python scripts/run_api_probes.py report
+
+``run`` executes every request in ``docs/api/probes.yaml`` and writes
+``docs/testing/reports/xcore-api-results-<date>.json``. For each request it
+records the exact curl command, the status, headers and a body excerpt, and the
+verdict of every ``observed:`` (does the service still behave as documented?)
+and ``standard:`` (does it do what SDMX requires?) predicate. It then runs the
+multi-request ``invariants:``, validates every JSON payload against the
+vendored normative SDMX-JSON 2.0.0 schemas, and samples latency.
+
+``report`` renders ``docs/testing/reports/xcore-api-issues-<date>.md`` — the
+issue report for the service's developers — from that file, the manifest and
+the register.
+
+Requests go through **curl**, not an HTTP library. httpx and requests both
+normalise URLs (``[`` -> ``%5B``, ``%2B`` -> ``%252B``), and this service
+answers an encoded request differently from a raw one (D-04, D-23). Using curl
+also means the command printed in the report is the command that ran.
+
+QA is a shared instance, so the runner is polite by construction: requests are
+sequential with a delay, identical requests are served from a per-run cache,
+the run stops at a request budget, and any ``/data`` request that could stream
+the ~3 M-row population flow unbounded is refused before it is sent.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from _probe_invariants import KINDS, Outcome
+from _probe_manifest import (
+    DEVIATIONS_PATH,
+    REPO_ROOT,
+    Check,
+    Response,
+    build_url,
+    curl_argv,
+    curl_display,
+    deviation_headings,
+    evaluate,
+    load_manifest,
+    request_headers,
+    schema_for,
+    schema_validator,
+)
+
+REPORTS_DIR: Final[Path] = REPO_ROOT / "docs" / "testing" / "reports"
+EVIDENCE_DIR: Final[Path] = REPO_ROOT / ".probe-evidence"
+
+USER_AGENT: Final[str] = "py-xcore-api-probe (+https://github.com/tonyfujs/py-xcore)"
+
+#: Seconds between live requests, the request ceiling for one run, and the
+#: per-request timeout. The budget is a safety net, not a target.
+DELAY: Final[float] = 0.4
+BUDGET: Final[int] = 900
+TIMEOUT: Final[int] = 120
+
+#: Response headers dropped from the record: per-request noise (cookies,
+#: dates) and the static security headers every response carries, which
+#: would otherwise make up half of the results file. The headers the register
+#: is about — Content-Type, Content-Range, ETag, Vary, Allow, CORS, Server,
+#: CF-RAY, X-Powered-By — are all kept.
+NOISY_HEADERS: Final[frozenset[str]] = frozenset(
+    {
+        "set-cookie",
+        "date",
+        "connection",
+        "cf-cache-status",
+        "content-security-policy",
+        "cross-origin-opener-policy",
+        "cross-origin-resource-policy",
+        "origin-agent-cluster",
+        "referrer-policy",
+        "strict-transport-security",
+        "x-content-type-options",
+        "x-dns-prefetch-control",
+        "x-download-options",
+        "x-frame-options",
+        "x-permitted-cross-domain-policies",
+        "x-xss-protection",
+    }
+)
+
+#: Excerpt length kept per response in the committed results file.
+EXCERPT: Final[int] = 600
+
+#: The one flow too large to fetch whole (~3.08 M observations), as
+#: ``(agency, id fragment)``. A ``/data`` selection that could include it must
+#: carry a key, a filter or a limit.
+LARGE_FLOW: Final[tuple[str, str]] = ("WB.DEC", "POPULATION")
+
+#: Requests re-timed for the latency table (by manifest name), and how often.
+LATENCY_REQUESTS: Final[tuple[str, ...]] = (
+    "structure-dataflow",
+    "data-flat",
+    "data-csv",
+    "availability",
+    "structure-references-all",
+)
+LATENCY_REPEATS: Final[int] = 5
+
+#: Verdicts that are re-confirmed before they are believed (D-35: a single
+#: response can be a sporadic empty read).
+UNSETTLED: Final[frozenset[str]] = frozenset({"changed", "not reproduced", "error"})
+CONFIRMATIONS: Final[int] = 2
+
+
+class UnsafeRequestError(ValueError):
+    """A request could stream an unbounded result from the shared QA service."""
+
+
+class BudgetExceededError(RuntimeError):
+    """The run reached its request budget."""
+
+
+def is_bounded(url: str) -> bool:
+    """Whether a URL is safe to send to the shared QA instance.
+
+    Only ``/data`` can be expensive, and only when the selection could include
+    :data:`LARGE_FLOW` — an omitted or wildcarded agency or id counts. Such a
+    request is bounded when it carries a limit, a ``c[...]`` filter, a
+    first/last-N cap, or a key with at least one concrete code.
+
+    Args:
+        url: The absolute request URL.
+
+    Returns:
+        ``True`` when the request cannot stream an unbounded result.
+    """
+    path, _, query = url.partition("?")
+    segments = path.split("/sdmx", 1)[-1].strip("/").split("/")
+    if segments[0] != "data" or not _may_select_large_flow(segments):
+        return True
+    if re.search(r"(^|&)(limit|c\[|firstNObservations|lastNObservations)", query):
+        return True
+    return len(segments) > 5 and any(
+        part not in ("", "*") for part in re.split(r"[.,]", segments[5])
+    )
+
+
+def _may_select_large_flow(segments: list[str]) -> bool:
+    agency = segments[2] if len(segments) > 2 else ""
+    flow = segments[3] if len(segments) > 3 else ""
+    large_agency, large_flow = LARGE_FLOW
+    agency_hit = agency in ("", "*") or large_agency in agency.split(",")
+    flow_hit = flow in ("", "*") or large_flow in flow
+    return agency_hit and flow_hit
+
+
+@dataclass
+class Captured:
+    """One live exchange, with everything the report quotes about it."""
+
+    response: Response
+    url: str
+    curl: str
+    elapsed: float
+    curl_exit: int
+    retried: bool
+
+    def record(self) -> dict[str, Any]:
+        """Serialise for the results file, keeping only an excerpt of the body."""
+        body = self.response.body
+        return {
+            "url": self.url,
+            "curl": self.curl,
+            "status": self.response.status,
+            "content_type": self.response.content_type,
+            "headers": {
+                k: v for k, v in self.response.headers.items() if k not in NOISY_HEADERS
+            },
+            "size": len(body),
+            "sha256": hashlib.sha256(body).hexdigest(),
+            "excerpt": self.response.text[:EXCERPT],
+            "elapsed": round(self.elapsed, 3),
+            "curl_exit": self.curl_exit,
+            "error": self.response.error,
+            "retried": self.retried,
+        }
+
+
+def _parse_headers(raw: str) -> tuple[int | None, dict[str, str]]:
+    blocks = [b for b in re.split(r"\r?\n\r?\n", raw) if b.startswith("HTTP/")]
+    if not blocks:
+        return None, {}
+    lines = blocks[-1].splitlines()
+    status = int(lines[0].split()[1]) if len(lines[0].split()) > 1 else None
+    headers: dict[str, str] = {}
+    for line in lines[1:]:
+        name, sep, value = line.partition(":")
+        if sep:
+            headers[name.strip().lower()] = value.strip()
+    return status, headers
+
+
+class Fetcher:
+    """Sends manifest requests through curl, politely, with a per-run cache."""
+
+    def __init__(self, environment: dict[str, str], evidence: Path) -> None:
+        curl = shutil.which("curl")
+        if curl is None:
+            raise FileNotFoundError("curl is not on PATH; the runner needs it")
+        self.curl = curl
+        self.environment = environment
+        self.evidence = evidence
+        self.cache: dict[tuple[str, str, str], Captured] = {}
+        self.sent = 0
+        self.retries = 0
+
+    def __call__(self, request: dict[str, Any]) -> Response:
+        """Fetch a request and return just its response (the invariants' view)."""
+        return self.capture(request).response
+
+    def capture(self, request: dict[str, Any]) -> Captured:
+        """Fetch a request, from the cache unless it is marked ``fresh``.
+
+        Args:
+            request: A manifest request entry.
+
+        Returns:
+            The captured exchange.
+
+        Raises:
+            UnsafeRequestError: If the request could stream an unbounded result.
+            BudgetExceededError: If the run has used its request budget.
+        """
+        argv = curl_argv(request, self.environment)
+        key = (
+            str(request.get("method", "GET")),
+            argv[-1],
+            json.dumps(request_headers(request), sort_keys=True),
+        )
+        if key in self.cache and not request.get("fresh"):
+            return self.cache[key]
+        if not is_bounded(argv[-1]):
+            raise UnsafeRequestError(f"refusing an unbounded /data request: {argv[-1]}")
+        captured = self._execute(argv)
+        if captured.response.status is None and captured.curl_exit in (0, 52, 56):
+            self.retries += 1
+            time.sleep(1.0)
+            captured = self._execute(argv)
+            captured.retried = True
+        self.cache[key] = captured
+        return captured
+
+    def _execute(self, display_argv: list[str]) -> Captured:
+        if self.sent >= BUDGET:
+            raise BudgetExceededError(f"request budget of {BUDGET} reached")
+        self.sent += 1
+        with tempfile.TemporaryDirectory() as tmp:
+            head, out = Path(tmp) / "headers", Path(tmp) / "body"
+            argv = [
+                self.curl, "-sS", "-g", "--path-as-is", "-D", str(head), "-o",
+                str(out), "-w", "%{json}", "--max-time", str(TIMEOUT), "-A",
+                USER_AGENT, *display_argv[3:],
+            ]  # fmt: skip
+            started = time.monotonic()
+            # argv is a list (no shell), and every URL comes from the committed
+            # manifest; see the S603 note in pyproject.toml.
+            done = subprocess.run(argv, capture_output=True, text=True, check=False)  # noqa: S603
+            elapsed = time.monotonic() - started
+            status, headers = _parse_headers(
+                head.read_text(encoding="latin-1") if head.exists() else ""
+            )
+            body = out.read_bytes() if out.exists() else b""
+        if "--head" in display_argv:
+            body = b""  # curl writes the header block to -o for HEAD
+        self._keep(body)
+        time.sleep(DELAY)
+        error = done.stderr.strip() or None if done.returncode else None
+        return Captured(
+            Response(status, headers, body, error, url=display_argv[-1]),
+            display_argv[-1],
+            curl_display(display_argv),
+            elapsed,
+            done.returncode,
+            retried=False,
+        )
+
+    def _keep(self, body: bytes) -> None:
+        self.evidence.mkdir(parents=True, exist_ok=True)
+        target = self.evidence / f"{hashlib.sha256(body).hexdigest()[:20]}.body"
+        if not target.exists():
+            target.write_bytes(body)
+
+
+# ----------------------------------------------------------------------
+# Verdicts
+# ----------------------------------------------------------------------
+
+
+def _checks(checks: list[Check]) -> list[dict[str, Any]]:
+    return [
+        {
+            "predicate": c.predicate,
+            "expected": c.expected,
+            "actual": c.actual,
+            "passed": c.passed,
+        }
+        for c in checks
+    ]
+
+
+def request_result(
+    group: str, request: dict[str, Any], captured: Captured
+) -> dict[str, Any]:
+    """Evaluate one request's blocks against its captured response.
+
+    Args:
+        group: ``baseline`` or the probe's ``D-nn`` id.
+        request: The manifest request entry.
+        captured: Its live exchange.
+
+    Returns:
+        The request's entry in the results file.
+    """
+    standard = request.get("standard") or {}
+    observed = evaluate(request.get("observed"), captured.response)
+    conforms = evaluate(standard, captured.response)
+    return {
+        "group": group,
+        "name": str(request["name"]),
+        "method": str(request.get("method", "GET")),
+        "expect": str(request.get("expect", "")),
+        "basis": standard.get("basis"),
+        "rule": standard.get("rule"),
+        "observed": _checks(observed),
+        "standard": _checks(conforms),
+        "observed_ok": all(c.passed for c in observed),
+        "standard_ok": all(c.passed for c in conforms) if conforms else None,
+        **captured.record(),
+    }
+
+
+def probe_verdict(results: list[dict[str, Any]], invariants: list[bool]) -> str:
+    """Classify a deviation from its requests' results and linked invariants.
+
+    Args:
+        results: The probe's request results.
+        invariants: ``holds`` of every invariant linked to this deviation.
+
+    Returns:
+        ``reproduced`` — still behaves as registered, and still non-conformant;
+        ``changed`` — behaves differently from the register, but still
+        non-conformant; ``not reproduced`` — every assertion now conforms;
+        ``not assessed`` — nothing a single run can assert (D-35);
+        ``error`` — a request failed at the transport level.
+    """
+    if any(r["error"] and r["status"] is None for r in results):
+        return "error"
+    if not invariants and all(r["basis"] in (None, "none") for r in results):
+        return "not assessed"
+    failing = [
+        r for r in results if r["standard_ok"] is False and r["basis"] != "none"
+    ] + [False for holds in invariants if not holds]
+    if not failing:
+        return "not reproduced"
+    return "reproduced" if all(r["observed_ok"] for r in results) else "changed"
+
+
+# ----------------------------------------------------------------------
+# Schema validation and latency
+# ----------------------------------------------------------------------
+
+
+def validate_payloads(captures: list[Captured]) -> list[dict[str, Any]]:
+    """Validate every distinct 2xx JSON payload against SDMX-JSON 2.0.0.
+
+    Args:
+        captures: Every exchange of the run.
+
+    Returns:
+        One entry per payload that has violations, with the violations grouped
+        by instance path (indices replaced by ``*``) so a defect repeated on
+        every series is reported once.
+    """
+    seen: set[str] = set()
+    findings = []
+    for captured in captures:
+        response, schema = captured.response, schema_for(captured.url)
+        document = response.json()
+        digest = hashlib.sha256(response.body).hexdigest()
+        if schema is None or digest in seen or not isinstance(document, dict):
+            continue
+        if not (200 <= (response.status or 0) < 300) or "data" not in document:
+            continue
+        seen.add(digest)
+        grouped: dict[str, list[str]] = {}
+        for error in schema_validator(schema).iter_errors(document):
+            where = re.sub(r"/\d+", "/*", error.json_path.replace(".", "/"))
+            grouped.setdefault(where, []).append(error.message[:160])
+        if grouped:
+            findings.append(
+                {
+                    "url": captured.url,
+                    "curl": captured.curl,
+                    "schema": schema,
+                    "violations": {
+                        k: {"count": len(v), "example": v[0]}
+                        for k, v in sorted(grouped.items())
+                    },
+                }
+            )
+    return findings
+
+
+def sample_latency(
+    fetcher: Fetcher, baseline: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Time a few representative requests, sequentially and uncached."""
+    rows = []
+    for name in LATENCY_REQUESTS:
+        if name not in baseline:
+            continue
+        times = sorted(
+            fetcher.capture({**baseline[name], "fresh": True}).elapsed
+            for _ in range(LATENCY_REPEATS)
+        )
+        rows.append(
+            {
+                "name": name,
+                "url": build_url(baseline[name], fetcher.environment),
+                "p50": round(times[len(times) // 2], 3),
+                "max": round(times[-1], 3),
+                "samples": [round(t, 3) for t in times],
+            }
+        )
+    return rows
+
+
+# ----------------------------------------------------------------------
+# The run
+# ----------------------------------------------------------------------
+
+
+def _gate(fetcher: Fetcher, gate: dict[str, Any]) -> None:
+    response = fetcher(gate)
+    if response.status != 200 or str(gate["contains"]) not in response.text:
+        raise SystemExit(
+            f"gate failed: {build_url(gate, fetcher.environment)} returned "
+            f"{response.status}. The service is unreachable from here (it is "
+            "network-gated), so no other result would mean anything."
+        )
+
+
+def _run_invariant(spec: dict[str, Any], fetcher: Fetcher) -> dict[str, Any]:
+    try:
+        outcome = KINDS[str(spec["kind"])](spec, fetcher)
+    except (KeyError, ValueError, TypeError, IndexError) as exc:
+        outcome = Outcome(False, f"could not evaluate: {type(exc).__name__}: {exc}")
+    expected = str(spec.get("observed", "holds"))
+    return {
+        "id": str(spec["id"]),
+        "title": str(spec.get("title", "")),
+        "deviation": spec.get("deviation"),
+        "holds": outcome.holds,
+        "observed_ok": ("holds" if outcome.holds else "violated") == expected,
+        "detail": outcome.detail,
+        "evidence": outcome.evidence,
+        "curl": [
+            curl_display(curl_argv(r, fetcher.environment))
+            for r in spec.get("requests") or []
+        ],
+    }
+
+
+def _probe_results(
+    probe: dict[str, Any], fetcher: Fetcher, *, fresh: bool = False
+) -> list[dict[str, Any]]:
+    group = str(probe["id"])
+    return [
+        request_result(
+            group, r, fetcher.capture({**r, "fresh": fresh or r.get("fresh")})
+        )
+        for r in probe.get("requests") or []
+    ]
+
+
+def _confirm(
+    probe: dict[str, Any], fetcher: Fetcher, linked: list[bool], first: str
+) -> list[str]:
+    """Re-run an unsettled probe so a one-off response cannot set its verdict."""
+    verdicts = [first]
+    for _ in range(CONFIRMATIONS):
+        verdicts.append(
+            probe_verdict(_probe_results(probe, fetcher, fresh=True), linked)
+        )
+    return verdicts
+
+
+def run(manifest: dict[str, Any], *, only: set[str] | None = None) -> dict[str, Any]:
+    """Execute the manifest against the live service.
+
+    Args:
+        manifest: Parsed ``probes.yaml``.
+        only: Restrict to these ``D-nn`` ids (baseline and gate still run).
+
+    Returns:
+        The results document written to the results file.
+    """
+    environment = {str(k): str(v) for k, v in manifest["environment"].items()}
+    fetcher = Fetcher(environment, EVIDENCE_DIR)
+    started = dt.datetime.now(dt.UTC)
+    _gate(fetcher, manifest["gate"])
+
+    requests = [
+        request_result("baseline", r, fetcher.capture(r))
+        for r in manifest.get("baseline") or []
+    ]
+    invariants = [
+        _run_invariant(spec, fetcher)
+        for spec in manifest.get("invariants") or []
+        if only is None or spec.get("deviation") in only
+    ]
+    probes: dict[str, dict[str, Any]] = {}
+    for probe in manifest.get("probes") or []:
+        probe_id = str(probe["id"])
+        if only is not None and probe_id not in only:
+            continue
+        results = _probe_results(probe, fetcher)
+        linked = [i["holds"] for i in invariants if i["deviation"] == probe_id]
+        verdict = probe_verdict(results, linked)
+        confirmations = (
+            _confirm(probe, fetcher, linked, verdict) if verdict in UNSETTLED else []
+        )
+        probes[probe_id] = {"verdict": verdict, "confirmations": confirmations}
+        requests += results
+
+    controls: dict[str, dict[str, Any]] = {}
+    for group in manifest.get("controls") or [] if only is None else []:
+        results = _probe_results(group, fetcher)
+        holds = all(r["observed_ok"] and r["standard_ok"] is not False for r in results)
+        controls[str(group["id"])] = {
+            "title": str(group.get("title", "")),
+            "verdict": "holds" if holds else "regressed",
+        }
+        requests += results
+
+    observations: dict[str, dict[str, Any]] = {}
+    for group in manifest.get("observations") or [] if only is None else []:
+        results = _probe_results(group, fetcher)
+        observations[str(group["id"])] = {
+            "title": str(group.get("title", "")),
+            "verdict": "present"
+            if all(r["observed_ok"] for r in results)
+            else "changed",
+        }
+        requests += results
+
+    baseline = {str(r["name"]): r for r in manifest.get("baseline") or []}
+    return {
+        "run": {
+            "started": started.isoformat(timespec="seconds"),
+            "finished": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+            "base_url": environment["base_url"],
+            "git_commit": _git_commit(),
+            "curl_version": _curl_version(fetcher.curl),
+            "user_agent": USER_AGENT,
+            "requests_sent": fetcher.sent,
+            "empty_reply_retries": fetcher.retries,
+        },
+        "requests": requests,
+        "probes": probes,
+        "controls": controls,
+        "observations": observations,
+        "invariants": invariants,
+        "schema": validate_payloads(list(fetcher.cache.values())),
+        "latency": sample_latency(fetcher, baseline),
+    }
+
+
+def _git_commit() -> str:
+    git = shutil.which("git")
+    if git is None:
+        return "unknown"
+    done = subprocess.run(  # noqa: S603 -- fixed argv, no shell
+        [git, "rev-parse", "--short", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=REPO_ROOT,
+    )
+    return done.stdout.strip() or "unknown"
+
+
+def _curl_version(curl: str) -> str:
+    done = subprocess.run(  # noqa: S603 -- fixed argv, no shell
+        [curl, "--version"], capture_output=True, text=True, check=False
+    )
+    lines = [line for line in done.stdout.splitlines() if line.startswith("curl ")]
+    return lines[0].split(" (")[0] if lines else "unknown"
+
+
+def results_path(date: str) -> Path:
+    """Where the results file for a run date lives."""
+    return REPORTS_DIR / f"xcore-api-results-{date}.json"
+
+
+def report_path(date: str) -> Path:
+    """Where the issue report for a run date lives."""
+    return REPORTS_DIR / f"xcore-api-issues-{date}.md"
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point for ``make api-probe``.
+
+    Args:
+        argv: Command-line arguments; ``sys.argv[1:]`` when omitted.
+
+    Returns:
+        A process exit status.
+    """
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("command", choices=("run", "report"))
+    parser.add_argument("--date", default=dt.date.today().isoformat())
+    parser.add_argument("--only", help="comma-separated D-nn ids to run")
+    args = parser.parse_args(argv)
+
+    if args.command == "run":
+        only = set(args.only.split(",")) if args.only else None
+        results = run(load_manifest(), only=only)
+        target = results_path(args.date)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(results, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        verdicts = [p["verdict"] for p in results["probes"].values()]
+        summary = {v: verdicts.count(v) for v in sorted(set(verdicts))}
+        print(
+            f"Wrote {target.relative_to(REPO_ROOT)}: "
+            f"{results['run']['requests_sent']} requests; verdicts {summary}"
+        )
+        return 0
+
+    from _probe_report import render  # deferred: only `report` needs it
+
+    results = json.loads(results_path(args.date).read_text(encoding="utf-8"))
+    headings = deviation_headings(DEVIATIONS_PATH.read_text(encoding="utf-8"))
+    target = report_path(args.date)
+    target.write_text(render(results, load_manifest(), headings), encoding="utf-8")
+    print(f"Wrote {target.relative_to(REPO_ROOT)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

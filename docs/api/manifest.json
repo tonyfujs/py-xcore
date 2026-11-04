@@ -24,14 +24,17 @@
     }
   },
   "files": {
+    "requirements.txt": {
+      "checksum": "5884a53ebd31ce7dc5aef15bd9c797b9"
+    },
     ".python-version": {
       "checksum": "c0479ff484dacd51dc5ba0461b16b9bf"
     },
     "DEVIATIONS.md": {
-      "checksum": "a1855672d1840d5d0f68f033e7de5e19"
+      "checksum": "2a189e3418a6b35248b4d5c1d22fbc74"
     },
     "README.md": {
-      "checksum": "9c82abbcdc866978b39c793ea658de03"
+      "checksum": "a216a4f465e7ecb9a67ed019789a41c4"
     },
     "_manifest.py": {
       "checksum": "6892f9159dcc712c46f0e4714dd250ed"
@@ -100,16 +103,16 @@
       "checksum": "1156043530acc7a19f44b283b5348c12"
     },
     "insomnia/py-xcore-deviations.insomnia_v4.json": {
-      "checksum": "99c791ba0ddb75b86493a94d89c03c17"
+      "checksum": "efabe6e06b81b1271f7af2b65d6ee880"
     },
     "openapi.yaml": {
-      "checksum": "2555a0364986c70e9a36c130984f5ed9"
+      "checksum": "944ef4b9a319b60b2aa12c93819bfc33"
+    },
+    "postman/py-xcore-deviations.postman_collection.json": {
+      "checksum": "06ad691033ba9d2422ca1c8500c81478"
     },
     "probes.yaml": {
-      "checksum": "b00165bdbb2ba8999a161e646147e306"
-    },
-    "requirements.txt": {
-      "checksum": "5884a53ebd31ce7dc5aef15bd9c797b9"
+      "checksum": "d5be9f4376f601b8da0d1471e3015882"
     },
     "schemas/PROVENANCE.md": {
       "checksum": "5a55b822b5d28b80e27b91c88a0fd7bf"

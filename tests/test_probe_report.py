@@ -1,0 +1,114 @@
+"""Tests for scripts/_probe_report.py — the developer issue report.
+
+Renders a synthetic run, so the tests pin the report's structure without
+depending on a live service.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from _probe_report import render
+from tests.fixtures.fxtr_probes import request_result
+
+MANIFEST: dict[str, Any] = {
+    "report": {
+        "title": "Test report",
+        "intro": "Intro text.",
+        "themes": [{"title": "Theme", "ids": ["D-01"], "text": "Why it matters."}],
+        "asks": ["Please add a dataflow."],
+    },
+    "probes": [
+        {
+            "id": "D-01",
+            "report": {
+                "summary": "It breaks.",
+                "requires": "It must not.",
+                "refs": ["https://example.org/spec"],
+                "impact": "Clients fail.",
+                "fix": "Do it right.",
+            },
+            "requests": [
+                {
+                    "name": "deviation — the * case",
+                    "path": "/data",
+                    "standard": {"basis": "normative", "rule": "it conforms"},
+                }
+            ],
+        }
+    ],
+    "controls": [],
+    "observations": [],
+}
+
+HEADINGS: dict[str, tuple[str, str]] = {"D-01": ("a thing breaks", "breaking")}
+
+
+def _results() -> dict[str, Any]:
+    return {
+        "run": {
+            "started": "2026-10-19T10:00:00+00:00",
+            "finished": "2026-10-19T10:04:00+00:00",
+            "base_url": "https://xcore.test/sdmx",
+            "git_commit": "abc1234",
+            "curl_version": "curl 8.0",
+            "user_agent": "test",
+            "requests_sent": 1,
+            "empty_reply_retries": 0,
+        },
+        "requests": [
+            request_result(
+                group="D-01",
+                name="deviation — the * case",
+                status=406,
+                excerpt="{ message: bad }",
+                size=16,
+                observed=[{"predicate": "json_valid", "actual": "not valid JSON"}],
+            )
+        ],
+        "probes": {"D-01": {"verdict": "reproduced", "confirmations": []}},
+        "controls": {},
+        "observations": {},
+        "invariants": [],
+        "schema": [],
+        "latency": [],
+    }
+
+
+@pytest.fixture
+def report() -> str:
+    return render(_results(), MANIFEST, HEADINGS)
+
+
+class TestRender:
+    def test_render_starts_with_the_title(self, report: str) -> None:
+        assert report.startswith("# Test report\n")
+
+    def test_render_states_the_run_time_once_in_utc(self, report: str) -> None:
+        assert "**Run:** 2026-10-19 10:00:00 UTC" in report
+
+    def test_render_anchors_each_issue(self, report: str) -> None:
+        assert '<a id="d-01"></a>\n\n### D-01 — a thing breaks' in report
+
+    def test_render_prints_the_curl_command(self, report: str) -> None:
+        assert "  curl -g -i https://xcore.test/sdmx/data/dataflow" in report
+
+    def test_render_shows_a_short_error_body(self, report: str) -> None:
+        assert "  { message: bad }" in report
+
+    def test_render_marks_a_failing_standard(self, report: str) -> None:
+        assert "SDMX (normative): it conforms — **fails**." in report
+
+    def test_render_escapes_asterisks_in_request_names(self, report: str) -> None:
+        assert "*deviation — the \\* case*" in report
+
+    def test_render_links_themes_to_issues(self, report: str) -> None:
+        assert "- **Theme** ([D-01](#d-01)). Why it matters." in report
+
+    def test_render_lists_the_asks(self, report: str) -> None:
+        assert "- Please add a dataflow." in report
+
+    def test_render_counts_issues_by_severity(self, report: str) -> None:
+        assert "| **breaking** | 1 |" in report

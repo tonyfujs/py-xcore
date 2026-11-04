@@ -43,6 +43,10 @@ dmypy.json
 .pytype/
 .ruff_cache/
 
+# Full response bodies from `make api-probe`. The committed results file keeps
+# excerpts and SHA-256 digests; these are the bodies those digests name.
+.probe-evidence/
+
 # Documentation build output (great-docs + Quarto)
 great-docs/
 .quarto/

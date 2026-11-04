@@ -13,6 +13,8 @@ endpoint. This directory is that documentation, reconstructed by probing.
 | `index.qmd`, `deviations.qmd`, `_quarto.yml` | The published site — see *Published documentation* |
 | `_profile.py`, `_render.py` | What the published pages are built from |
 | `_sri.py`, `cdn.json` | The pinned Swagger UI build and its integrity digests |
+| [`probes.yaml`](./probes.yaml) | Every probe request, what it shows today and what SDMX requires — the source of the collections and of `make api-probe` |
+| [`insomnia/`](./insomnia/), [`postman/`](./postman/) | Generated request collections, one test per request (`make insomnia`, `make postman`) |
 | `manifest.json`, `requirements.txt`, `.python-version` | Posit Connect deployment config |
 
 ## Start here
@@ -90,10 +92,11 @@ cannot reach a CDN; this one is published where they can. It is a decision, not
 drift.
 
 **"Try it out" is off by default.** All 15 operations are anonymous `GET`s, so
-executing them is harmless — but the service was only ever probed with `curl`,
-so there is no evidence it sends `Access-Control-Allow-Origin`. Without that
-header every request from the published page fails with an opaque *Failed to
-fetch*. Check before enabling `XCORE_TRY_IT_OUT`:
+executing them is harmless. The QA service does send
+`Access-Control-Allow-Origin: *` and answers CORS preflights (verified
+2026-10-19), but another instance may not — and without that header every
+request from the published page fails with an opaque *Failed to fetch*. Check
+before enabling `XCORE_TRY_IT_OUT`:
 
 ```bash
 BASE="${XCORE_BASE_URL:-https://idpms-qa.worldbank.org/disseminate/sdmx}"
@@ -228,10 +231,18 @@ a formatter — proving that it fails to parse is the point of keeping it.
 
 ## Caveats
 
-The QA instance holds exactly one dataflow, `TN1:MILLED_RICE(1.0)` (97
-observations), annotated `NonProductionDataflow=true` with the description
-`"JUST TO LOAD..."`. Anything depending on multiple artefacts existing —
-cross-agency wildcards, multi-version resolution, series-level attributes — could
-not be verified. Those gaps are listed under "Unverified surface" in
-`DEVIATIONS.md`. Re-check against production before reporting any of this as a
-product defect.
+The QA instance holds three dataflows (2026-10-19): `TN1:MILLED_RICE(1.0)` (97
+observations, backed by a dataset described `"JUST TO LOAD..."`),
+`WB.DEC:DF_WDI_LABOR(1.0)` (11 805) and `WB.DEC:DF_WDI_POPULATION(1.0)` (~3.08 M —
+never query it without a key, a filter or a limit). Multi-version resolution and
+series-level attributes still cannot be verified; those gaps are listed under
+"Unverified surface" in `DEVIATIONS.md`. The data is test data: re-check
+seed-dependent findings against production before reporting them as product
+defects.
+
+The service is now behind a Cloudflare edge whose WAF blocks some valid SDMX
+wildcard URLs (`D-55`). `make api-probe` replays every probe in
+[`probes.yaml`](./probes.yaml) and writes a dated issue report to
+[`docs/testing/reports/`](../testing/reports/); the same requests are in the
+Insomnia and Postman collections under [`insomnia/`](./insomnia/) and
+[`postman/`](./postman/).

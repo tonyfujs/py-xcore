@@ -44,6 +44,12 @@ commands, and update the `Makefile` rather than inventing new invocations.
 - `make openapi` — validate `docs/api/openapi.yaml` (offline; part of `check`)
 - `make contract` — replay every documented request against the live QA service
   (needs network; deliberately **not** part of `check`)
+- `make api-probe` — run every probe in `docs/api/probes.yaml` against QA through
+  curl and write the developer issue report to `docs/testing/reports/` (needs
+  network; not part of `check`)
+- `make insomnia` / `make postman` — regenerate the request collections in
+  `docs/api/insomnia/` and `docs/api/postman/` from `probes.yaml` (then
+  `make api-manifest`)
 - `make docs` / `make docs-preview` — build / live-preview the *client* docs site
 - `make api-site` / `make api-site-preview` — build / preview the *API* site
   published to Posit Connect from `docs/api/`
@@ -103,7 +109,11 @@ docs/api/           — as-built description of the upstream xcore SDMX API,
 docs/upstream/      — pysdmx issue register, workaround register, marker convention
 
 docs/testing/       — test plans: the upstream API (conformance + drift lanes)
-                      and the client (levels, known defects, roadmap)
+                      and the client (levels, known defects, roadmap);
+                      reports/ holds the dated issue reports `make api-probe` writes
+
+scripts/            — developer CLIs: the probe runner (run_api_probes.py), the
+                      Insomnia/Postman builders, and their shared _probe_*.py modules
 docs/roadmap.md     — proposal: from client to analyst-level workflows, gap by gap
 
 docs/openapi/, docs/sdmx-api/, docs/sdmx-json/

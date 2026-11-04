@@ -1,0 +1,294 @@
+"""Tests for scripts/_probe_manifest.py — URLs, curl commands and predicates.
+
+Offline: every response is a payload captured in docs/api/examples/.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from _probe_manifest import (
+    JS_PREDICATES,
+    PREDICATES,
+    RUNNER_ONLY,
+    Response,
+    block_problems,
+    build_url,
+    curl_argv,
+    curl_display,
+    deviation_headings,
+    evaluate,
+    expand,
+    iter_requests,
+    js_test,
+    observation_count,
+    query_for,
+    resolve_path,
+    schema_for,
+)
+from tests.fixtures.fxtr_probes import ENVIRONMENT, bare_response
+
+
+def _holds(block: dict[str, object], response: Response) -> bool:
+    return all(check.passed for check in evaluate(block, response))
+
+
+class TestDeviationHeadings:
+    def test_deviation_headings_reads_title_and_severity(self) -> None:
+        text = "### D-07 — something odd · cosmetic\n"
+        assert deviation_headings(text) == {"D-07": ("something odd", "cosmetic")}
+
+
+class TestExpand:
+    def test_expand_substitutes_placeholders(self) -> None:
+        assert expand("/data/dataflow/{flow}", ENVIRONMENT) == (
+            "/data/dataflow/TN1/MILLED_RICE/1.0"
+        )
+
+    def test_expand_rejects_an_undefined_placeholder(self) -> None:
+        with pytest.raises(ValueError, match="does not define"):
+            expand("/data/dataflow/{nope}", ENVIRONMENT)
+
+
+class TestQueryFor:
+    def test_query_for_stringifies_values(self) -> None:
+        assert query_for({"query": {"limit": 5}}) == {"limit": "5"}
+
+    def test_query_for_applies_padding(self) -> None:
+        query = query_for({"padding": {"param": "c[REF_AREA]", "length": 3}})
+        assert query == {"c[REF_AREA]": "AAA"}
+
+
+class TestBuildUrl:
+    def test_build_url_never_percent_encodes(self) -> None:
+        request = {
+            "path": "/data/dataflow/{flow}/*.*.*",
+            "query": {"c[TIME_PERIOD]": "ge:2015%2Ble:2016"},
+        }
+        assert build_url(request, ENVIRONMENT) == (
+            "https://xcore.test/sdmx/data/dataflow/TN1/MILLED_RICE/1.0/*.*.*"
+            "?c[TIME_PERIOD]=ge:2015%2Ble:2016"
+        )
+
+    def test_build_url_keeps_query_order(self) -> None:
+        request = {"path": "/data", "query": {"b": "2", "a": "1"}}
+        assert build_url(request, ENVIRONMENT).endswith("/data?b=2&a=1")
+
+    def test_build_url_without_query_has_no_question_mark(self) -> None:
+        assert "?" not in build_url({"path": "/structure"}, ENVIRONMENT)
+
+
+class TestCurlArgv:
+    def test_curl_argv_get_is_minimal(self) -> None:
+        argv = curl_argv({"path": "/structure"}, ENVIRONMENT)
+        assert argv == ["curl", "-g", "-i", "https://xcore.test/sdmx/structure"]
+
+    def test_curl_argv_head_uses_head_flag(self) -> None:
+        assert "--head" in curl_argv({"path": "/data", "method": "HEAD"}, ENVIRONMENT)
+
+    def test_curl_argv_options_uses_x(self) -> None:
+        argv = curl_argv({"path": "/data", "method": "OPTIONS"}, ENVIRONMENT)
+        assert argv[3:5] == ["-X", "OPTIONS"]
+
+    def test_curl_argv_adds_headers(self) -> None:
+        argv = curl_argv({"path": "/data", "headers": {"Accept": "a/b"}}, ENVIRONMENT)
+        assert argv[3:5] == ["-H", "Accept: a/b"]
+
+    def test_curl_display_quotes_shell_metacharacters(self) -> None:
+        argv = curl_argv({"path": "/data", "query": {"a": "1", "b": "2"}}, ENVIRONMENT)
+        assert curl_display(argv).endswith("'https://xcore.test/sdmx/data?a=1&b=2'")
+
+
+class TestIterRequests:
+    def test_iter_requests_labels_each_group(self) -> None:
+        manifest = {
+            "baseline": [{"name": "b"}],
+            "probes": [{"id": "D-01", "requests": [{"name": "r"}]}],
+        }
+        assert [(g, r["name"]) for g, r in iter_requests(manifest)] == [
+            ("baseline", "b"),
+            ("D-01", "r"),
+        ]
+
+
+class TestResponse:
+    def test_response_json_is_none_for_invalid_json(
+        self, malformed_response: Response
+    ) -> None:
+        assert malformed_response.json() is None
+
+    def test_response_detects_csv(self, csv_response: Response) -> None:
+        assert csv_response.is_csv
+
+    def test_observation_count_counts_flat_messages(
+        self, flat_response: Response
+    ) -> None:
+        assert observation_count(flat_response) == 97
+
+    def test_observation_count_counts_series_messages(
+        self, series_response: Response
+    ) -> None:
+        assert observation_count(series_response) == 97
+
+    def test_observation_count_counts_csv_rows(self, csv_response: Response) -> None:
+        assert observation_count(csv_response) == 97
+
+    def test_observation_count_is_none_for_non_data(
+        self, malformed_response: Response
+    ) -> None:
+        assert observation_count(malformed_response) is None
+
+
+class TestResolvePath:
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            ("a.b[1].c", (True, 3)),
+            ("a.b[5].c", (False, None)),
+            ("a.x", (False, None)),
+        ],
+    )
+    def test_resolve_path_follows_keys_and_indices(
+        self, path: str, expected: tuple[bool, object]
+    ) -> None:
+        document = {"a": {"b": [{"c": 2}, {"c": 3}]}}
+        assert resolve_path(document, path) == expected
+
+
+class TestPredicates:
+    @pytest.mark.parametrize(
+        ("block", "holds"),
+        [
+            ({"status": 200}, True),
+            ({"status": [404, 500]}, False),
+            ({"content_type": "application/json"}, True),
+            ({"content_type": "absent"}, False),
+            ({"json_valid": True}, True),
+            ({"body_empty": True}, False),
+            ({"observations": 97}, True),
+            ({"observations": {"min": 1, "max": 10}}, False),
+            ({"series": 0}, True),
+            ({"datasets": 1}, True),
+            ({"observations_per_dataset": [97]}, True),
+            ({"observation_attributes": ["SOURCE"]}, True),
+            ({"measures": ["OBS_VALUE"]}, True),
+            ({"measures": []}, False),
+            ({"data_shape": "structures"}, True),
+            ({"action": "Information"}, True),
+            ({"action": "Merge"}, False),
+            ({"message_matches": "MAFF_Agricultural"}, True),
+            ({"json_path": [{"path": "data.dataSets", "length": 1}]}, True),
+            ({"json_path": [{"path": "data.structure", "exists": True}]}, False),
+            ({"schema_valid": True}, True),
+        ],
+    )
+    def test_predicates_on_the_flat_capture(
+        self, flat_response: Response, block: dict[str, object], holds: bool
+    ) -> None:
+        assert _holds(block, flat_response) is holds
+
+    def test_series_predicate_counts_series(self, series_response: Response) -> None:
+        assert _holds({"series": 26}, series_response)
+
+    def test_csv_distinct_counts_column_values(self, csv_response: Response) -> None:
+        assert _holds({"csv_distinct": {"SOURCE": 4}}, csv_response)
+
+    def test_csv_action_reads_the_action_column(self, csv_response: Response) -> None:
+        assert _holds({"action": "I"}, csv_response)
+
+    def test_json_valid_is_false_for_the_malformed_capture(
+        self, malformed_response: Response
+    ) -> None:
+        assert _holds({"json_valid": False}, malformed_response)
+
+    def test_schema_valid_detects_the_d49_violation(
+        self, empty_availability_response: Response
+    ) -> None:
+        assert _holds({"schema_valid": False}, empty_availability_response)
+
+    def test_schema_valid_passes_an_empty_body(self) -> None:
+        assert _holds({"schema_valid": True}, bare_response(204))
+
+    @pytest.mark.parametrize(
+        ("expected", "holds"),
+        [
+            ("absent", False),
+            ("present", True),
+            ("~^Accept-Encoding$", True),
+            ("~(^|,)\\s*Accept\\s*(,|$)", False),
+            ("encoding", True),
+        ],
+    )
+    def test_header_forms(self, expected: str, holds: bool) -> None:
+        response = bare_response(200, headers={"vary": "Accept-Encoding"})
+        assert _holds({"header": {"Vary": expected}}, response) is holds
+
+    def test_message_matches_reports_the_matched_text(self) -> None:
+        check = evaluate(
+            {"message_matches": "Not Found"}, bare_response(404, b"x Not Found")
+        )
+        assert check[0].actual == "'Not Found'"
+
+    def test_evaluate_rejects_an_unknown_predicate(
+        self, flat_response: Response
+    ) -> None:
+        with pytest.raises(ValueError, match="unknown predicate"):
+            evaluate({"nonsense": 1}, flat_response)
+
+    def test_evaluate_skips_basis_and_rule(self, flat_response: Response) -> None:
+        assert evaluate({"basis": "none", "rule": "x"}, flat_response) == []
+
+
+class TestVocabulary:
+    def test_every_predicate_has_a_javascript_twin(self) -> None:
+        assert set(PREDICATES) == set(JS_PREDICATES)
+
+    def test_runner_only_predicates_are_in_the_vocabulary(self) -> None:
+        assert set(PREDICATES) >= RUNNER_ONLY
+
+
+class TestBlockProblems:
+    def test_block_problems_accepts_a_sound_block(self) -> None:
+        assert block_problems("x", {"basis": "normative", "status": 200}) == []
+
+    def test_block_problems_reports_a_missing_block(self) -> None:
+        assert block_problems("x", None) == ["x: block missing"]
+
+    def test_block_problems_reports_an_unknown_predicate(self) -> None:
+        assert block_problems("x", {"nonsense": 1}) == [
+            "x: unknown predicate 'nonsense'"
+        ]
+
+    def test_block_problems_reports_an_unknown_basis(self) -> None:
+        assert block_problems("x", {"basis": "vibes"}) == ["x: unknown basis 'vibes'"]
+
+
+class TestJsTest:
+    def test_js_test_names_the_assertion(self) -> None:
+        script = js_test("[D-01 · cosmetic · normative] it works", {"status": 200})
+        assert script.startswith('api.test("[D-01 · cosmetic · normative] it works"')
+
+    def test_js_test_is_empty_without_predicates(self) -> None:
+        assert js_test("x", {"basis": "none"}) == ""
+
+    def test_js_test_leaves_out_runner_only_predicates(self) -> None:
+        assert js_test("x", {"schema_valid": True}) == ""
+
+
+class TestSchemaFor:
+    @pytest.mark.parametrize(
+        ("url", "schema"),
+        [
+            (
+                "https://x/sdmx/data/dataflow/A/B/1.0",
+                "sdmx-json-data-schema-2.0.0.json",
+            ),
+            (
+                "https://x/sdmx/availability/dataflow",
+                "sdmx-json-structure-schema-2.0.0.json",
+            ),
+            ("https://x/sdmx/schema/dataflow", None),
+        ],
+    )
+    def test_schema_for_picks_by_resource(self, url: str, schema: str | None) -> None:
+        assert schema_for(url) == schema

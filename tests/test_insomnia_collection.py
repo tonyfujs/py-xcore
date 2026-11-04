@@ -20,6 +20,8 @@ from typing import Any
 import pytest
 import yaml
 
+from _probe_invariants import KINDS
+from _probe_manifest import METHODS, block_problems
 from tests.fixtures.fxtr_openapi import REPO_ROOT, SEVERITIES, deviation_entries
 from tests.test_openapi_contract import LIVE_CASES
 
@@ -99,6 +101,77 @@ class TestProbeCoverage:
         )
 
 
+def _all_groups(manifest: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Every request-bearing group: baseline, probes, controls, observations."""
+    groups = [("baseline", list(manifest.get("baseline") or []))]
+    for section in ("probes", "controls", "observations"):
+        groups += [
+            (str(g["id"]), list(g.get("requests") or [])) for g in manifest[section]
+        ]
+    return groups
+
+
+class TestManifestStructure:
+    """The structured blocks the runner and both collections depend on."""
+
+    def test_every_request_has_both_blocks(self, manifest: dict[str, Any]) -> None:
+        problems = [
+            problem
+            for group, requests in _all_groups(manifest)
+            for request in requests
+            for lane in ("observed", "standard")
+            for problem in block_problems(
+                f"{group} / {request['name']} ({lane})", request.get(lane)
+            )
+        ]
+        assert not problems, "\n".join(problems)
+
+    def test_request_names_are_unique_within_a_group(
+        self, manifest: dict[str, Any]
+    ) -> None:
+        # Stable resource ids are derived from (group, name).
+        duplicated = [
+            group
+            for group, requests in _all_groups(manifest)
+            if len({r["name"] for r in requests}) != len(requests)
+        ]
+        assert not duplicated
+
+    @pytest.mark.parametrize("field", ["summary", "requires", "impact", "fix"])
+    def test_every_probe_has_a_developer_report(
+        self, manifest: dict[str, Any], field: str
+    ) -> None:
+        missing = [
+            str(p["id"])
+            for p in manifest["probes"]
+            if not (p.get("report") or {}).get(field)
+        ]
+        assert not missing, f"probes without report.{field}: {missing}"
+
+    def test_every_invariant_kind_is_implemented(
+        self, manifest: dict[str, Any]
+    ) -> None:
+        unknown = [i["id"] for i in manifest["invariants"] if i["kind"] not in KINDS]
+        assert not unknown
+
+    def test_every_linked_deviation_exists(self, manifest: dict[str, Any]) -> None:
+        documented = set(deviation_entries())
+        dangling = [
+            i["id"]
+            for i in manifest["invariants"]
+            if i.get("deviation") and i["deviation"] not in documented
+        ]
+        assert not dangling
+
+    def test_every_manifest_method_is_read_only(self, manifest: dict[str, Any]) -> None:
+        methods = {
+            str(r.get("method", "GET"))
+            for _, requests in _all_groups(manifest)
+            for r in requests
+        }
+        assert methods <= METHODS
+
+
 class TestGeneratedCollection:
     def test_committed_file_matches_a_fresh_build(self, builder: ModuleType) -> None:
         manifest = yaml.safe_load(PROBES_PATH.read_text(encoding="utf-8"))
@@ -165,6 +238,23 @@ class TestRequestSettings:
     ) -> None:
         bare = [r["name"] for r in requests if not r["description"].strip()]
         assert not bare
+
+    def test_every_request_carries_its_curl_command(
+        self, requests: list[dict[str, Any]]
+    ) -> None:
+        missing = [
+            r["name"] for r in requests if "curl: curl -g -i" not in r["description"]
+        ]
+        assert not missing
+
+    def test_asserting_requests_carry_an_after_response_test(
+        self, requests: list[dict[str, Any]]
+    ) -> None:
+        # Every deviation request whose standard block asserts something in the
+        # browser sandbox gets a test; schema_valid alone is runner-only.
+        scripted = [r for r in requests if r["afterResponseScript"]]
+        assert all("api.test(" in r["afterResponseScript"] for r in scripted)
+        assert len(scripted) > 150
 
     @pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS"])
     def test_only_read_only_methods_are_used(

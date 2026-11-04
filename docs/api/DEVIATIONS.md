@@ -32,14 +32,29 @@ first-hand re-verification pass of every entry published here. Each entry quotes
 the exact URL and the exact response. Captured payloads are in
 [`examples/`](./examples/).
 
+**Re-verified 2026-10-19** by `make api-probe`
+(`scripts/run_api_probes.py`), which replays every request in
+[`probes.yaml`](./probes.yaml) through curl and checks each one twice — against
+what this register says (`observed:`) and against what SDMX requires
+(`standard:`). The run, with every curl command and response excerpt, is in
+[`docs/testing/reports/`](../testing/reports/); the issue report for the service
+developers is generated from it.
+
 **Entry ids are stable, not ordered.** A `D-nn` id is assigned once and never
 reused, so entries appear in the section where they belong rather than in numeric
 order, and a relocated or withdrawn entry leaves its number retired. Do not read a
 gap or an out-of-sequence id as an error.
 
-Only one dataflow exists on the QA instance — `TN1:MILLED_RICE(1.0)`, 97
-observations, annotated `NonProductionDataflow=true`. Conclusions that depend on
-multiple artefacts existing are flagged as such.
+Three dataflows exist on the QA instance (2026-10-19):
+
+| Dataflow | Observations | Notes |
+|---|---|---|
+| `TN1:MILLED_RICE(1.0)` | 97 | 26 series, key `REF_AREA.UNIT_MEASURE.FREQ`; the original fixture |
+| `WB.DEC:DF_WDI_LABOR(1.0)` | 11 805 | 10 dimensions; attributes declared but no values loaded |
+| `WB.DEC:DF_WDI_POPULATION(1.0)` | ~3 078 000 | observation-, group- and dataflow-level attributes. **Never query it unbounded** |
+
+Until 2026-09 only MILLED_RICE existed, and entries written then say so where it
+matters.
 
 ## Severity
 
@@ -54,16 +69,20 @@ multiple artefacts existing are flagged as such.
 
 | Severity | Count | Entries |
 |---|---|---|
-| **data-loss** | 6 | D-08, D-11, D-12, D-13, D-14, D-24 |
-| **breaking** | 19 | D-04, D-05, D-09, D-18, D-19, D-20, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52, D-53 |
+| **data-loss** | 7 | D-08, D-11, D-12, D-13, D-14, D-24, D-54 |
+| **breaking** | 23 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52, D-53, D-55, D-56, D-57, D-60, D-61 |
 | **unimplemented** | 6 | D-01, D-02, D-03, D-15, D-17, D-30 |
-| **cosmetic** | 20 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48 |
+| **cosmetic** | 22 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, D-58, D-59 |
 
-51 entries. **Fix these six first** — they are the only ones that corrupt
-results silently: `D-11`, `D-12` (parameters that fail open to discarding data),
-`D-13` (a typo'd dimension broadens the query to everything), `D-14` (`offset`
-alone returns nothing), `D-08` (over-long keys silently truncated), `D-24`
-(index instability across pages).
+58 entries. **Fix these seven first** — they are the only ones that corrupt
+results silently: `D-54` (a multi-dataflow query truncates every data set to the
+first dataflow's size), `D-11`, `D-12` (parameters that fail open to discarding
+data), `D-13` (a typo'd dimension broadens the query to everything), `D-14`
+(`offset` alone returns nothing), `D-08` (over-long keys silently truncated),
+`D-24` (index instability across pages).
+
+`D-20` was withdrawn on 2026-10-19 — see [What is *not* a
+deviation](#what-is-not-a-deviation).
 
 The counts and membership above are recomputed from the entry headings by
 `tests/test_openapi_contract.py`, so they cannot drift.
@@ -122,15 +141,25 @@ to the raw undecoded segment.
 | `*`, `~` | `200` |
 | *(omitted)* | `200` — resolves latest |
 | `1.0.0` | `404` — no normalisation against the stored `1.0` |
-| `+` | `404` — the SDMX "latest stable" operator resolves to nothing |
+| `+` | `404` — **correct**: every artefact reports `isFinal: false`, so there is no stable version |
 | `~1.0.0` | `400 {"message":"Invalid SemVer Range: ~1.0.0"}` — node-semver accepts this |
 | `1.0+` | `400 {"message":"Invalid SemVer Range: 1.0+"}` |
 | `%2B` | `400 {"message":"Invalid SemVer Range: %2B"}` — the **encoded** form is echoed |
 | `%2A`, `%7E` | `400 {"message":"Invalid SemVer Range: %2A"}` — encoded `*` and `~` fail the same way |
 
-Two consequences: never percent-encode this segment, and use omission rather than
-`+` to request the latest version. The full version-operator family
-(`X+.Y.Z`, `X.Y+`, comma-OR of versions) is unavailable.
+Two consequences: never percent-encode this segment, and use omission or `~`
+rather than `+` to request the latest version. A comma list of versions
+(`1.0,9.9`) works. `~1.0.0` and `1.0+` are not SDMX-REST v2.0.0 syntax, so their
+`400` is right; only the SemVer wording of the message is an implementation
+leak.
+
+**What kind of defect this is** (corrected 2026-10-19). RFC 3986 §2.2 says URIs
+that differ by percent-encoding a *reserved* character are not equivalent, and
+`*`, `,` and `+` are all sub-delimiters — so a server may treat `%2A` as a literal
+asterisk. The encoded-segment behaviour is therefore an interoperability hazard
+(pysdmx encodes unconditionally), not a standards violation, and the `standard:`
+blocks in `probes.yaml` mark it `recommended`. An earlier revision also counted
+`+` → `404` as a deviation; with no final artefact on QA, it is not.
 
 The key segment is matched before decoding too, and fails silently rather than
 loudly: `/data/dataflow/TN1/MILLED_RICE/1.0/%2A.%2A.%2A` and
@@ -146,13 +175,18 @@ decoded, with the `+` caveat in `D-23`.
 returns any item of the scheme.
 **Observed:** child items `404`.
 ```
-GET /structure/codelist/SDMX/CL1/1.0.0/A   -> 200   (code A, no parent)
-GET /structure/codelist/SDMX/CL1/1.0.0/B   -> 404   (code B, parent = A)
-GET /structure/codelist/SDMX/CL1/1.0.0?detail=full  -> proves B exists
+GET /structure/codelist/SDMX/CL1/1.0.0/A                  -> 200   (code A, no parent)
+GET /structure/codelist/SDMX/CL1/1.0.0/B                  -> 404   (code B, parent = A)
+GET /structure/codelist/SDMX/CL_OCCUPATION/1.0/OC1        -> 200   (top level)
+GET /structure/codelist/SDMX/CL_OCCUPATION/1.0/OC11       -> 404   (parent OC1)
+GET /structure/codelist/SDMX/CL_OCCUPATION/1.0/OC1111     -> 404   (grandchild)
+GET /structure/codelist/SDMX/CL_OCCUPATION/1.0/OC1,OC11   -> 200   OC1 only — the child is dropped
+GET /structure/codelist/TN1/CL_PROVINCES/1.0/ASIKHM001    -> 404   (parent ASIKHM)
 ```
-Held on 5/5 attempts. Renders item queries useless on any hierarchical codelist —
-25 of 26 codes in `CL_PROVINCES` are children. Workaround: fetch the scheme and
-select client-side.
+Re-verified 2026-10-19 on all three codelists.
+Renders item queries useless on any hierarchical codelist — 609 of the 619 codes
+of `CL_OCCUPATION` and 25 of 26 in `CL_PROVINCES` are children. Workaround: fetch
+the scheme and select client-side.
 
 ### D-08 — over-long keys are silently truncated · data-loss
 **SDMX 3.0:** trailing components may be omitted — "any dimension value omitted at
@@ -165,7 +199,9 @@ GET .../1.0/ASIKHM005.TONES       -> 200, 4 obs  (FREQ wildcarded — REQUIRED b
 GET .../1.0/ASIKHM005.TONES.A.2014 -> 200, 4 obs  (the "2014" silently dropped)
 ```
 Only the second is a deviation; the first is mandated, and an earlier revision of
-this entry wrongly counted it. Appending a time value — the natural mistake,
+this entry wrongly counted it. The same holds on the 10-dimension LABOR flow:
+`AFG.EMP.F._Z._Z._Z.A.ME_ILO.PT_EMP_W.A.2010` returns all 21 years of the series,
+where `c[TIME_PERIOD]=ge:2010%2Ble:2010` returns 1; a 14-part key is accepted too. Appending a time value — the natural mistake,
 since `TIME_PERIOD` *is* DSD position 3 — returns the unfiltered 4-year series
 looking exactly like a successful filtered query. Filter time with
 `c[TIME_PERIOD]` instead; the key covers non-time dimensions only.
@@ -178,13 +214,46 @@ GET /data/dataflow/BOGUSAG,ALSOBOGUS/.../1.0 -> 404
 `404` only when *no* member resolves. A client cannot learn that half its request
 was ignored.
 
+### D-54 — a multi-dataflow query truncates every data set to the first dataflow's size · data-loss
+**SDMX 3.0:** a data query returns all matching data. SDMX-REST v2.0.0 offers
+`413` for a result the service will not produce; SDMX-REST 2.2 adds "If no limit
+is set, all matching observations … must be returned".
+**Observed** (2026-10-19, confirmed on three runs): when one `/data` request
+spans several dataflows, every data set is cut to the **total** observation count
+of whichever dataflow the server lists first — with a `200` and no signal.
+```
+GET /data/dataflow/*/*?c[REF_AREA]=ASIKHM005,ABW
+200  data sets: MILLED_RICE 4, LABOR 3, POPULATION 97     <- POPULATION alone: 11 615
+GET /data/dataflow/WB.DEC/*?c[REF_AREA]=ABW,AFG
+200  data sets: LABOR 53, POPULATION 11 805               <- POPULATION alone: 23 230
+GET /data/dataflow/TN1,WB.DEC/MILLED_RICE,DF_WDI_LABOR/1.0
+200  data sets: MILLED_RICE 97, LABOR 97                  <- LABOR alone: 11 805
+```
+97 is MILLED_RICE's total and 11 805 LABOR's — not the first data set's filtered
+count, and not a fixed page size. It looks like a range computed from the first
+dataflow's `obs_count` and reused for every data set. Every cross-dataflow query
+(agency `*`, flow `*`, any comma union) is affected, and how much is lost changes
+whenever a dataflow is added. **Query one dataflow at a time.**
+
+### D-57 — `limit` counts per data set across dataflows, and is refused on a wildcarded context · breaking
+`limit` is post-baseline (SDMX-REST 2.2: "the maximum number of observations …
+to be returned"), so this is an extension defect.
+```
+GET /data/dataflow/WB.DEC?limit=1   -> 200, two observations (one per dataflow)
+GET /data?limit=1                   -> 400 {"message":"Cannot use range data requests with many contexts"}
+```
+Combined with `D-54`, a cross-dataflow query can be neither paged nor fetched
+whole.
+
 ### D-50 — `/availability` alone rejects trailing-segment omission · breaking
 **SDMX 3.0:** "Default values do not need to be supplied if they are the last
 element in the path" (`sdmx-rest` v2.0.0 `doc/availability.md`), and every
 availability path parameter defaults to `*`.
 **Observed:** the service honours that on two resources and not the third.
 ```
-GET /data          -> 200  (the whole flat dataset)
+GET /data          -> 200  (the whole flat dataset — no longer sent: with three
+                           dataflows it streams ~3.1 M observations; /data/dataflow/TN1
+                           shows the same omission)
 GET /structure     -> 200  (dataflows)
 GET /availability  -> 501  {"message":"'context' param must be one or many of
                             ['datastructure', 'dataflow', 'provisionagreement', '*']"}
@@ -258,9 +327,19 @@ GET .../1.0?attributes=TYPO  -> [],         len [0,1]     <- identical to 'obs'
 Effective rule: `∈ {all, dsd}` includes, **everything else strips**. A misspelled
 value therefore loses data with a `200` and no warning.
 
-`msd` and `series` returning nothing is weak evidence: this dataflow has no
-reference-metadata attributes and no series-level attributes, so an empty result
-may simply be correct. See "Unverified surface". `obs` is the load-bearing case.
+POPULATION settles the case MILLED_RICE could not (2026-10-19). Its DSD declares
+`OBS_STATUS` and `DECIMALS` at **observation** level, `UNIT_MULT` on the
+dimensions `SEX`, `UNIT_MEASURE`, and `EST_METHOD` at dataflow level:
+```
+GET .../DF_WDI_POPULATION/1.0/ABW.POP.F?lastNObservations=1&attributes=all
+    -> attributes.observation = [UNIT_MULT, OBS_STATUS, DECIMALS, EST_METHOD]
+...&attributes=obs                 -> []   <- strips the observation-level attributes it asks for
+...&attributes=dataset             -> []   <- strips the dataflow-level EST_METHOD
+...&attributes=OBS_STATUS,DECIMALS -> [OBS_STATUS, DECIMALS]   (ids work)
+```
+So the effective rule is `∈ {all, dsd}` or explicit attribute ids include, and
+every other value — standard or not — strips everything. `series` and `msd` stay
+unproven (no flow has series-level or reference-metadata attributes).
 
 `obs` deserves a fair reading. `TN1:MILLED_RICE(1.0)` declares `SOURCE` with an
 `attributeRelationship` of `dataflow`, so excluding it from an *observation-level*
@@ -275,7 +354,8 @@ GET .../1.0?measures=all   -> measures.observation=[OBS_VALUE], obs [5541424, "M
 GET .../1.0?measures=none  -> measures.observation=[],          obs ["MAFF_..."]
 GET .../1.0?measures=TYPO  -> measures.observation=[],          obs ["MAFF_..."]
 ```
-Rule: `== 'all'` includes, everything else strips. When measures are stripped,
+Rule: `all` or a measure id (`measures=OBS_VALUE`, verified 2026-10-19)
+includes; everything else strips. When measures are stripped,
 **position 0 of each observation array holds the first attribute**. A positional
 decoder assuming the measure comes first will silently read an attribute as the
 value.
@@ -299,12 +379,20 @@ A typo'd dimension turns a narrow query into "everything" while still returning
 `200`. Contrast `dimensionAtObservation`, the one parameter that does reject a bad
 value. Validate ids against `/structure` before filtering.
 
+`/availability` behaves the same (2026-10-19): `c[NOSUCHDIM]=X` returns the
+unfiltered answer (`obs_count "97"`), and an operator-less `c[TIME_PERIOD]=2016`
+gets a (well-formed) `400`. On coded dimensions all ten operators work —
+`eq ne lt le gt ge co nc sw ew`, checked against client-side filtering — and so
+do filters on the measure (`c[OBS_VALUE]=gt:1000000`) and on an attribute
+(`c[SOURCE]=…`).
+
 Related, and also non-standard: **the operand grammar differs by component type.**
 Coded dimensions take bare values with `,` for OR. The time dimension *requires* a
 range operator and rejects `eq:`:
 ```
 c[TIME_PERIOD]=2017      -> 400 { message: malformed start TIME_PERIOD condition, operator is required }
 c[TIME_PERIOD]=eq:2017   -> 400 { message: wrong operator: eq is not accepted }
+c[TIME_PERIOD]=ne:2015   -> 400 (malformed JSON body)
 c[TIME_PERIOD]=ge:2016   -> 200, 46 observations
 ```
 (Both of those `400` bodies are malformed JSON — see `D-21`.)
@@ -316,7 +404,7 @@ deviation — but it silently returns empty results, which is worse in practice.
 ```
 GET .../1.0?offset=5          -> 206, 0 observations
 GET .../1.0?offset=0          -> 200, 0 observations
-GET .../1.0?limit=5&offset=5  -> 200, 5 observations   (correct)
+GET .../1.0?limit=5&offset=5  -> 206, 5 observations   (correct rows; re-probed 2026-10-19 — earlier revisions said 200)
 GET .../1.0?limit=-1          -> 200, exactly 1 observation
 GET .../1.0?limit=abc         -> 200, 0 observations
 GET .../1.0?limit=0           -> 200, 0 observations
@@ -396,10 +484,13 @@ parameter looks functional. It works correctly on `/data`.
 
 ### D-18 — `/availability` reports unknown components as empty rather than erroring · breaking
 ```
-GET /availability/dataflow/TN1/MILLED_RICE/1.0/*.*.*/NOSUCHCOMPONENT
+GET /availability/dataflow/TN1/MILLED_RICE/1.0/*/NOSUCHCOMPONENT
 200  "keyValues": []
 ```
-Indistinguishable from a component that genuinely has no values.
+Indistinguishable from a component that genuinely has no values — and the answer
+itself violates SDMX-JSON 2.0.0 (`keyValues` has `minItems: 1`). Since 2026-10 the
+`*.*.*/{componentId}` form of this request is blocked by the gateway (`D-55`);
+`*` as the whole key is equivalent and passes.
 
 ### D-30 — `/availability?references=` accepts only `none` · unimplemented
 ```
@@ -457,24 +548,6 @@ the total: `values undefined-NaN/undefined`, `values 0-969/97`, `values 0--1/97`
 `values 90-99/97` for 7 rows. No single formula fits. **Derive counts from the
 payload.** It is deliberately not described in `openapi.yaml`.
 
-### D-20 — `400` where SDMX specifies `404` · breaking
-**SDMX 3.0:** `404` is normative surface — `api/sdmx-rest.yaml:23` merges a `'404'`
-response into all eight GET operations via `x-commons.common_responses`, defined at
-`components.responses` (`:807`).
-**Observed:** an unknown first path segment is a `400`, whatever follows it.
-```
-GET /nosuchresource/dataflow/TN1/MILLED_RICE/1.0
-400  {"message":"resource \"nosuchresource\" is not an artefact name"}
-```
-The server never looks past segment 1, so it cannot distinguish "a resource I have
-not implemented" (`501`) from "not a resource at all" (`400`) from "artefact does
-not exist" (`404`).
-
-Scope note: `/registration` returns the same `400`, but that is **not** counted
-here. The resource does not exist in SDMX-REST v2.0.0 — it was introduced at
-v2.1.0 (which still targets SDMX 3.0) — so against this register's baseline there
-is nothing for the service to have implemented. See "What is not a deviation".
-
 ### D-21 — some error bodies are not valid JSON · breaking
 **The single most important entry for a client author.** The `/data`
 query-parameter validation layer emits pseudo-JSON with an unquoted key and an
@@ -520,7 +593,9 @@ client cannot use the status to decide whether to stop calling an endpoint.
 ### D-28 — `406` means "bad parameter value", not "unacceptable media type" · breaking
 ```
 GET .../1.0?dimensionAtObservation=NOPE            -> 406
+GET .../1.0?lastNObservations=0                    -> 406 {"message":"Invalid value 0 for lastNObservations"}
 GET .../1.0  with  Accept: application/pdf         -> 200, application/json
+GET .../1.0  with  Accept: application/vnd.sdmx.data+xml;version=3.0.0 -> 200, application/json
 ```
 Exactly inverted from the HTTP meaning. Content negotiation is effectively absent
 (`D-25`–`D-27`), so `406` was repurposed.
@@ -546,8 +621,35 @@ Two defects: a leaked Node `TypeError` from a partially wired XML path, and an
 `application/xml` Content-Type on a JSON body. The only `500` observed.
 
 ### D-34 — `431` instead of `414` for an over-long URI · cosmetic
-Zero-byte body, no `Content-Type`. Node's request-line limit rather than an
-application check. Threshold between 4 000 characters (`200`) and 16 000 (`431`).
+Zero-byte body, no `Content-Type`. Node's header-size limit rather than an
+application check. Measured 2026-10-19: a 7 914-character URL succeeds and a
+7 954-character one fails, three times each; the boundary moves by a few bytes
+from one request to the next because the limit applies to the whole header block,
+to which the Cloudflare edge adds headers. That is consistent with an 8 KiB
+`--max-http-header-size` (Node's default is 16 KiB). Earlier revisions bracketed
+it between 4 000 and 16 000.
+
+### D-56 — `/structure` refuses most SDMX 3.0 artefact types as "not an artefact name" · breaking
+**SDMX 3.0:** the artefact type is one of 34 values (`sdmx-rest` v2.0.0
+`doc/structures.md`), among them `dataconstraint` — not the SDMX 2.1
+`contentconstraint`. "All SDMX web services should implement all the standard
+interfaces, even if their only function is to return [`501`]" (`doc/status.md`).
+**Observed** (2026-10-19, every type swept):
+```
+GET /structure/dataconstraint     -> 400 {"message":"resource \"dataconstraint\" is not an artefact name"}
+GET /structure/contentconstraint  -> 200 data.contentConstraints[]     (the 2.1 name works)
+GET /structure/hierarchy          -> 404
+GET /structure/rulesetscheme      -> 501 Structure query for resource "rulesetscheme" not yet implemented!
+```
+Nineteen standard types get the `400`: `valuelist`, `dataconsumerscheme`,
+`organisationunitscheme`, `metadataflow`, `reportingtaxonomy`,
+`metadataprovisionagreement`, `structuremap`, `representationmap`,
+`conceptschememap`, `categoryschememap`, `organisationschememap`, `process`,
+`dataconstraint`, `metadataconstraint`, `transformationscheme`,
+`userdefinedoperatorscheme`, `customtypescheme`, `namepersonalisationscheme`,
+`vtlmappingscheme`. Four get `404` (`hierarchy`, `hierarchyassociation`,
+`dataproviderscheme`, `provisionagreement`), one `501`. Three different answers to
+"unsupported", and the 3.0 name for the service's own constraints is unusable.
 
 ### D-35 — sporadic empty responses · cosmetic
 One probe request returned 0 bytes with no status line; the identical retry
@@ -556,6 +658,29 @@ succeeded. Clients should retry once on an empty or short read.
 ---
 
 ## E. Media types and HTTP
+
+### D-55 — the gateway WAF blocks some valid SDMX wildcard queries with an HTML `403` · breaking
+**SDMX 3.0:** `*` is the wildcard for every path parameter and for each key part;
+`/availability/{context}/{agencyID}/{resourceID}/{version}/{key}/{componentId}`
+is a standard shape.
+**Observed** (2026-10-19, deterministic): the Cloudflare edge in front of the
+service answers some such URLs itself, with `403`, `Content-Type: text/html` and a
+25 KB page titled "Request Blocked by WAF".
+```
+GET /data/dataflow/*/*/*?limit=1                         -> 403 (WAF)
+GET /availability/dataflow/*/*/*                         -> 403 (WAF)
+GET /availability/dataflow/TN1/MILLED_RICE/1.0/*.*.*/REF_AREA   -> 403 (WAF)  — any componentId
+GET /availability/dataflow/TN1/MILLED_RICE/1.0/*/REF_AREA       -> 200        — equivalent, passes
+GET /structure/dataflow/*/*/*                            -> 200
+GET /availability/dataflow/WB.DEC/DF_WDI_LABOR/1.0/*.*.*.*.*.*.*.*.*.*/INDICATOR -> 200
+```
+The third line is the `availability-by-component` request that
+`tests/test_openapi_contract.py::LIVE_CASES` uses as a known-good example, so the
+live contract suite now fails on it. The pattern is not obvious — a managed
+SQL-injection rule reacting to `*` and `/` sequences is the likely cause — and it
+is outside the Node application: the body is Cloudflare's, and `Server:
+cloudflare` and `CF-RAY` identify the edge. The fix is a WAF exemption for the
+SDMX path grammar.
 
 ### D-25 — `/data` never returns an SDMX media type · breaking
 **SDMX 3.0:** `application/vnd.sdmx.data+json;version=2.0.0`.
@@ -679,6 +804,32 @@ The same response also pins `TIME_PERIOD.timeRange` to the 1970 epoch — see
 `D-41`. Both are symptoms of the empty case being constructed by zeroing a
 populated template instead of being handled on its own path.
 
+### D-60 — availability constraint ids for the WB.DEC dataflows are not valid SDMX ids · breaking
+**SDMX-JSON 2.0.0:** artefact ids are `IDType`, `^[A-Za-z0-9_@$-]+$`.
+**Observed** (2026-10-19):
+```
+GET /availability/dataflow/WB.DEC/DF_WDI_LABOR/1.0       -> data.dataConstraints[0].id = "TEST - DF_WDI_CONSTRAINTS"
+GET /availability/dataflow/WB.DEC/DF_WDI_POPULATION/1.0  -> data.dataConstraints[0].id = "WDI POPULATION TEST_CONSTRAINTS"
+jsonschema: $.data.dataConstraints[0].id does not match '^[A-Za-z0-9_@$-]+$'
+```
+The ids look built from the internal dataset's free-text `name` (`"TEST -
+DF_WDI"`, `"WDI POPULATION TEST"`, see `D-38`). MILLED_RICE's validates. A
+validating client rejects the whole availability answer for these two flows.
+
+### D-61 — an empty `updatedAfter` result is a schema-invalid data message · breaking
+**SDMX-JSON 2.0.0:** `structures[].dataSets` lists the data sets using that
+structure, with `minItems: 1`.
+**Observed:**
+```
+GET /data/dataflow/TN1/MILLED_RICE/1.0?updatedAfter=2030-01-01T00:00:00Z
+200  "dataSets": [], "structures": [{ ..., "dataSets": [] }]
+jsonschema: $.data.structures[0].dataSets: [] should be non-empty
+```
+An empty *key* result (`/BOGUSCODE.TONES.A`) keeps one empty data set and
+validates; only the `updatedAfter` path builds the message without one. A
+validating client therefore rejects the "nothing changed" answer to every
+incremental poll. (`204` would be the SDMX answer — `D-19`.)
+
 ### D-24 — observation-key indices are unstable across queries · data-loss
 Observation keys such as `"0:0:0:0"` are indices into
 `data.structures[].dimensions[].values[]`. That ordering is deterministic for a
@@ -686,11 +837,14 @@ fixed URL but **changes when the query changes**:
 
 | Query | `REF_AREA` values[0:5] | `TIME_PERIOD` |
 |---|---|---|
-| `?limit=100` | `ASIKHM005, ASIKHM016, ASIKHM010, ASIKHM011, ASIKHM021` | `2014, 2015, 2016, 2017` |
 | *(no params)* | `ASIKHM, ASIKHM001, ASIKHM002, ASIKHM003, ASIKHM004` | `2017, 2014, 2015, 2016` |
 | `?limit=5` | `ASIKHM005, ASIKHM010, ASIKHM011, ASIKHM016, ASIKHM021` | `2014` only |
 
-So `"0:0:0:0"` is `5541424` in one response and `198984` in another. Combined with
+So `"0:0:0:0"` is `ASIKHM`/2017 in one response and `ASIKHM005`/2014 in the
+other. (Until 2026-09 `?limit=100` had a third order, starting `ASIKHM005`; it now
+matches the unpaged response.) Decoded against their own `structures`, the
+responses agree on every shared observation — the invariant `API-INTEG-02`
+checks exactly that. Combined with
 `limit` pruning the value lists to the page (`D-14`), **two pages cannot be merged
 by index**, and a code-to-index map must never be cached across requests.
 
@@ -823,6 +977,30 @@ three with no signal — pysdmx does exactly that when it attaches a structure t
 a dataset (it takes the first distinct value). Either the DSD should attach
 `SOURCE` at observation level, or the data should carry a single value.
 
+### D-58 — data messages present every attribute at observation level · cosmetic
+**SDMX-JSON 2.0.0:** a data message places attribute values at the level the DSD
+attaches them — `dataSet`, `series`, `dimensionGroup` or `observation`.
+**Observed** (2026-10-19), in flat and in series packaging alike:
+```
+GET /data/dataflow/WB.DEC/DF_WDI_POPULATION/1.0/ABW.POP.F?lastNObservations=1&dimensionAtObservation=TIME_PERIOD
+structures[0].attributes = {dataSet: [], series: [], dimensionGroup: [],
+                            observation: [UNIT_MULT, OBS_STATUS, DECIMALS, EST_METHOD]}
+```
+`EST_METHOD` is attached to the dataflow and `UNIT_MULT` to the dimensions `SEX`
+and `UNIT_MEASURE`, yet both are repeated on each of the ~3.08 M observations.
+On POPULATION the values do respect the declared relationships (one
+`EST_METHOD`; one `UNIT_MULT` per `SEX × UNIT_MEASURE`), so nothing is lost here;
+on MILLED_RICE the same mechanism carries `D-53`'s contradiction.
+
+### D-59 — dimension `position` is 1-based on the WB.DEC DSDs, 0-based on TN1's · cosmetic
+**SDMX-JSON 2.0.0:** `position` "explicitly specifies the position of the
+dimension in the data structure, starting at 0. It is optional and if specified
+must be consistent with the position of the dimension in the key descriptor."
+**Observed:** `TN1:MILLED_RICE` numbers `REF_AREA` 0 … `TIME_PERIOD` 3; both
+`WB.DEC` DSDs number their dimensions from **1** (`REF_AREA` 1 … `FREQ` 10 on
+LABOR, 7 on POPULATION), and give their time dimension no position at all. A client that uses `position` as a key index builds wrong
+keys for the WB.DEC flows; order dimensions by array order instead.
+
 ---
 
 ## What is *not* a deviation
@@ -842,9 +1020,17 @@ not, against the SDMX 3.0 baseline.
 | `+` not acting as OR inside a key (was `D-07`) | At v2.0.0 the key is a `style: simple` array: `,` separates whole keys, and `+` has **no key semantics at all** (it is the AND joiner *inside* `c[…]`, and OR only for `providerRef`). A literal non-match is correct. v2.0.0 states no key-encoding rule either way, so "must be sent unencoded" had no normative basis. |
 | `all` rejected as an artefact type, and literal inside a key (was `D-10`) | Both responses are conformant. `all` is not in the v2.0.0 `structureType` enum, so `400` is right; in `/availability/…/1.0/all` the token lands in the `{key}` slot, where the grammar makes it a literal dimension value, so an empty match is right. A **legacy-client compatibility trap** — many SDMX 2.1 clients still emit `all` — but not a deviation. (That same empty response *is* non-conformant, for reasons already registered: `D-49` and `D-41`.) |
 | `detail` having no effect under `references=none` | **Correct SDMX semantics.** `detail` controls artefact depth; `references` controls artefact set. A stub request with no references legitimately equals `full`. |
-| `mode=exact` / `mode=available` | Correctly implemented, with a properly enforced enum. |
+| `400` for an unknown first path segment (was `D-20`) | **Withdrawn 2026-10-19.** `/nosuchresource/…` is a query that "doesn't comply with the SDMX REST API", which is exactly what `doc/status.md` assigns `400` to. The entry argued that v2.0.0 merges a `404` into all eight GET operations — but no operation matches an unknown resource, so that response never applies. The robustness problem at the service root is `D-48`; the mishandled *standard* artefact types are `D-56`. |
+| `+` → `404` on every artefact (was part of `D-04`) | Every artefact on QA reports `isFinal: false`, so there is no "latest stable" version to return. |
+| `mode=exact` / `mode=available` | Correctly implemented, with a properly enforced enum (re-verified 2026-10-19: `available` keeps all 26 `REF_AREA` codes selectable under `c[REF_AREA]=ASIKHM001`, `exact` narrows to one). |
+| `c[...]` operators on coded dimensions, measures and attributes | All ten operators work and agree with client-side filtering (`API-INTEG-05`); only the time dimension is restricted (`D-13`). |
+| `firstNObservations` / `lastNObservations` | Applied per series, and `lastNObservations=2` returns exactly the two latest periods of each of the 26 series (`API-INTEG-09`). |
+| `detail` and `references` on `/structure` | Every `detail` value (including `referencepartial` and `raw`) and `references=ancestors` are accepted; invalid values get a well-formed `400`. |
+| SDMX-CSV negotiation | The unversioned vendor type and the `labels=both|name` / `timeFormat` media-type parameters are honoured. SDMX-CSV 2.0.0 allows attribute columns to be omitted ("Attributes can but do not need to be included"), so LABOR's attribute-free CSV is conformant. |
+| Paging, packaging and format parity | Pages reassemble the unpaged result exactly (MILLED_RICE and LABOR); flat and series packaging, and CSV and JSON, carry the same observations and values; availability `obs_count` matches `/data` (`API-INTEG-01`, `-03`, `-04`, `-07`). |
 | `references` on `/structure` | Fully correct: `parentsandsiblings ⊃ parents`, `descendants ⊃ children`, `all = parentsandsiblings ∪ descendants`. |
-| gzip / CORS | Correct end to end. |
+| CORS | Correct end to end: `Access-Control-Allow-Origin: *`, and preflights are answered. |
+| gzip | Correct on `/data`, `/availability` and the wildcard `/structure/*/*/*/*`. **Not** on single-type `/structure` responses (the ones labelled with the SDMX media type) since the Cloudflare edge appeared: with `Accept-Encoding: gzip` the body comes back uncompressed (brotli works). A performance problem, not a conformance one — the issue report lists it as `OBS-01`. |
 
 The SDMX 3.0 `/data` parameter set is exactly
 `{c}`, `{updatedAfter}`, `{firstNObservations}`, `{lastNObservations}`,
@@ -867,23 +1053,30 @@ default and is not evidence of write support (`D-45`).
 
 Probing them requires explicit authorization to write to the QA instance.
 
-**Other gaps**, all consequences of the single-dataflow QA fixture:
+**Other gaps.** Most were consequences of the single-dataflow fixture; the two
+WB.DEC dataflows (2026-10) settled `*` across agencies (it unions — and truncates,
+`D-54`), observation-level `attributes` (`D-11`) and attachment levels (`D-58`).
+What remains:
 
 - `includeHistory` — **untestable on this fixture, not shown to be ignored.** A
   probe returns one dataSet with `validFrom` present and `validTo` absent, which is
   exactly what a conformant service returns for data disseminated once. Settling it
   needs a dataflow with two or more disseminations, or a revised observation.
-- `detail=referencepartial`, `detail=partialraw`, `references=ancestors` — leaked
-  by error messages, never sent.
+- `detail=partialraw` — leaked by an error message, never sent.
+  (`referencepartial` and `references=ancestors` are accepted; whether
+  `referencepartial` really trims the item schemes is unchecked.)
 - `reportingYearStartDay` — never sent. Not v2.0.0 surface either (it arrives in
   SDMX-REST 2.2.x), so it is listed here only for completeness.
 - Whether `allcompletestubs` differs from `allstubs` — unfalsifiable on
   single-language data, since they differ only by carrying all language variants.
 - Whether `attributes=series` is correctly honoured or merely falls through to the
-  strip path — this dataflow has no series-level attributes.
+  strip path — no dataflow has a series-level attribute (`UNIT_MULT` is attached
+  to a dimension group).
 - Any server-side maximum on `limit` — `limit=99999` is uncapped on a 97-row flow.
-- Whether `*` genuinely unions across agencies — only one agency has data.
 
-The QA instance's only dataflow is annotated `NonProductionDataflow=true` with the
-description `"JUST TO LOAD..."`. Some findings may be artefacts of seed data and
-should be re-checked against production before being reported as product defects.
+
+The QA data is test data: MILLED_RICE's backing dataset is described `"JUST TO
+LOAD..."`, and the WB.DEC datasets are named `"TEST - DF_WDI"` and `"WDI POPULATION
+TEST"` (MILLED_RICE no longer carries the `NonProductionDataflow` annotation it had
+in 2026-08). Findings that depend on seed data (`D-53`, `D-60`) should be re-checked
+against production before being reported as product defects.
