@@ -8,9 +8,12 @@ result.
 
 from __future__ import annotations
 
+import itertools
+from pathlib import Path
 from typing import Any
 
-from _probe_manifest import Response
+from _probe_manifest import Response, curl_display
+from run_api_probes import Captured, Fetcher
 from tests.fixtures.fxtr_openapi import EXAMPLES_DIR
 
 #: Request URLs for the canned responses. Only the resource segment matters:
@@ -112,3 +115,137 @@ def request_result(**overrides: Any) -> dict[str, Any]:
     }
     entry.update(overrides)
     return entry
+
+
+#: A register heading for the synthetic write probe.
+WRITE_HEADINGS: dict[str, tuple[str, str]] = {"D-01": ("a write breaks", "breaking")}
+
+STRUCTURE_URL: str = "https://xcore.test/sdmx/structure"
+CODELIST_URL: str = (
+    "https://xcore.test/sdmx/structure/codelist/PYXCORE_TEST/PROBE_CL/1.0.0-draft"
+)
+
+
+def write_manifest() -> dict[str, Any]:
+    """A minimal manifest holding one write probe with setup and teardown.
+
+    Returns:
+        A fresh manifest; callers may mutate it.
+    """
+    headers = {"Content-Type": "application/vnd.sdmx.structure+xml;version=3.0.0"}
+    return {
+        "environment": dict(ENVIRONMENT),
+        "gate": {"name": "gate", "path": "/structure", "contains": "{"},
+        "baseline": [],
+        "probes": [
+            {
+                "id": "D-01",
+                "report": {"summary": "A write breaks."},
+                "setup": [
+                    {
+                        "name": "create the codelist",
+                        "path": "/structure",
+                        "method": "POST",
+                        "auth": "bearer",
+                        "body": CODELIST_FILE,
+                        "headers": headers,
+                        "status": 201,
+                    }
+                ],
+                "requests": [
+                    {
+                        "name": "deviation — replace it",
+                        "path": "/structure/codelist/{sandbox}/PROBE_CL/1.0.0-draft",
+                        "method": "PUT",
+                        "auth": "bearer",
+                        "body": CODELIST_FILE,
+                        "headers": headers,
+                        "expect": "200",
+                        "observed": {"status": 200},
+                        "standard": {"basis": "normative", "status": 200},
+                    }
+                ],
+                "teardown": [
+                    {
+                        "name": "delete the codelist",
+                        "path": "/structure/codelist/{sandbox}/PROBE_CL/1.0.0-draft",
+                        "method": "DELETE",
+                        "auth": "bearer",
+                        "status": 200,
+                    }
+                ],
+            }
+        ],
+        "controls": [],
+        "observations": [],
+        "invariants": [],
+    }
+
+
+def _method(display_argv: list[str]) -> str:
+    if display_argv[3] == "-X":
+        return display_argv[4]
+    return "HEAD" if display_argv[3] == "--head" else "GET"
+
+
+class FakeFetcher(Fetcher):
+    """A fetcher that records what it would send instead of starting curl.
+
+    Responses default to ``200`` with body ``{}``; ``statuses`` and ``bodies``
+    override them per ``(method, url)``.
+    """
+
+    def __init__(
+        self,
+        environment: dict[str, str],
+        *,
+        token: str | None = None,
+        publish_dir: Path | None = None,
+        statuses: dict[tuple[str, str], int] | None = None,
+        bodies: dict[tuple[str, str], bytes] | None = None,
+    ) -> None:
+        super().__init__(
+            environment,
+            Path("unused-evidence"),
+            token=token,
+            curl="curl",
+            publish_dir=publish_dir or Path("unused-publish"),
+        )
+        self.statuses = dict(statuses or {})
+        self.bodies = dict(bodies or {})
+        self.sent_requests: list[tuple[list[str], list[str]]] = []
+        self.header_files: list[str] = []
+        self.bodies_sent: list[bytes] = []
+
+    @property
+    def methods_sent(self) -> list[str]:
+        """The method of every request sent, in order."""
+        return [_method(display) for display, _ in self.sent_requests]
+
+    def curl_version(self) -> str:
+        """Never start curl."""
+        return "curl (fake)"
+
+    def _execute(self, display_argv: list[str], transfer: list[str]) -> Captured:
+        self.sent += 1
+        self.sent_requests.append((display_argv, transfer))
+        for flag, value in itertools.pairwise(transfer):
+            if flag == "-H" and value.startswith("@"):
+                self.header_files.append(Path(value[1:]).read_text(encoding="utf-8"))
+            if flag == "--data-binary":
+                self.bodies_sent.append(Path(value[1:]).read_bytes())
+        key = (_method(display_argv), display_argv[-1])
+        response = Response(
+            self.statuses.get(key, 200),
+            {},
+            self.bodies.get(key, b"{}"),
+            url=display_argv[-1],
+        )
+        return Captured(
+            response,
+            display_argv[-1],
+            curl_display(display_argv),
+            0.0,
+            0,
+            retried=False,
+        )
