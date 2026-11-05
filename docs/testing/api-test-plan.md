@@ -476,10 +476,12 @@ like the unpaged response), D-34 (threshold ~7 900).
 
 ### 8.2 Markers and make targets — still open
 
-`make contract` runs `-m integration` (`Makefile`), which also runs the client's
-live tests and a third-party service (BIS) — so a BIS outage fails the API
-contract. Register `api`, `client_live` and `external` markers, make
-`make contract` run `-m "integration and api"`, and add `make live`.
+`make contract` ran `-m integration` (`Makefile`) until 2026-11-05, and now runs
+`-m "integration and not writes"` (see below). Either way it also runs the
+client's live tests and a third-party service (BIS) — so a BIS outage fails the
+API contract. Register `api`, `client_live` and `external` markers, make
+`make contract` run `-m "integration and api and not writes"`, and add
+`make live`.
 
 Since 2026-10, `make contract` also fails on `availability-by-component`
 (`LIVE_CASES`), which the gateway now blocks (D-55). That failure is correct —

@@ -305,7 +305,7 @@ class TestProbeCycle:
                 "auth": "bearer",
             }
         ]
-        with pytest.raises(SandboxViolationError):
+        with pytest.raises(SandboxViolationError, match="outside the sandbox"):
             _probe_results(probe, fetcher)
         assert fetcher.methods_sent == ["POST", "DELETE"]
 
@@ -419,7 +419,7 @@ class TestCleanup:
         assert cleanup(fetcher) == []
 
     def test_cleanup_needs_a_credential(self) -> None:
-        with pytest.raises(MissingTokenError):
+        with pytest.raises(MissingTokenError, match="XCORE_TOKEN"):
             cleanup(FakeFetcher(ENVIRONMENT))
 
 
@@ -434,7 +434,7 @@ class TestCleanupFailures:
     def test_cleanup_goes_on_listing_after_a_refused_listing(self) -> None:
         statuses = {("GET", _sandbox_listing_url("dataflow")): 401}
         fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, statuses=statuses)
-        with pytest.raises(CleanupError):
+        with pytest.raises(CleanupError, match="list dataflow -> 401"):
             cleanup(fetcher)
         assert len(fetcher.sent_requests) == 4
 
@@ -443,7 +443,9 @@ class TestCleanupFailures:
             cleanup(_fetcher_with_a_refused_delete())
 
     def test_cleanup_error_keeps_the_delete_it_sent(self) -> None:
-        with pytest.raises(CleanupError) as caught:
+        with pytest.raises(
+            CleanupError, match=r"PROBE_DF/1\.0\.0-draft -> 409"
+        ) as caught:
             cleanup(_fetcher_with_a_refused_delete())
         assert caught.value.deleted == [
             "/structure/dataflow/PYXCORE_TEST/PROBE_DF/1.0.0-draft -> 409"
@@ -574,6 +576,34 @@ class TestUnsafeManifest:
         assert main(["cleanup"]) == 2
 
 
+def _route_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, publish_dir: Path
+) -> list[str | None]:
+    """Make ``main(["run"])`` call a fake ``run``; return the tokens it got.
+
+    ``XCORE_TOKEN`` is set, and the results file lands under ``tmp_path``.
+    """
+    tokens: list[str | None] = []
+
+    def fake_run(
+        manifest: dict[str, Any],
+        *,
+        only: set[str] | None = None,
+        token: str | None = None,
+        fetcher: Fetcher | None = None,
+    ) -> dict[str, Any]:
+        tokens.append(token)
+        return {"run": {"requests_sent": 0, "teardown_failures": []}, "probes": {}}
+
+    monkeypatch.setattr("run_api_probes.run", fake_run)
+    monkeypatch.setattr("run_api_probes.load_manifest", write_manifest)
+    monkeypatch.setattr("run_api_probes.PUBLISH_DIR", publish_dir)
+    monkeypatch.setattr("run_api_probes.REPO_ROOT", tmp_path)
+    monkeypatch.setattr("run_api_probes.REPORTS_DIR", tmp_path / "reports")
+    monkeypatch.setenv("XCORE_TOKEN", CREDENTIAL)
+    return tokens
+
+
 class TestMain:
     def test_main_refuses_writes_without_a_credential(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -587,6 +617,21 @@ class TestMain:
     ) -> None:
         monkeypatch.delenv("XCORE_TOKEN", raising=False)
         assert main(["cleanup"]) == 2
+
+    def test_main_run_ignores_a_credential_in_the_shell(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, publish_dir: Path
+    ) -> None:
+        # The read-only promise: without --writes, XCORE_TOKEN is never read.
+        tokens = _route_run(monkeypatch, tmp_path, publish_dir)
+        main(["run"])
+        assert tokens == [None]
+
+    def test_main_run_writes_passes_the_credential(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, publish_dir: Path
+    ) -> None:
+        tokens = _route_run(monkeypatch, tmp_path, publish_dir)
+        main(["run", "--writes"])
+        assert tokens == [CREDENTIAL]
 
     def test_results_path_marks_a_writes_run(self) -> None:
         assert results_path("2026-11-05", writes=True).name == (
