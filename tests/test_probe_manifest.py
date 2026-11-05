@@ -5,6 +5,7 @@ Offline: every response is a payload captured in docs/api/examples/.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ from _probe_manifest import (
     is_cacheable,
     iter_requests,
     js_test,
+    manifest_problems,
     needs_token,
     observation_count,
     query_for,
@@ -36,7 +38,12 @@ from _probe_manifest import (
     scaffold_problems,
     schema_for,
 )
-from tests.fixtures.fxtr_probes import CODELIST_FILE, ENVIRONMENT, bare_response
+from tests.fixtures.fxtr_probes import (
+    CODELIST_FILE,
+    ENVIRONMENT,
+    bare_response,
+    write_manifest,
+)
 
 
 def _holds(block: dict[str, object], response: Response) -> bool:
@@ -439,3 +446,135 @@ class TestScaffoldProblems:
     def test_scaffold_problems_rejects_a_non_integer_status(self) -> None:
         entry = {**WRITE, "status": "201"}
         assert scaffold_problems("w", entry) == ["w: status must be an integer"]
+
+
+def _drop_teardown_method(manifest: dict[str, Any]) -> None:
+    del manifest["probes"][0]["teardown"][0]["method"]
+
+
+def _lower_teardown_method(manifest: dict[str, Any]) -> None:
+    manifest["probes"][0]["teardown"][0]["method"] = "delete"
+
+
+def _lower_request_method(manifest: dict[str, Any]) -> None:
+    manifest["probes"][0]["requests"][0]["method"] = "put"
+
+
+def _capitalise_request_auth(manifest: dict[str, Any]) -> None:
+    manifest["probes"][0]["requests"][0]["auth"] = "Bearer"
+
+
+def _send_a_body_with_a_read(manifest: dict[str, Any]) -> None:
+    manifest["probes"][0]["requests"][0]["method"] = "GET"
+
+
+def _authenticate_the_baseline(manifest: dict[str, Any]) -> None:
+    manifest["baseline"] = [
+        {"name": "structure", "path": "/structure", "auth": "bearer"}
+    ]
+
+
+def _authenticate_the_gate(manifest: dict[str, Any]) -> None:
+    manifest["gate"]["auth"] = "bearer"
+
+
+def _authenticate_an_invariant(manifest: dict[str, Any]) -> None:
+    manifest["invariants"] = [
+        {
+            "id": "API-X",
+            "kind": "paging",
+            "requests": [{"name": "page", "path": "/structure", "auth": "bearer"}],
+        }
+    ]
+
+
+def _write_to_tn1(manifest: dict[str, Any]) -> None:
+    manifest["probes"][0]["teardown"][0]["path"] = (
+        "/structure/codelist/TN1/PROBE_CL/1.0.0-draft"
+    )
+
+
+def _protect_the_sandbox(manifest: dict[str, Any]) -> None:
+    manifest["environment"]["sandbox"] = "TN1"
+
+
+def _drop_the_sandbox(manifest: dict[str, Any]) -> None:
+    del manifest["environment"]["sandbox"]
+
+
+TEARDOWN = "D-01 / teardown / delete the codelist"
+REQUEST = "D-01 / requests / deviation — replace it"
+ANONYMOUS = "needs a token, but the gate, baseline and invariants run without one"
+
+
+class TestManifestProblems:
+    def test_manifest_problems_accepts_the_write_manifest(
+        self, publish_dir: Path
+    ) -> None:
+        assert manifest_problems(write_manifest(), publish_dir) == []
+
+    @pytest.mark.parametrize(
+        ("mutate", "problem"),
+        [
+            (_drop_teardown_method, f"{TEARDOWN}: missing 'method'"),
+            (_lower_teardown_method, f"{TEARDOWN}: unknown method 'delete'"),
+            (_lower_request_method, f"{REQUEST}: unknown method 'put'"),
+            (_capitalise_request_auth, f"{REQUEST}: unknown auth 'Bearer'"),
+            (_send_a_body_with_a_read, f"{REQUEST}: a body needs a write method"),
+            (_authenticate_the_baseline, f"baseline / structure: {ANONYMOUS}"),
+            (_authenticate_the_gate, f"gate: {ANONYMOUS}"),
+            (_authenticate_an_invariant, f"invariant API-X / page: {ANONYMOUS}"),
+            (
+                _write_to_tn1,
+                f"{TEARDOWN}: DELETE /structure/codelist/TN1/PROBE_CL/1.0.0-draft: "
+                "targets ['TN1'], outside the sandbox agency 'PYXCORE_TEST'",
+            ),
+            (
+                _protect_the_sandbox,
+                "environment: the sandbox 'TN1' is a protected agency",
+            ),
+            (_drop_the_sandbox, "environment: defines no sandbox agency"),
+        ],
+    )
+    def test_manifest_problems_reports_each_broken_rule(
+        self,
+        publish_dir: Path,
+        mutate: Callable[[dict[str, Any]], None],
+        problem: str,
+    ) -> None:
+        manifest = write_manifest()
+        mutate(manifest)
+        assert problem in manifest_problems(manifest, publish_dir)
+
+    def test_manifest_problems_reports_a_body_referencing_another_agency(
+        self, publish_dir: Path
+    ) -> None:
+        # Sandbox fixtures must be self-contained: no reference to SDMX:CL_FREQ.
+        (publish_dir / CODELIST_FILE).write_text(
+            '<str:Codelist agencyID="{sandbox}"/><Ref agencyID="SDMX" id="CL_FREQ"/>',
+            encoding="utf-8",
+        )
+        problems = manifest_problems(write_manifest(), publish_dir)
+        assert (
+            "D-01 / setup / create the codelist: POST /structure: targets "
+            "['SDMX'], outside the sandbox agency 'PYXCORE_TEST'"
+        ) in problems
+
+    def test_manifest_problems_reports_an_undecodable_write_body(
+        self, publish_dir: Path
+    ) -> None:
+        (publish_dir / CODELIST_FILE).write_bytes(
+            '<str:Codelist agencyID="{sandbox}"/>'.encode("utf-16")
+        )
+        problems = manifest_problems(write_manifest(), publish_dir)
+        assert any(
+            p.startswith("D-01 / setup / create the codelist: 'utf-8' codec")
+            for p in problems
+        )
+
+    def test_manifest_problems_reports_a_missing_body_file(
+        self, publish_dir: Path
+    ) -> None:
+        (publish_dir / CODELIST_FILE).unlink()
+        problems = manifest_problems(write_manifest(), publish_dir)
+        assert any(p.endswith("codelist.xml does not exist") for p in problems)

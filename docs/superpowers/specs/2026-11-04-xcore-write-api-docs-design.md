@@ -123,7 +123,8 @@ the probe's verdict is `error`, and its requests are not sent.
 **Cache.** A request is never served from the cache if it is a write or carries any `Authorization`
 header (from `auth` or from literal `headers`). Otherwise an authenticated GET would hit the cache
 entry of the anonymous GET of the same URL, and "does a token change reads?" would be answered "no"
-without ever being asked.
+without ever being asked. A write also invalidates every cached read (the cache is keyed by a write
+counter), otherwise a read-back after a write would be answered from before it.
 
 **Confirmation.** An unsettled verdict is re-checked today by re-sending a probe's requests. For a
 probe with `setup` or `teardown`, each confirmation re-runs the whole cycle (setup, requests,

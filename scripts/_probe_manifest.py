@@ -32,7 +32,7 @@ from typing import Any, Final
 import yaml
 from jsonschema import Draft202012Validator
 
-from _sandbox import WRITE_METHODS
+from _sandbox import PROTECTED_AGENCIES, WRITE_METHODS, check_write
 
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parent.parent
 API_DIR: Final[Path] = REPO_ROOT / "docs" / "api"
@@ -806,15 +806,22 @@ def block_problems(where: str, block: Any, *, required: bool = True) -> list[str
     return problems
 
 
-def _scaffold_method_problems(where: str, entry: dict[str, Any]) -> list[str]:
-    """Describe what is wrong with the method of a scaffolding entry that has one."""
-    method = str(entry["method"])
+def _method_problems(where: str, method: str, entry: dict[str, Any]) -> list[str]:
+    """Describe what is wrong with an entry's method, given or defaulted."""
     problems = []
     if method not in METHODS:
         problems.append(f"{where}: unknown method {method!r}")
     if entry.get("body") is not None and method not in WRITE_METHODS:
         problems.append(f"{where}: a body needs a write method")
     return problems
+
+
+def _auth_problems(where: str, entry: dict[str, Any]) -> list[str]:
+    """Describe what is wrong with an entry's ``auth`` value, if it has one."""
+    auth = entry.get("auth")
+    if auth is not None and auth not in AUTH_MODES:
+        return [f"{where}: unknown auth {auth!r}"]
+    return []
 
 
 def scaffold_problems(where: str, entry: Any) -> list[str]:
@@ -837,15 +844,141 @@ def scaffold_problems(where: str, entry: Any) -> list[str]:
     if "status" in entry and not isinstance(entry["status"], int):
         problems.append(f"{where}: status must be an integer")
     if "method" in entry:
-        problems += _scaffold_method_problems(where, entry)
-    auth = entry.get("auth")
-    if auth is not None and auth not in AUTH_MODES:
-        problems.append(f"{where}: unknown auth {auth!r}")
+        problems += _method_problems(where, str(entry["method"]), entry)
+    problems += _auth_problems(where, entry)
     problems += [
         f"{where}: scaffolding carries no {lane} block"
         for lane in ("observed", "standard")
         if lane in entry
     ]
+    return problems
+
+
+# ----------------------------------------------------------------------
+# Safety rules — checked before anything is sent
+# ----------------------------------------------------------------------
+
+#: How the safety rules see an entry: a request every pass sends (the gate,
+#: the baseline and the invariants' requests), a request of a probe, control or
+#: observation, or ``setup``/``teardown`` scaffolding.
+ANONYMOUS: Final[str] = "anonymous"
+REQUEST: Final[str] = "request"
+SCAFFOLDING: Final[str] = "scaffolding"
+
+#: The manifest sections whose groups carry setup, requests and teardown.
+GROUP_SECTIONS: Final[tuple[str, ...]] = ("probes", "controls", "observations")
+
+
+def _entry_name(entry: Any) -> str:
+    return str(entry.get("name")) if isinstance(entry, dict) else repr(entry)
+
+
+def _anonymous_entries(manifest: dict[str, Any]) -> Iterator[tuple[str, Any]]:
+    """Yield the gate, the baseline and every invariant request, labelled."""
+    if manifest.get("gate") is not None:
+        yield "gate", manifest["gate"]
+    for entry in manifest.get("baseline") or []:
+        yield f"baseline / {_entry_name(entry)}", entry
+    for spec in manifest.get("invariants") or []:
+        for entry in spec.get("requests") or []:
+            yield f"invariant {spec.get('id')} / {_entry_name(entry)}", entry
+
+
+def _group_entries(manifest: dict[str, Any]) -> Iterator[tuple[str, str, Any]]:
+    """Yield every setup, request and teardown entry of every group, labelled."""
+    for section in GROUP_SECTIONS:
+        for group in manifest.get(section) or []:
+            for stage in ("setup", "requests", "teardown"):
+                kind = REQUEST if stage == "requests" else SCAFFOLDING
+                for entry in group.get(stage) or []:
+                    where = f"{group.get('id')} / {stage} / {_entry_name(entry)}"
+                    yield where, kind, entry
+
+
+def _every_entry(manifest: dict[str, Any]) -> Iterator[tuple[str, str, Any]]:
+    """Yield ``(where, kind, entry)`` for every request the manifest can send."""
+    for where, entry in _anonymous_entries(manifest):
+        yield where, ANONYMOUS, entry
+    yield from _group_entries(manifest)
+
+
+def _sandbox_problems(manifest: dict[str, Any]) -> list[str]:
+    """Describe what is wrong with the environment's sandbox agency."""
+    sandbox = (manifest.get("environment") or {}).get("sandbox")
+    if not isinstance(sandbox, str) or not sandbox:
+        return ["environment: defines no sandbox agency"]
+    if sandbox.upper() in PROTECTED_AGENCIES:
+        return [f"environment: the sandbox {sandbox!r} is a protected agency"]
+    return []
+
+
+def _write_problems(
+    where: str, entry: dict[str, Any], environment: dict[str, str], root: Path
+) -> list[str]:
+    """Describe why the sandbox guard would refuse a write, as it will be sent."""
+    if not is_write(entry):
+        return []
+    try:
+        check_write(
+            str(entry["method"]),
+            expand(str(entry.get("path", "")), environment),
+            request_body(entry, environment, root),
+            environment.get("sandbox"),
+        )
+    except ValueError as error:  # SandboxViolationError included
+        return [f"{where}: {error}"]
+    return []
+
+
+def _entry_problems(
+    where: str, kind: str, entry: Any, environment: dict[str, str], root: Path
+) -> list[str]:
+    """Describe every safety rule one entry breaks."""
+    if not isinstance(entry, dict):
+        return [f"{where}: must be a mapping"]
+    if kind == SCAFFOLDING:
+        problems = scaffold_problems(where, entry)
+    else:
+        problems = _method_problems(where, str(entry.get("method", "GET")), entry)
+        problems += _auth_problems(where, entry)
+    if kind == ANONYMOUS and needs_token(entry):
+        problems.append(
+            f"{where}: needs a token, but the gate, baseline and invariants run "
+            "without one"
+        )
+    return problems + _write_problems(where, entry, environment, root)
+
+
+def manifest_problems(manifest: dict[str, Any], root: Path = PUBLISH_DIR) -> list[str]:
+    """Describe every safety rule the manifest breaks, before anything is sent.
+
+    The runner calls this before it builds a fetcher, so a manifest that breaks
+    any rule sends nothing. The rules:
+
+    - every method is one of :data:`METHODS`, exactly (upper case), and only a
+      write carries a ``body``;
+    - every ``auth`` value is one of :data:`AUTH_MODES`;
+    - every ``setup``/``teardown`` entry passes :func:`scaffold_problems`, so a
+      teardown cannot fall back to an authenticated ``GET``;
+    - the gate, the baseline and the invariants' requests need no token;
+    - the environment defines a sandbox agency, and it is not protected;
+    - every write, scaffolding included, passes the sandbox guard with its
+      path and body expanded exactly as they will be sent.
+
+    Args:
+        manifest: Parsed ``probes.yaml``.
+        root: The folder body files live in.
+
+    Returns:
+        Human-readable problems, each naming the entry it is about; empty when
+        the manifest is safe to run.
+    """
+    environment = {
+        str(k): str(v) for k, v in (manifest.get("environment") or {}).items()
+    }
+    problems = _sandbox_problems(manifest)
+    for where, kind, entry in _every_entry(manifest):
+        problems += _entry_problems(where, kind, entry, environment, root)
     return problems
 
 

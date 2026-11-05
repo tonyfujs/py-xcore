@@ -22,18 +22,7 @@ import pytest
 import yaml
 
 from _probe_invariants import KINDS
-from _probe_manifest import (
-    AUTH_MODES,
-    METHODS,
-    block_problems,
-    expand,
-    group_requests,
-    is_write,
-    needs_token,
-    request_body,
-    scaffold_problems,
-)
-from _sandbox import PROTECTED_AGENCIES, check_write
+from _probe_manifest import METHODS, block_problems, manifest_problems
 from tests.fixtures.fxtr_openapi import REPO_ROOT, SEVERITIES, deviation_entries
 from tests.fixtures.fxtr_probes import WRITE_HEADINGS, write_manifest
 from tests.test_openapi_contract import LIVE_CASES
@@ -176,78 +165,12 @@ class TestManifestStructure:
         ]
         assert not dangling
 
-    def _every_group(self, manifest: dict[str, Any]) -> list[dict[str, Any]]:
-        return [
-            *manifest["probes"],
-            *manifest["controls"],
-            *manifest["observations"],
-        ]
-
-    def test_every_manifest_method_is_known(self, manifest: dict[str, Any]) -> None:
-        methods = {
-            str(r.get("method", "GET"))
-            for group in self._every_group(manifest)
-            for r in group_requests(group)
-        }
-        assert methods <= METHODS
-
-    def test_every_auth_value_is_known(self, manifest: dict[str, Any]) -> None:
-        unknown = [
-            r["name"]
-            for group in self._every_group(manifest)
-            for r in group_requests(group)
-            if r.get("auth") is not None and r["auth"] not in AUTH_MODES
-        ]
-        assert not unknown
-
-    def test_baseline_and_gate_are_anonymous_reads(
-        self, manifest: dict[str, Any]
-    ) -> None:
-        # They mirror `make contract` (LIVE_CASES) and run on every pass.
-        entries = [manifest["gate"], *manifest["baseline"]]
-        assert not [e["name"] for e in entries if needs_token(e)]
-
-    def test_no_invariant_needs_a_token(self, manifest: dict[str, Any]) -> None:
-        # Token-needing invariants are not supported yet (spec §4.2, slice 1).
-        offenders = [
-            spec["id"]
-            for spec in manifest["invariants"]
-            if any(needs_token(r) for r in spec.get("requests") or [])
-        ]
-        assert not offenders
-
-    def test_every_setup_and_teardown_entry_is_sound(
-        self, manifest: dict[str, Any]
-    ) -> None:
-        problems = [
-            problem
-            for group in self._every_group(manifest)
-            for stage in ("setup", "teardown")
-            for entry in group.get(stage) or []
-            for problem in scaffold_problems(f"{group['id']} / {stage}", entry)
-        ]
-        assert not problems, "\n".join(problems)
-
-    def test_the_sandbox_is_not_a_protected_agency(
-        self, manifest: dict[str, Any]
-    ) -> None:
-        sandbox = manifest["environment"]["sandbox"]
-        assert sandbox
-        assert sandbox not in PROTECTED_AGENCIES
-
-    def test_every_write_stays_inside_the_sandbox(
-        self, manifest: dict[str, Any]
-    ) -> None:
-        # The runner refuses these at send time; this refuses them offline.
-        environment = {str(k): str(v) for k, v in manifest["environment"].items()}
-        for group in self._every_group(manifest):
-            for request in filter(is_write, group_requests(group)):
-                check_write(
-                    str(request["method"]),
-                    expand(str(request["path"]), environment),
-                    request_body(request, environment),
-                    environment["sandbox"],
-                )
+    def test_the_manifest_breaks_no_safety_rule(self, manifest: dict[str, Any]) -> None:
+        # Methods, auth values, scaffolding, anonymous gate/baseline/invariants,
+        # the sandbox, and every write through the guard. The runner refuses
+        # to start on any of these; this refuses them in CI.
+        problems = manifest_problems(manifest)
+        assert problems == [], "\n".join(problems)
 
 
 class TestGeneratedCollection:

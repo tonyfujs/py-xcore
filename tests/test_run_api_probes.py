@@ -198,6 +198,56 @@ class TestFetcherCache:
         assert len(fetcher.sent_requests) == 2
 
 
+class TestFetcherWriteEpoch:
+    def test_capture_sends_a_read_again_after_a_write(self, publish_dir: Path) -> None:
+        # A read-back after a write must ask the service, not the cache.
+        fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, publish_dir=publish_dir)
+        fetcher.capture(READ)
+        fetcher.capture(_setup_request())
+        fetcher.capture(READ)
+        assert fetcher.methods_sent == ["GET", "POST", "GET"]
+
+    def test_capture_caches_a_read_again_after_the_write(
+        self, publish_dir: Path
+    ) -> None:
+        fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, publish_dir=publish_dir)
+        fetcher.capture(READ)
+        fetcher.capture(_setup_request())
+        fetcher.capture(READ)
+        fetcher.capture(READ)
+        assert fetcher.methods_sent == ["GET", "POST", "GET"]
+
+    def test_capture_still_caches_a_read_without_a_write_between(self) -> None:
+        fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL)
+        fetcher.capture(READ)
+        fetcher.capture({**READ, "auth": "bearer"})
+        fetcher.capture(READ)
+        assert fetcher.methods_sent == ["GET", "GET"]
+
+    def test_capture_keeps_every_exchange_it_sends(self, publish_dir: Path) -> None:
+        fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, publish_dir=publish_dir)
+        fetcher.capture(READ)
+        fetcher.capture(READ)
+        fetcher.capture({**READ, "auth": "bearer"})
+        fetcher.capture(_setup_request())
+        assert len(fetcher.captures) == 3
+
+    def test_run_validates_the_payload_of_an_uncached_exchange(
+        self, publish_dir: Path
+    ) -> None:
+        # The probe's PUT is never cached; its schema-invalid body must still
+        # reach the schema validation.
+        fetcher = FakeFetcher(
+            ENVIRONMENT,
+            token=CREDENTIAL,
+            publish_dir=publish_dir,
+            statuses={("POST", STRUCTURE_URL): 201},
+            bodies={("PUT", CODELIST_URL): b'{"data": "not a message"}'},
+        )
+        results = run(write_manifest(), token=CREDENTIAL, fetcher=fetcher)
+        assert [finding["url"] for finding in results["schema"]] == [CODELIST_URL]
+
+
 class TestFetcherSandbox:
     def test_capture_refuses_a_write_to_a_real_dataflow(self) -> None:
         fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL)
@@ -408,7 +458,9 @@ class TestCleanupFailures:
         assert error.problems == ["list dataflow -> 401"]
 
 
-def _route_cleanup(monkeypatch: pytest.MonkeyPatch, fetcher: FakeFetcher) -> None:
+def _route_cleanup(
+    monkeypatch: pytest.MonkeyPatch, fetcher: FakeFetcher, publish_dir: Path
+) -> None:
     """Make ``main(["cleanup"])`` sweep through ``fetcher`` instead of curl."""
 
     def factory(
@@ -417,27 +469,32 @@ def _route_cleanup(monkeypatch: pytest.MonkeyPatch, fetcher: FakeFetcher) -> Non
         return fetcher
 
     monkeypatch.setattr("run_api_probes.load_manifest", write_manifest)
+    monkeypatch.setattr("run_api_probes.PUBLISH_DIR", publish_dir)
     monkeypatch.setattr("run_api_probes.Fetcher", factory)
     monkeypatch.setenv("XCORE_TOKEN", CREDENTIAL)
 
 
 class TestCleanupCommand:
     def test_main_cleanup_exits_zero_when_the_sandbox_is_empty(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, publish_dir: Path
     ) -> None:
-        _route_cleanup(monkeypatch, FakeFetcher(ENVIRONMENT, token=CREDENTIAL))
+        fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL)
+        _route_cleanup(monkeypatch, fetcher, publish_dir)
         assert main(["cleanup"]) == 0
 
     def test_main_cleanup_exits_one_when_it_is_incomplete(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, publish_dir: Path
     ) -> None:
-        _route_cleanup(monkeypatch, _fetcher_with_a_refused_listing())
+        _route_cleanup(monkeypatch, _fetcher_with_a_refused_listing(), publish_dir)
         assert main(["cleanup"]) == 1
 
     def test_main_cleanup_explains_an_incomplete_sweep(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        publish_dir: Path,
     ) -> None:
-        _route_cleanup(monkeypatch, _fetcher_with_a_refused_listing())
+        _route_cleanup(monkeypatch, _fetcher_with_a_refused_listing(), publish_dir)
         main(["cleanup"])
         assert capsys.readouterr().err == (
             "error: cleanup incomplete: list dataflow -> 401. "
@@ -445,13 +502,76 @@ class TestCleanupCommand:
         )
 
     def test_main_cleanup_still_prints_the_deletes_it_sent(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        publish_dir: Path,
     ) -> None:
-        _route_cleanup(monkeypatch, _fetcher_with_a_refused_delete())
+        _route_cleanup(monkeypatch, _fetcher_with_a_refused_delete(), publish_dir)
         main(["cleanup"])
         assert capsys.readouterr().out == (
             "/structure/dataflow/PYXCORE_TEST/PROBE_DF/1.0.0-draft -> 409\n"
         )
+
+
+def _unsafe_manifest() -> dict[str, Any]:
+    """The write manifest with a teardown that forgot its method."""
+    manifest = write_manifest()
+    del manifest["probes"][0]["teardown"][0]["method"]
+    return manifest
+
+
+def _route_unsafe_manifest(
+    monkeypatch: pytest.MonkeyPatch, publish_dir: Path
+) -> list[dict[str, str]]:
+    """Make ``main`` load an unsafe manifest; return every fetcher it builds."""
+    built: list[dict[str, str]] = []
+
+    def factory(
+        environment: dict[str, str], evidence: Path, *, token: str | None = None
+    ) -> FakeFetcher:
+        built.append(environment)
+        raise AssertionError("an unsafe manifest must never build a fetcher")
+
+    monkeypatch.setattr("run_api_probes.load_manifest", _unsafe_manifest)
+    monkeypatch.setattr("run_api_probes.PUBLISH_DIR", publish_dir)
+    monkeypatch.setattr("run_api_probes.Fetcher", factory)
+    monkeypatch.setenv("XCORE_TOKEN", CREDENTIAL)
+    return built
+
+
+class TestUnsafeManifest:
+    def test_main_run_refuses_an_unsafe_manifest(
+        self, monkeypatch: pytest.MonkeyPatch, publish_dir: Path
+    ) -> None:
+        _route_unsafe_manifest(monkeypatch, publish_dir)
+        assert main(["run", "--writes"]) == 2
+
+    def test_main_run_builds_no_fetcher_for_an_unsafe_manifest(
+        self, monkeypatch: pytest.MonkeyPatch, publish_dir: Path
+    ) -> None:
+        built = _route_unsafe_manifest(monkeypatch, publish_dir)
+        main(["run", "--writes"])
+        assert built == []
+
+    def test_main_run_prints_each_manifest_problem(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        publish_dir: Path,
+    ) -> None:
+        _route_unsafe_manifest(monkeypatch, publish_dir)
+        main(["run", "--writes"])
+        assert capsys.readouterr().err == (
+            "error: probes.yaml: D-01 / teardown / delete the codelist: "
+            "missing 'method'\n"
+        )
+
+    def test_main_cleanup_refuses_an_unsafe_manifest(
+        self, monkeypatch: pytest.MonkeyPatch, publish_dir: Path
+    ) -> None:
+        _route_unsafe_manifest(monkeypatch, publish_dir)
+        assert main(["cleanup"]) == 2
 
 
 class TestMain:

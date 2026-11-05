@@ -28,8 +28,9 @@ process listing. And a body is printed as its committed file, before
 
 QA is a shared instance, so the runner is polite by construction: requests are
 sequential with a delay, identical anonymous reads are served from a per-run
-cache, the run stops at a request budget, and any ``/data`` request that could
-stream the ~3 M-row population flow unbounded is refused before it is sent.
+cache until the next write, the run stops at a request budget, and any
+``/data`` request that could stream the ~3 M-row population flow unbounded is
+refused before it is sent.
 
 Writes are opt-in. ``run`` alone never sends a write or an authenticated
 request: every probe that needs a token is reported ``skipped (needs token)``.
@@ -77,6 +78,7 @@ from _probe_manifest import (
     is_cacheable,
     is_write,
     load_manifest,
+    manifest_problems,
     needs_token,
     request_body,
     request_headers,
@@ -295,7 +297,14 @@ def _parse_headers(raw: str) -> tuple[int | None, dict[str, str]]:
 
 
 class Fetcher:
-    """Sends manifest requests through curl, politely, with a per-run cache."""
+    """Sends manifest requests through curl, politely, with a per-run cache.
+
+    Attributes:
+        cache: Anonymous reads by ``(write_epoch, method, URL, headers)``.
+        captures: Every exchange sent, in order (a retried read by its retry).
+        write_epoch: How many writes have been sent. It is part of every cache
+            key, so a read cached before a write is never served after it.
+    """
 
     def __init__(
         self,
@@ -314,7 +323,9 @@ class Fetcher:
         self.evidence = evidence
         self.token = token
         self.publish_dir = publish_dir
-        self.cache: dict[tuple[str, str, str], Captured] = {}
+        self.cache: dict[tuple[int, str, str, str], Captured] = {}
+        self.captures: list[Captured] = []
+        self.write_epoch = 0
         self.sent = 0
         self.retries = 0
         self.teardown_failures: list[str] = []
@@ -326,7 +337,10 @@ class Fetcher:
     def capture(self, request: dict[str, Any]) -> Captured:
         """Fetch a request, from the cache when that is safe.
 
-        Only anonymous reads are cached, and only unless marked ``fresh``.
+        Only anonymous reads are cached, and only unless marked ``fresh``. A
+        write invalidates every cached read: the cache key carries the write
+        epoch, so a read-back after a write is sent, not answered from before
+        it.
 
         Args:
             request: A manifest request entry.
@@ -348,6 +362,7 @@ class Fetcher:
             )
         argv = curl_argv(request, self.environment)
         key = (
+            self.write_epoch,
             str(request.get("method", "GET")),
             argv[-1],
             json.dumps(request_headers(request), sort_keys=True),
@@ -355,6 +370,31 @@ class Fetcher:
         cacheable = is_cacheable(request)
         if cacheable and key in self.cache and not request.get("fresh"):
             return self.cache[key]
+        captured = self._send_checked(request, argv)
+        if cacheable:
+            self.cache[key] = captured
+        return captured
+
+    def _send_checked(self, request: dict[str, Any], argv: list[str]) -> Captured:
+        """Refuse an unsafe request, else send it and record the exchange.
+
+        A sent write starts a new write epoch. An empty reply to a read is
+        retried once; a write never is, since an empty reply does not prove it
+        was not applied.
+
+        Args:
+            request: A manifest request entry.
+            argv: Its display command, from :func:`curl_argv`.
+
+        Returns:
+            The captured exchange, also appended to :attr:`captures`.
+
+        Raises:
+            SandboxViolationError: If a write could touch anything outside the
+                sandbox agency.
+            UnsafeRequestError: If the request could stream an unbounded result.
+            BudgetExceededError: If the run has used its request budget.
+        """
         if not is_bounded(argv[-1]):
             raise UnsafeRequestError(f"refusing an unbounded /data request: {argv[-1]}")
         body = request_body(request, self.environment, self.publish_dir)
@@ -365,18 +405,14 @@ class Fetcher:
             self.environment.get("sandbox"),
         )
         captured = self._send(request, argv, body)
-        # Never retry a write: an empty reply does not prove it was not applied.
-        if (
-            not is_write(request)
-            and captured.response.status is None
-            and captured.curl_exit in (0, 52, 56)
-        ):
+        if is_write(request):
+            self.write_epoch += 1
+        elif captured.response.status is None and captured.curl_exit in (0, 52, 56):
             self.retries += 1
             time.sleep(1.0)
             captured = self._send(request, argv, body)
             captured.retried = True
-        if cacheable:
-            self.cache[key] = captured
+        self.captures.append(captured)
         return captured
 
     def _send(
@@ -553,7 +589,8 @@ def validate_payloads(captures: list[Captured]) -> list[dict[str, Any]]:
     """Validate every distinct 2xx JSON payload against SDMX-JSON 2.0.0.
 
     Args:
-        captures: Every exchange of the run.
+        captures: Every exchange the run sent (:attr:`Fetcher.captures`),
+            authenticated reads and writes included.
 
     Returns:
         One entry per payload that has violations, with the violations grouped
@@ -827,7 +864,7 @@ def run(
         "controls": controls,
         "observations": observations,
         "invariants": invariants,
-        "schema": validate_payloads(list(fetcher.cache.values())),
+        "schema": validate_payloads(fetcher.captures),
         "latency": sample_latency(fetcher, baseline),
     }
 
@@ -962,10 +999,25 @@ def report_path(date: str, *, writes: bool = False) -> Path:
     return REPORTS_DIR / f"xcore-api-issues-{date}{suffix}.md"
 
 
+def _safe_manifest() -> dict[str, Any] | None:
+    """Load the manifest, or print every safety rule it breaks.
+
+    Returns:
+        The parsed manifest, or ``None`` when it breaks any rule of
+        :func:`manifest_problems`: then nothing may be sent.
+    """
+    manifest = load_manifest()
+    problems = manifest_problems(manifest, PUBLISH_DIR)
+    for problem in problems:
+        print(f"error: probes.yaml: {problem}", file=sys.stderr)
+    return None if problems else manifest
+
+
 def _run(date: str, only: str | None, token: str | None, *, writes: bool) -> int:
-    results = run(
-        load_manifest(), only=set(only.split(",")) if only else None, token=token
-    )
+    manifest = _safe_manifest()
+    if manifest is None:
+        return 2
+    results = run(manifest, only=set(only.split(",")) if only else None, token=token)
     target = results_path(date, writes=writes)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(
@@ -1003,7 +1055,10 @@ def _report(date: str, *, writes: bool) -> int:
 
 
 def _cleanup(token: str | None) -> int:
-    environment = {str(k): str(v) for k, v in load_manifest()["environment"].items()}
+    manifest = _safe_manifest()
+    if manifest is None:
+        return 2
+    environment = {str(k): str(v) for k, v in manifest["environment"].items()}
     try:
         lines = cleanup(Fetcher(environment, EVIDENCE_DIR, token=token))
     except CleanupError as error:
@@ -1029,7 +1084,9 @@ def main(argv: list[str] | None = None) -> int:
         argv: Command-line arguments; ``sys.argv[1:]`` when omitted.
 
     Returns:
-        A process exit status: ``2`` when a token is needed and absent.
+        A process exit status: ``2`` when a token is needed and absent, or
+        when ``run`` or ``cleanup`` finds the manifest breaks a safety rule
+        (nothing is sent then).
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("run", "report", "cleanup"))
