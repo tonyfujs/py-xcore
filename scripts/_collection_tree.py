@@ -20,10 +20,13 @@ The tree is the manifest seen from the service team's side:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Final
 
 from _probe_manifest import (
     JS_PREAMBLE,
+    PUBLISH_DIR,
+    body_text,
     curl_argv,
     curl_display,
     describe_block,
@@ -78,7 +81,11 @@ Every request has a test asserting what SDMX requires. On today's service the
 tests in folders 1-4 FAIL -- that is the point: a passing test is a fixed
 deviation. Folders 0 and 5 should pass. Folder 6 lists other problems.
 
-The service needs no authentication.
+Read requests need no authentication. Write probes -- the folders with setup
+and teardown requests -- need a bearer token: put yours in the `token`
+environment variable. Never commit it, and never share an exported environment
+that holds it. They only ever touch the sandbox agency (the `sandbox`
+variable).
 
 Do not turn URL encoding back on. Every request disables it on purpose: the
 service validates path segments before percent-decoding (D-04), so encoding
@@ -88,6 +95,29 @@ zero rows.
 Generated from docs/api/probes.yaml. Edits here are lost on the next build;
 change the manifest instead.
 """
+
+#: The collection variable bearer auth reads. Committed empty: each user sets
+#: their own token locally.
+CREDENTIAL_VARIABLE: Final[str] = "token"
+
+SCAFFOLD_NOTE: Final[str] = """\
+Run this folder in order. The setup requests create fixtures in the sandbox
+agency and the teardown requests remove them; all of them need your token in
+the `token` variable. If a run stops part-way, `make api-probe-cleanup` deletes
+anything left under the sandbox agency."""
+
+
+def tool_environment(manifest: dict[str, Any]) -> dict[str, str]:
+    """The variables a collection declares: the manifest's, plus an empty token.
+
+    Args:
+        manifest: Parsed ``probes.yaml``.
+
+    Returns:
+        Variable name to committed value.
+    """
+    environment = {str(k): str(v) for k, v in manifest["environment"].items()}
+    return {**environment, CREDENTIAL_VARIABLE: ""}
 
 
 @dataclass
@@ -100,6 +130,7 @@ class Leaf:
         request: The manifest request entry.
         script: The JavaScript test, or ``""`` for none.
         scope: Unique path for deriving stable ids.
+        body: The request body as committed, placeholders unexpanded, or None.
     """
 
     name: str
@@ -107,6 +138,7 @@ class Leaf:
     request: dict[str, Any]
     script: str
     scope: str
+    body: str | None = None
 
 
 @dataclass
@@ -128,7 +160,11 @@ def _label(owner: str, request: dict[str, Any]) -> str:
 
 
 def _leaf(
-    request: dict[str, Any], owner: str, scope: str, environment: dict[str, str]
+    request: dict[str, Any],
+    owner: str,
+    scope: str,
+    environment: dict[str, str],
+    publish_dir: Path,
 ) -> Leaf:
     standard = request.get("standard") or {}
     lines = [f"Expected: {request.get('expect', '')}"]
@@ -143,7 +179,53 @@ def _leaf(
         request=request,
         script=JS_PREAMBLE + test if test else "",
         scope=scope,
+        body=body_text(request, publish_dir),
     )
+
+
+def _scaffold_leaf(
+    entry: dict[str, Any],
+    stage: str,
+    scope: str,
+    environment: dict[str, str],
+    publish_dir: Path,
+) -> Leaf:
+    test = js_test(f"[{stage}] returns {entry['status']}", {"status": entry["status"]})
+    description = (
+        f"Scaffolding ({stage}): expected status {entry['status']}.\n\n"
+        f"curl: {curl_display(curl_argv(entry, environment))}"
+    )
+    return Leaf(
+        name=f"{stage} — {entry['name']}",
+        description=description,
+        request=entry,
+        script=JS_PREAMBLE + test,
+        scope=scope,
+        body=body_text(entry, publish_dir),
+    )
+
+
+def _group_leaves(
+    group: dict[str, Any],
+    owner: str,
+    environment: dict[str, str],
+    publish_dir: Path,
+) -> list[Folder | Leaf]:
+    scope = str(group["id"])
+    return [
+        *(
+            _scaffold_leaf(e, "setup", scope, environment, publish_dir)
+            for e in group.get("setup") or []
+        ),
+        *(
+            _leaf(r, owner, scope, environment, publish_dir)
+            for r in group.get("requests") or []
+        ),
+        *(
+            _scaffold_leaf(e, "teardown", scope, environment, publish_dir)
+            for e in group.get("teardown") or []
+        ),
+    ]
 
 
 def _probe_description(probe: dict[str, Any]) -> str:
@@ -157,6 +239,8 @@ def _probe_description(probe: dict[str, Any]) -> str:
         parts.append("References:\n" + "\n".join(f"- {r}" for r in report["refs"]))
     if probe.get("note"):
         parts.append(str(probe["note"]).strip())
+    if probe.get("setup") or probe.get("teardown"):
+        parts.append(SCAFFOLD_NOTE)
     return "\n\n".join(p for p in parts if p)
 
 
@@ -173,7 +257,9 @@ def _check_ids(probes: list[dict[str, Any]], headings: dict[str, Any]) -> None:
         )
 
 
-def _baseline(manifest: dict[str, Any], environment: dict[str, str]) -> Folder:
+def _baseline(
+    manifest: dict[str, Any], environment: dict[str, str], publish_dir: Path
+) -> Folder:
     folder = Folder(BASELINE_FOLDER, BASELINE_DESCRIPTION, "baseline")
     gate = manifest.get("gate")
     if gate:
@@ -181,11 +267,13 @@ def _baseline(manifest: dict[str, Any], environment: dict[str, str]) -> Folder:
             "[gate] the service is reachable",
             {"status": 200, "message_matches": str(gate["contains"])},
         )
-        leaf = _leaf(gate, "gate", "baseline", environment)
+        leaf = _leaf(gate, "gate", "baseline", environment, publish_dir)
         leaf.script = JS_PREAMBLE + test
         folder.children.append(leaf)
     for entry in manifest.get("baseline") or []:
-        folder.children.append(_leaf(entry, "baseline", "baseline", environment))
+        folder.children.append(
+            _leaf(entry, "baseline", "baseline", environment, publish_dir)
+        )
     return folder
 
 
@@ -193,6 +281,7 @@ def _severities(
     probes: list[dict[str, Any]],
     headings: dict[str, tuple[str, str]],
     environment: dict[str, str],
+    publish_dir: Path,
 ) -> list[Folder]:
     folders = {
         severity: Folder(name, "", severity)
@@ -208,9 +297,7 @@ def _severities(
             )
         owner = f"{probe_id} · {severity}"
         child = Folder(f"{probe_id} — {title}", _probe_description(probe), probe_id)
-        child.children = [
-            _leaf(r, owner, probe_id, environment) for r in probe.get("requests") or []
-        ]
+        child.children = _group_leaves(probe, owner, environment, publish_dir)
         folders[severity].children.append(child)
     for folder in folders.values():
         folder.description = (
@@ -224,6 +311,7 @@ def _groups(
     name: str,
     description: str,
     environment: dict[str, str],
+    publish_dir: Path,
 ) -> Folder:
     folder = Folder(name, description, name)
     for group in groups:
@@ -231,16 +319,17 @@ def _groups(
         text = str(group.get("summary") or group.get("title") or "").strip()
         if group.get("fix"):
             text += f"\n\nSuggested fix: {str(group['fix']).strip()}"
+        if group.get("setup") or group.get("teardown"):
+            text += f"\n\n{SCAFFOLD_NOTE}"
         child = Folder(f"{group_id} — {group.get('title', '')}", text, group_id)
-        child.children = [
-            _leaf(r, group_id, group_id, environment)
-            for r in group.get("requests") or []
-        ]
+        child.children = _group_leaves(group, group_id, environment, publish_dir)
         folder.children.append(child)
     return folder
 
 
-def _invariants(manifest: dict[str, Any], environment: dict[str, str]) -> Folder:
+def _invariants(
+    manifest: dict[str, Any], environment: dict[str, str], publish_dir: Path
+) -> Folder:
     folder = Folder(INVARIANTS_FOLDER, INVARIANTS_DESCRIPTION, "invariants")
     for spec in manifest.get("invariants") or []:
         spec_id = str(spec["id"])
@@ -253,19 +342,25 @@ def _invariants(manifest: dict[str, Any], environment: dict[str, str]) -> Folder
                 **request,
                 "expect": f"compare with the other requests of {spec_id}",
             }
-            child.children.append(_leaf(entry, spec_id, spec_id, environment))
+            child.children.append(
+                _leaf(entry, spec_id, spec_id, environment, publish_dir)
+            )
         folder.children.append(child)
     return folder
 
 
 def build_tree(
-    manifest: dict[str, Any], headings: dict[str, tuple[str, str]]
+    manifest: dict[str, Any],
+    headings: dict[str, tuple[str, str]],
+    *,
+    publish_dir: Path = PUBLISH_DIR,
 ) -> list[Folder]:
     """Lay out the whole collection.
 
     Args:
         manifest: Parsed ``probes.yaml``.
         headings: Deviation id to ``(title, severity)`` from the register.
+        publish_dir: The folder request bodies are read from.
 
     Returns:
         The top-level folders, in order.
@@ -277,12 +372,16 @@ def build_tree(
     environment = {str(k): str(v) for k, v in manifest["environment"].items()}
     probes: list[dict[str, Any]] = list(manifest.get("probes") or [])
     _check_ids(probes, headings)
-    tree = [_baseline(manifest, environment)]
-    tree += _severities(probes, headings, environment)
+    tree = [_baseline(manifest, environment, publish_dir)]
+    tree += _severities(probes, headings, environment, publish_dir)
     if manifest.get("controls"):
         tree.append(
             _groups(
-                manifest["controls"], CONTROLS_FOLDER, CONTROLS_DESCRIPTION, environment
+                manifest["controls"],
+                CONTROLS_FOLDER,
+                CONTROLS_DESCRIPTION,
+                environment,
+                publish_dir,
             )
         )
     if manifest.get("observations"):
@@ -292,8 +391,9 @@ def build_tree(
                 OBSERVATIONS_FOLDER,
                 OBSERVATIONS_DESCRIPTION,
                 environment,
+                publish_dir,
             )
         )
     if manifest.get("invariants"):
-        tree.append(_invariants(manifest, environment))
+        tree.append(_invariants(manifest, environment, publish_dir))
     return tree

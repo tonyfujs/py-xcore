@@ -10,13 +10,15 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 import build_postman
-from _probe_manifest import deviation_headings, load_manifest
+from _probe_manifest import METHODS, deviation_headings, load_manifest
 from tests.fixtures.fxtr_openapi import DEVIATIONS_PATH, REPO_ROOT
+from tests.fixtures.fxtr_probes import WRITE_HEADINGS, write_manifest
 
 COLLECTION_PATH = (
     REPO_ROOT
@@ -74,8 +76,15 @@ class TestGeneratedCollection:
         ]
         assert not offenders
 
-    def test_only_read_only_methods_are_used(self, items: list[dict[str, Any]]) -> None:
-        assert {i["request"]["method"] for i in items} <= {"GET", "HEAD", "OPTIONS"}
+    def test_only_known_methods_are_used(self, items: list[dict[str, Any]]) -> None:
+        assert {i["request"]["method"] for i in items} <= METHODS
+
+    def test_the_token_variable_is_committed_empty(
+        self, collection: dict[str, Any]
+    ) -> None:
+        variables = {v["key"]: v["value"] for v in collection["variable"]}
+        assert "token" in variables
+        assert not variables["token"]
 
     def test_every_variable_used_is_defined(
         self, collection: dict[str, Any], items: list[dict[str, Any]]
@@ -101,6 +110,44 @@ class TestGeneratedCollection:
         # D-35 is sporadic and has no single-call assertion; D-24 and D-37 are
         # comparisons, asserted by the runner's invariants.
         assert {name.split(" ")[0] for name in unscripted} == {"D-24", "D-35", "D-37"}
+
+
+class TestWriteRequests:
+    @pytest.fixture
+    def write_items(self, publish_dir: Path) -> list[dict[str, Any]]:
+        built = build_postman.build_collection(
+            write_manifest(), WRITE_HEADINGS, publish_dir=publish_dir
+        )
+        # The synthetic manifest carries a gate, which leads the baseline folder.
+        return [i for i in _items(built["item"]) if i["name"] != "gate"]
+
+    def test_scaffolding_surrounds_the_probe_requests(
+        self, write_items: list[dict[str, Any]]
+    ) -> None:
+        assert [i["name"] for i in write_items] == [
+            "setup — create the codelist",
+            "deviation — replace it",
+            "teardown — delete the codelist",
+        ]
+
+    def test_a_body_is_sent_raw_with_tool_variables(
+        self, write_items: list[dict[str, Any]]
+    ) -> None:
+        body = write_items[1]["request"]["body"]
+        assert body["mode"] == "raw"
+        assert body["raw"] == (
+            '<str:Codelist agencyID="{{sandbox}}" id="PROBE_CL" '
+            'version="1.0.0-draft"/>\n'
+        )
+        assert body["options"] == {"raw": {"language": "xml"}}
+
+    def test_bearer_auth_reads_the_token_variable(
+        self, write_items: list[dict[str, Any]]
+    ) -> None:
+        assert write_items[1]["request"]["auth"] == {
+            "type": "bearer",
+            "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}],
+        }
 
 
 class TestBuilderErrorPaths:

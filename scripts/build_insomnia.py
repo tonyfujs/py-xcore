@@ -33,11 +33,14 @@ from _collection_tree import (
     Folder,
     Leaf,
     build_tree,
+    tool_environment,
 )
 from _probe_manifest import (
     API_DIR,
     DEVIATIONS_PATH,
+    PUBLISH_DIR,
     REPO_ROOT,
+    content_type,
     deviation_headings,
     load_manifest,
     query_for,
@@ -51,6 +54,10 @@ OUTPUT_PATH: Final[Path] = API_DIR / "insomnia" / "py-xcore-deviations.insomnia_
 #: Insomnia records a timestamp on export. Pinned so regenerating an unchanged
 #: manifest produces an unchanged file.
 EXPORT_DATE: Final[str] = "2026-01-01T00:00:00.000Z"
+
+#: What bearer auth sends: Insomnia fills it from the environment's `token`
+#: variable, which is committed empty.
+CREDENTIAL_TEMPLATE: Final[str] = "{{ _.token }}"
 
 
 def _oid(prefix: str, *parts: str) -> str:
@@ -113,6 +120,20 @@ def _request_resource(
     """Build one Insomnia request resource from a tree leaf."""
     request = leaf.request
     url = "{{ _.base_url }}" + _expand(str(request["path"]), environment)
+    body: dict[str, Any] = {}
+    if leaf.body is not None:
+        body = {
+            "mimeType": content_type(request) or "text/plain",
+            "text": _expand(leaf.body, environment),
+        }
+    authentication: dict[str, Any] = {}
+    if request.get("auth") == "bearer":
+        authentication = {
+            "type": "bearer",
+            "token": CREDENTIAL_TEMPLATE,
+            "prefix": "",
+            "disabled": False,
+        }
     return {
         "_id": _oid("req", leaf.scope, leaf.name),
         "_type": "request",
@@ -125,8 +146,8 @@ def _request_resource(
         "url": url,
         "parameters": _pairs(query_for(request), f"{leaf.scope}/{leaf.name}/q"),
         "headers": _pairs(request_headers(request), f"{leaf.scope}/{leaf.name}/h"),
-        "body": {},
-        "authentication": {},
+        "body": body,
+        "authentication": authentication,
         "preRequestScript": "",
         "afterResponseScript": leaf.script,
         "metaSortKey": sort_key,
@@ -188,13 +209,17 @@ def _flatten(
 
 
 def build_collection(
-    manifest: dict[str, Any], headings: dict[str, tuple[str, str]]
+    manifest: dict[str, Any],
+    headings: dict[str, tuple[str, str]],
+    *,
+    publish_dir: Path = PUBLISH_DIR,
 ) -> dict[str, Any]:
     """Build the whole Insomnia v4 export.
 
     Args:
         manifest: Parsed ``probes.yaml``.
         headings: Deviation id to ``(title, severity)`` from the register.
+        publish_dir: The folder request bodies are read from.
 
     Returns:
         The export document, ready to serialise.
@@ -203,7 +228,7 @@ def build_collection(
         ValueError: If the manifest and the register disagree on which ids
             exist, or if a probe carries a severity with no folder.
     """
-    environment = {str(k): str(v) for k, v in manifest["environment"].items()}
+    environment = tool_environment(manifest)
     workspace_id = _oid("wrk", "py-xcore-deviations")
     resources: list[dict[str, Any]] = [
         {
@@ -230,7 +255,7 @@ def build_collection(
             "metaSortKey": 0,
         },
     ]
-    for folder in build_tree(manifest, headings):
+    for folder in build_tree(manifest, headings, publish_dir=publish_dir):
         _flatten(folder, workspace_id, environment, resources)
     return {
         "_type": "export",
@@ -262,7 +287,7 @@ def main() -> int:
         return 1
 
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT_PATH.write_text(render(collection), encoding="utf-8")
+    OUTPUT_PATH.write_text(render(collection), encoding="utf-8", newline="\n")
 
     requests = sum(1 for item in collection["resources"] if item["_type"] == "request")
     print(

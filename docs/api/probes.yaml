@@ -19,7 +19,16 @@
 #   path      required, appended to base_url. {flow}, {labor}, ... expand.
 #   query     optional mapping of query parameter -> value, sent VERBATIM (a
 #             value that must arrive encoded, like %2B, is written encoded).
-#   method    optional, default GET. GET, HEAD and OPTIONS only.
+#   method    optional, default GET. GET, HEAD, OPTIONS, and the writes POST,
+#             PUT, PATCH, DELETE. A write is sent only by `make
+#             api-probe-writes`, with XCORE_TOKEN, and only when every agency
+#             it names is {sandbox} (scripts/_sandbox.py refuses anything else).
+#   body      optional; a file in docs/api/examples/publish/, sent as the body.
+#             {name} placeholders inside it expand like the path's. Set its
+#             Content-Type in `headers`. Printed commands read the committed
+#             file, so {sandbox} must be replaced by hand there.
+#   auth      optional; `bearer` sends Authorization: Bearer <XCORE_TOKEN>,
+#             shown as `Bearer ***` everywhere it is printed or committed.
 #   headers   optional mapping.
 #   padding   optional {param, length}, to build an over-long URI.
 #   fresh     optional; never serve this request from the runner's cache.
@@ -40,7 +49,12 @@
 #   length | contains}]), csv_distinct ({column: n}).
 #
 # Probe keys: `id`, `report` (what the developer report says: summary,
-# requires, refs, impact, fix), `requests`, optional `note`.
+# requires, refs, impact, fix), `requests`, optional `note`, and optional
+# `setup` / `teardown`: request lists run before and after `requests`
+# (teardown always, even after a failure). Each entry needs `name`, `path` and
+# the expected `status`, takes `method`, `body`, `auth` and `headers`, and
+# carries no observed/standard block -- it is scaffolding, not evidence. A probe
+# that needs a token is reported "skipped (needs token)" by `make api-probe`.
 #
 # WARNING: every generated request disables URL encoding. The service
 # validates path segments BEFORE percent-decoding (D-04), so letting a client
@@ -137,6 +151,10 @@ environment:
   # ~3.08 M observations. NEVER query it without a key, a c[...] filter or a
   # limit -- scripts/run_api_probes.py refuses to, and so should you.
   population: WB.DEC/DF_WDI_POPULATION/1.0
+  # The agency write probes create, change and delete artefacts under. Every
+  # write must name it and nothing else, and it may never be TN1, WB.DEC or
+  # SDMX. `make api-probe-cleanup` deletes anything left under it.
+  sandbox: PYXCORE_TEST
 
 # API-GATE-01. The first request of every run: if it does not return 200 with
 # this text in the body, the service is unreachable from here (off the World

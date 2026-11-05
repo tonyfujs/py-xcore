@@ -14,6 +14,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
@@ -21,8 +22,20 @@ import pytest
 import yaml
 
 from _probe_invariants import KINDS
-from _probe_manifest import METHODS, block_problems
+from _probe_manifest import (
+    AUTH_MODES,
+    METHODS,
+    block_problems,
+    expand,
+    group_requests,
+    is_write,
+    needs_token,
+    request_body,
+    scaffold_problems,
+)
+from _sandbox import PROTECTED_AGENCIES, check_write
 from tests.fixtures.fxtr_openapi import REPO_ROOT, SEVERITIES, deviation_entries
+from tests.fixtures.fxtr_probes import WRITE_HEADINGS, write_manifest
 from tests.test_openapi_contract import LIVE_CASES
 
 PROBES_PATH = REPO_ROOT / "docs" / "api" / "probes.yaml"
@@ -163,13 +176,78 @@ class TestManifestStructure:
         ]
         assert not dangling
 
-    def test_every_manifest_method_is_read_only(self, manifest: dict[str, Any]) -> None:
+    def _every_group(self, manifest: dict[str, Any]) -> list[dict[str, Any]]:
+        return [
+            *manifest["probes"],
+            *manifest["controls"],
+            *manifest["observations"],
+        ]
+
+    def test_every_manifest_method_is_known(self, manifest: dict[str, Any]) -> None:
         methods = {
             str(r.get("method", "GET"))
-            for _, requests in _all_groups(manifest)
-            for r in requests
+            for group in self._every_group(manifest)
+            for r in group_requests(group)
         }
         assert methods <= METHODS
+
+    def test_every_auth_value_is_known(self, manifest: dict[str, Any]) -> None:
+        unknown = [
+            r["name"]
+            for group in self._every_group(manifest)
+            for r in group_requests(group)
+            if r.get("auth") is not None and r["auth"] not in AUTH_MODES
+        ]
+        assert not unknown
+
+    def test_baseline_and_gate_are_anonymous_reads(
+        self, manifest: dict[str, Any]
+    ) -> None:
+        # They mirror `make contract` (LIVE_CASES) and run on every pass.
+        entries = [manifest["gate"], *manifest["baseline"]]
+        assert not [e["name"] for e in entries if needs_token(e)]
+
+    def test_no_invariant_needs_a_token(self, manifest: dict[str, Any]) -> None:
+        # Token-needing invariants are not supported yet (spec §4.2, slice 1).
+        offenders = [
+            spec["id"]
+            for spec in manifest["invariants"]
+            if any(needs_token(r) for r in spec.get("requests") or [])
+        ]
+        assert not offenders
+
+    def test_every_setup_and_teardown_entry_is_sound(
+        self, manifest: dict[str, Any]
+    ) -> None:
+        problems = [
+            problem
+            for group in self._every_group(manifest)
+            for stage in ("setup", "teardown")
+            for entry in group.get(stage) or []
+            for problem in scaffold_problems(f"{group['id']} / {stage}", entry)
+        ]
+        assert not problems, "\n".join(problems)
+
+    def test_the_sandbox_is_not_a_protected_agency(
+        self, manifest: dict[str, Any]
+    ) -> None:
+        sandbox = manifest["environment"]["sandbox"]
+        assert sandbox
+        assert sandbox not in PROTECTED_AGENCIES
+
+    def test_every_write_stays_inside_the_sandbox(
+        self, manifest: dict[str, Any]
+    ) -> None:
+        # The runner refuses these at send time; this refuses them offline.
+        environment = {str(k): str(v) for k, v in manifest["environment"].items()}
+        for group in self._every_group(manifest):
+            for request in filter(is_write, group_requests(group)):
+                check_write(
+                    str(request["method"]),
+                    expand(str(request["path"]), environment),
+                    request_body(request, environment),
+                    environment["sandbox"],
+                )
 
 
 class TestGeneratedCollection:
@@ -257,12 +335,73 @@ class TestRequestSettings:
         assert len(scripted) > 150
 
     @pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS"])
-    def test_only_read_only_methods_are_used(
+    def test_only_known_methods_are_used(
         self, requests: list[dict[str, Any]], method: str
     ) -> None:
-        # The service is read-only; a write verb in here would be a mistake.
-        assert {r["method"] for r in requests} <= {"GET", "HEAD", "OPTIONS"}
+        assert {r["method"] for r in requests} <= METHODS
         assert method in {r["method"] for r in requests}
+
+    def test_the_token_variable_is_committed_empty(
+        self, collection: dict[str, Any]
+    ) -> None:
+        environment = next(
+            r for r in collection["resources"] if r["_type"] == "environment"
+        )["data"]
+        assert "token" in environment
+        assert not environment["token"]
+
+
+class TestWriteRequests:
+    @pytest.fixture
+    def write_collection(
+        self, builder: ModuleType, publish_dir: Path
+    ) -> list[dict[str, Any]]:
+        built: dict[str, Any] = builder.build_collection(
+            write_manifest(), WRITE_HEADINGS, publish_dir=publish_dir
+        )
+        resources: list[dict[str, Any]] = built["resources"]
+        return resources
+
+    def _requests(self, resources: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        # The synthetic manifest carries a gate, which leads the baseline folder.
+        return [r for r in resources if r["_type"] == "request" and r["name"] != "gate"]
+
+    def test_scaffolding_surrounds_the_probe_requests(
+        self, write_collection: list[dict[str, Any]]
+    ) -> None:
+        names = [r["name"] for r in self._requests(write_collection)]
+        assert names == [
+            "setup — create the codelist",
+            "deviation — replace it",
+            "teardown — delete the codelist",
+        ]
+
+    def test_a_body_is_sent_with_tool_variables(
+        self, write_collection: list[dict[str, Any]]
+    ) -> None:
+        body = self._requests(write_collection)[1]["body"]
+        assert body == {
+            "mimeType": "application/vnd.sdmx.structure+xml;version=3.0.0",
+            "text": '<str:Codelist agencyID="{{ _.sandbox }}" id="PROBE_CL" '
+            'version="1.0.0-draft"/>\n',
+        }
+
+    def test_bearer_auth_reads_the_token_variable(
+        self, write_collection: list[dict[str, Any]]
+    ) -> None:
+        auth = self._requests(write_collection)[1]["authentication"]
+        assert (auth["type"], auth["token"]) == ("bearer", "{{ _.token }}")
+
+    def test_a_read_carries_no_authentication(
+        self, requests: list[dict[str, Any]]
+    ) -> None:
+        assert all(r["authentication"] == {} for r in requests)
+
+    def test_the_probe_folder_says_how_to_clean_up(
+        self, write_collection: list[dict[str, Any]]
+    ) -> None:
+        folder = next(r for r in write_collection if r["name"].startswith("D-01"))
+        assert "make api-probe-cleanup" in folder["description"]
 
 
 class TestBuilderErrorPaths:

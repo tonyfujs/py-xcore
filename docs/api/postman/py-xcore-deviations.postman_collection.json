@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "a2e06844-9267-5d0d-b384-a51eefeacf9c",
     "name": "py-xcore — xcore SDMX deviations",
-    "description": "Probes for every deviation in docs/api/DEVIATIONS.md, written for the xcore\nservice team. Each deviation folder says what is wrong, what SDMX requires and\nwhat to change; each request carries the equivalent curl command.\n\nEvery request has a test asserting what SDMX requires. On today's service the\ntests in folders 1-4 FAIL -- that is the point: a passing test is a fixed\ndeviation. Folders 0 and 5 should pass. Folder 6 lists other problems.\n\nThe service needs no authentication.\n\nDo not turn URL encoding back on. Every request disables it on purpose: the\nservice validates path segments before percent-decoding (D-04), so encoding\n`*`, `,` or `[` silently changes what is being tested -- usually to a 200 with\nzero rows.\n\nGenerated from docs/api/probes.yaml. Edits here are lost on the next build;\nchange the manifest instead.\n",
+    "description": "Probes for every deviation in docs/api/DEVIATIONS.md, written for the xcore\nservice team. Each deviation folder says what is wrong, what SDMX requires and\nwhat to change; each request carries the equivalent curl command.\n\nEvery request has a test asserting what SDMX requires. On today's service the\ntests in folders 1-4 FAIL -- that is the point: a passing test is a fixed\ndeviation. Folders 0 and 5 should pass. Folder 6 lists other problems.\n\nRead requests need no authentication. Write probes -- the folders with setup\nand teardown requests -- need a bearer token: put yours in the `token`\nenvironment variable. Never commit it, and never share an exported environment\nthat holds it. They only ever touch the sandbox agency (the `sandbox`\nvariable).\n\nDo not turn URL encoding back on. Every request disables it on purpose: the\nservice validates path segments before percent-decoding (D-04), so encoding\n`*`, `,` or `[` silently changes what is being tested -- usually to a 200 with\nzero rows.\n\nGenerated from docs/api/probes.yaml. Edits here are lost on the next build;\nchange the manifest instead.\n",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -25,6 +25,14 @@
     {
       "key": "population",
       "value": "WB.DEC/DF_WDI_POPULATION/1.0"
+    },
+    {
+      "key": "sandbox",
+      "value": "PYXCORE_TEST"
+    },
+    {
+      "key": "token",
+      "value": ""
     }
   ],
   "item": [
