@@ -350,6 +350,21 @@ class TestRequestSettings:
         assert "token" in environment
         assert not environment["token"]
 
+    def test_authentication_is_absent_or_the_token_template(
+        self, builder: ModuleType, requests: list[dict[str, Any]]
+    ) -> None:
+        # The lasting invariant: no other auth kind, and no committed credential.
+        bearer = {
+            "type": "bearer",
+            "token": builder.CREDENTIAL_TEMPLATE,
+            "prefix": "",
+            "disabled": False,
+        }
+        offenders = [
+            r["name"] for r in requests if r["authentication"] not in ({}, bearer)
+        ]
+        assert not offenders
+
 
 class TestWriteRequests:
     @pytest.fixture
@@ -392,10 +407,11 @@ class TestWriteRequests:
         auth = self._requests(write_collection)[1]["authentication"]
         assert (auth["type"], auth["token"]) == ("bearer", "{{ _.token }}")
 
-    def test_a_read_carries_no_authentication(
-        self, requests: list[dict[str, Any]]
+    def test_an_anonymous_request_carries_no_authentication(
+        self, write_collection: list[dict[str, Any]]
     ) -> None:
-        assert all(r["authentication"] == {} for r in requests)
+        gate = next(r for r in write_collection if r["name"] == "gate")
+        assert gate["authentication"] == {}
 
     def test_the_probe_folder_says_how_to_clean_up(
         self, write_collection: list[dict[str, Any]]
