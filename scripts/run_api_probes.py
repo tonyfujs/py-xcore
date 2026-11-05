@@ -174,6 +174,20 @@ class MissingTokenError(RuntimeError):
     """A request needs the user's token and the run has none."""
 
 
+class CleanupError(RuntimeError):
+    """The cleanup sweep could not confirm the sandbox is empty.
+
+    Attributes:
+        problems: What went wrong, one entry per refused listing or DELETE.
+        deleted: Every ``path -> status`` line for the DELETEs that were sent.
+    """
+
+    def __init__(self, problems: list[str], deleted: list[str]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = problems
+        self.deleted = deleted
+
+
 def redact(text: str, token: str | None) -> str:
     """Replace every occurrence of the token with ``***``.
 
@@ -833,54 +847,88 @@ def _artefacts(document: object, key: str) -> list[dict[str, Any]]:
     ]
 
 
+def _is_success(status: int | None) -> bool:
+    return status is not None and 200 <= status < 300
+
+
+def _sweep(
+    fetcher: Fetcher,
+    sandbox: str,
+    artefact_type: tuple[str, str],
+    deleted: list[str],
+    problems: list[str],
+) -> None:
+    """Delete every sandbox artefact of one type, noting what went wrong.
+
+    Lists ``/*/*``, not the bare agency: an omitted version resolves only the
+    latest one (D-04), so older versions would survive the sweep. The listing
+    still names the agency, which is what keeps it clear of the gateway's
+    wildcard rule (D-55).
+    """
+    kind, key = artefact_type
+    listing = fetcher.capture(
+        {
+            "name": f"cleanup — list {kind}",
+            "path": f"/structure/{kind}/{sandbox}/*/*",
+            "auth": "bearer",
+        }
+    )
+    status = listing.response.status
+    if status == 404:  # SDMX's "no results": nothing of this type is left
+        return
+    if status != 200:
+        problems.append(f"list {kind} -> {status}")
+        return
+    for artefact in _artefacts(listing.response.json(), key):
+        if artefact.get("agencyID") != sandbox:
+            continue
+        path = f"/structure/{kind}/{sandbox}/{artefact['id']}/{artefact['version']}"
+        done = fetcher.capture(
+            {
+                "name": f"cleanup — delete {path}",
+                "path": path,
+                "method": "DELETE",
+                "auth": "bearer",
+            }
+        )
+        deleted.append(f"{path} -> {done.response.status}")
+        if not _is_success(done.response.status):
+            problems.append(f"delete {path} -> {done.response.status}")
+
+
 def cleanup(fetcher: Fetcher) -> list[str]:
     """Delete every structure left under the sandbox agency.
 
     Visits :data:`CLEANUP_ORDER`, so nothing is deleted while something else
-    still references it. Each listing names the agency, because a full
-    wildcard can be blocked by the gateway (D-55). Running it twice is safe:
-    the second run finds nothing.
+    still references it, and lists every version of every artefact. A sweep
+    that returns has emptied the sandbox; one that cannot say so raises, so a
+    refused listing or DELETE is never mistaken for an empty sandbox. Either
+    way it is safe to run again: the next sweep lists what is left, and after a
+    complete one it sends no DELETE.
 
     Args:
         fetcher: A fetcher holding the user's token.
 
     Returns:
-        One ``path -> status`` line per DELETE sent.
+        One ``path -> status`` line per DELETE sent. Each is a 2xx, since any
+        other status raises.
 
     Raises:
         ValueError: If the environment defines no ``sandbox``.
         MissingTokenError: If the fetcher holds no token.
+        CleanupError: If a listing returned anything but 200 or 404, or a
+            DELETE returned anything but 2xx. The sweep still visits every
+            type first; the error carries every problem and every DELETE sent.
     """
     sandbox = fetcher.environment.get("sandbox")
     if not sandbox:
         raise ValueError("probes.yaml: the environment block defines no sandbox")
     deleted: list[str] = []
-    for artefact_type, key in CLEANUP_ORDER:
-        listing = fetcher.capture(
-            {
-                "name": f"cleanup — list {artefact_type}",
-                "path": f"/structure/{artefact_type}/{sandbox}",
-                "auth": "bearer",
-            }
-        )
-        if listing.response.status != 200:
-            continue
-        for artefact in _artefacts(listing.response.json(), key):
-            if artefact.get("agencyID") != sandbox:
-                continue
-            path = (
-                f"/structure/{artefact_type}/{sandbox}/"
-                f"{artefact['id']}/{artefact['version']}"
-            )
-            done = fetcher.capture(
-                {
-                    "name": f"cleanup — delete {path}",
-                    "path": path,
-                    "method": "DELETE",
-                    "auth": "bearer",
-                }
-            )
-            deleted.append(f"{path} -> {done.response.status}")
+    problems: list[str] = []
+    for artefact_type in CLEANUP_ORDER:
+        _sweep(fetcher, sandbox, artefact_type, deleted, problems)
+    if problems:
+        raise CleanupError(problems, deleted)
     return deleted
 
 
@@ -956,7 +1004,17 @@ def _report(date: str, *, writes: bool) -> int:
 
 def _cleanup(token: str | None) -> int:
     environment = {str(k): str(v) for k, v in load_manifest()["environment"].items()}
-    lines = cleanup(Fetcher(environment, EVIDENCE_DIR, token=token))
+    try:
+        lines = cleanup(Fetcher(environment, EVIDENCE_DIR, token=token))
+    except CleanupError as error:
+        for line in error.deleted:
+            print(line)
+        print(
+            f"error: cleanup incomplete: {error}. "
+            "Fix the cause and re-run make api-probe-cleanup.",
+            file=sys.stderr,
+        )
+        return 1
     for line in lines:
         print(line)
     sandbox = environment["sandbox"]

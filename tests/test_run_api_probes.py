@@ -16,6 +16,7 @@ from _probe_manifest import AUTH_DISPLAY, SKIPPED, Response, curl_argv, curl_dis
 from _sandbox import SandboxViolationError
 from run_api_probes import (
     Captured,
+    CleanupError,
     Fetcher,
     MissingTokenError,
     _confirm,
@@ -279,32 +280,46 @@ class TestRunWithoutCredential:
         assert results["run"]["writes"] is False
 
 
-class TestCleanup:
-    def _listing(self, artefacts: list[dict[str, str]], key: str) -> bytes:
-        return json.dumps({"data": {key: artefacts}}).encode()
+SANDBOX_BASE: str = "https://xcore.test/sdmx/structure"
 
+
+def _listing(artefacts: list[dict[str, str]], key: str) -> bytes:
+    return json.dumps({"data": {key: artefacts}}).encode()
+
+
+def _artefact(artefact_id: str, version: str = "1.0.0-draft") -> dict[str, str]:
+    return {"agencyID": "PYXCORE_TEST", "id": artefact_id, "version": version}
+
+
+def _sandbox_listing_url(artefact_type: str) -> str:
+    return f"{SANDBOX_BASE}/{artefact_type}/PYXCORE_TEST/*/*"
+
+
+def _fetcher_with_a_refused_delete() -> FakeFetcher:
+    """A fetcher whose sandbox holds one dataflow that refuses to be deleted."""
+    path = "/structure/dataflow/PYXCORE_TEST/PROBE_DF/1.0.0-draft"
+    bodies = {
+        ("GET", _sandbox_listing_url("dataflow")): _listing(
+            [_artefact("PROBE_DF")], "dataflows"
+        )
+    }
+    statuses = {("DELETE", f"https://xcore.test/sdmx{path}"): 409}
+    return FakeFetcher(ENVIRONMENT, token=CREDENTIAL, bodies=bodies, statuses=statuses)
+
+
+def _fetcher_with_a_refused_listing() -> FakeFetcher:
+    statuses = {("GET", _sandbox_listing_url("dataflow")): 401}
+    return FakeFetcher(ENVIRONMENT, token=CREDENTIAL, statuses=statuses)
+
+
+class TestCleanup:
     def test_cleanup_deletes_in_reference_order(self) -> None:
-        base = "https://xcore.test/sdmx/structure"
         bodies = {
-            ("GET", f"{base}/dataflow/PYXCORE_TEST"): self._listing(
-                [
-                    {
-                        "agencyID": "PYXCORE_TEST",
-                        "id": "PROBE_DF",
-                        "version": "1.0.0-draft",
-                    }
-                ],
-                "dataflows",
+            ("GET", _sandbox_listing_url("dataflow")): _listing(
+                [_artefact("PROBE_DF")], "dataflows"
             ),
-            ("GET", f"{base}/codelist/PYXCORE_TEST"): self._listing(
-                [
-                    {
-                        "agencyID": "PYXCORE_TEST",
-                        "id": "PROBE_CL",
-                        "version": "1.0.0-draft",
-                    }
-                ],
-                "codelists",
+            ("GET", _sandbox_listing_url("codelist")): _listing(
+                [_artefact("PROBE_CL")], "codelists"
             ),
         }
         fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, bodies=bodies)
@@ -313,13 +328,33 @@ class TestCleanup:
             "/structure/codelist/PYXCORE_TEST/PROBE_CL/1.0.0-draft -> 200",
         ]
 
+    def test_cleanup_lists_every_version_of_every_sandbox_artefact(self) -> None:
+        fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL)
+        cleanup(fetcher)
+        listed = [display[-1] for display, _ in fetcher.sent_requests]
+        assert listed == [
+            _sandbox_listing_url(kind)
+            for kind in ("dataflow", "datastructure", "codelist", "conceptscheme")
+        ]
+
+    def test_cleanup_deletes_every_listed_version(self) -> None:
+        bodies = {
+            ("GET", _sandbox_listing_url("codelist")): _listing(
+                [_artefact("PROBE_CL", "1.0.0-draft"), _artefact("PROBE_CL", "2.0.0")],
+                "codelists",
+            )
+        }
+        fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, bodies=bodies)
+        assert cleanup(fetcher) == [
+            "/structure/codelist/PYXCORE_TEST/PROBE_CL/1.0.0-draft -> 200",
+            "/structure/codelist/PYXCORE_TEST/PROBE_CL/2.0.0 -> 200",
+        ]
+
     def test_cleanup_ignores_other_agencies(self) -> None:
-        listing = self._listing(
+        listing = _listing(
             [{"agencyID": "TN1", "id": "MILLED_RICE", "version": "1.0"}], "dataflows"
         )
-        bodies = {
-            ("GET", "https://xcore.test/sdmx/structure/dataflow/PYXCORE_TEST"): listing
-        }
+        bodies = {("GET", _sandbox_listing_url("dataflow")): listing}
         fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, bodies=bodies)
         assert cleanup(fetcher) == []
 
@@ -328,9 +363,95 @@ class TestCleanup:
         assert cleanup(fetcher) == []
         assert set(fetcher.methods_sent) == {"GET"}
 
+    def test_cleanup_treats_a_404_listing_as_empty(self) -> None:
+        statuses = {("GET", _sandbox_listing_url("dataflow")): 404}
+        fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, statuses=statuses)
+        assert cleanup(fetcher) == []
+
     def test_cleanup_needs_a_credential(self) -> None:
         with pytest.raises(MissingTokenError):
             cleanup(FakeFetcher(ENVIRONMENT))
+
+
+class TestCleanupFailures:
+    @pytest.mark.parametrize("status", [401, 403, 500])
+    def test_cleanup_raises_when_a_listing_is_refused(self, status: int) -> None:
+        statuses = {("GET", _sandbox_listing_url("dataflow")): status}
+        fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, statuses=statuses)
+        with pytest.raises(CleanupError, match=f"list dataflow -> {status}"):
+            cleanup(fetcher)
+
+    def test_cleanup_goes_on_listing_after_a_refused_listing(self) -> None:
+        statuses = {("GET", _sandbox_listing_url("dataflow")): 401}
+        fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, statuses=statuses)
+        with pytest.raises(CleanupError):
+            cleanup(fetcher)
+        assert len(fetcher.sent_requests) == 4
+
+    def test_cleanup_raises_when_a_delete_is_refused(self) -> None:
+        with pytest.raises(CleanupError, match=r"PROBE_DF/1\.0\.0-draft -> 409"):
+            cleanup(_fetcher_with_a_refused_delete())
+
+    def test_cleanup_error_keeps_the_delete_it_sent(self) -> None:
+        with pytest.raises(CleanupError) as caught:
+            cleanup(_fetcher_with_a_refused_delete())
+        assert caught.value.deleted == [
+            "/structure/dataflow/PYXCORE_TEST/PROBE_DF/1.0.0-draft -> 409"
+        ]
+
+    def test_cleanup_error_message_joins_the_problems(self) -> None:
+        error = CleanupError(["list dataflow -> 401", "list codelist -> 500"], [])
+        assert str(error) == "list dataflow -> 401; list codelist -> 500"
+
+    def test_cleanup_error_keeps_the_problems(self) -> None:
+        error = CleanupError(["list dataflow -> 401"], ["/structure/x -> 200"])
+        assert error.problems == ["list dataflow -> 401"]
+
+
+def _route_cleanup(monkeypatch: pytest.MonkeyPatch, fetcher: FakeFetcher) -> None:
+    """Make ``main(["cleanup"])`` sweep through ``fetcher`` instead of curl."""
+
+    def factory(
+        environment: dict[str, str], evidence: Path, *, token: str | None = None
+    ) -> FakeFetcher:
+        return fetcher
+
+    monkeypatch.setattr("run_api_probes.load_manifest", write_manifest)
+    monkeypatch.setattr("run_api_probes.Fetcher", factory)
+    monkeypatch.setenv("XCORE_TOKEN", CREDENTIAL)
+
+
+class TestCleanupCommand:
+    def test_main_cleanup_exits_zero_when_the_sandbox_is_empty(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _route_cleanup(monkeypatch, FakeFetcher(ENVIRONMENT, token=CREDENTIAL))
+        assert main(["cleanup"]) == 0
+
+    def test_main_cleanup_exits_one_when_it_is_incomplete(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _route_cleanup(monkeypatch, _fetcher_with_a_refused_listing())
+        assert main(["cleanup"]) == 1
+
+    def test_main_cleanup_explains_an_incomplete_sweep(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _route_cleanup(monkeypatch, _fetcher_with_a_refused_listing())
+        main(["cleanup"])
+        assert capsys.readouterr().err == (
+            "error: cleanup incomplete: list dataflow -> 401. "
+            "Fix the cause and re-run make api-probe-cleanup.\n"
+        )
+
+    def test_main_cleanup_still_prints_the_deletes_it_sent(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _route_cleanup(monkeypatch, _fetcher_with_a_refused_delete())
+        main(["cleanup"])
+        assert capsys.readouterr().out == (
+            "/structure/dataflow/PYXCORE_TEST/PROBE_DF/1.0.0-draft -> 409\n"
+        )
 
 
 class TestMain:
