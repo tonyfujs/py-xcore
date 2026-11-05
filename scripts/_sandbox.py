@@ -46,6 +46,14 @@ URN_RE: Final[re.Pattern[str]] = re.compile(
     r"urn:sdmx:org\.sdmx\.infomodel\.[\w.]+=([^:\s\"'<>]+):"
 )
 
+#: A usable sandbox agency: a dotted SDMX agency id with no wildcard or operator.
+SANDBOX_RE: Final[re.Pattern[str]] = re.compile(
+    r"[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z][A-Za-z0-9_-]*)*"
+)
+
+#: Path characters a client may normalise or decode into a different target.
+AMBIGUOUS_PATH_CHARS: Final[frozenset[str]] = frozenset("%;\\")
+
 
 class SandboxViolationError(ValueError):
     """A write would touch something outside the sandbox agency."""
@@ -82,10 +90,28 @@ def path_agency(path: str) -> str | None:
     return None
 
 
+def _is_ambiguous_path(path: str) -> bool:
+    """Whether a path could be normalised or decoded into another target."""
+    stripped = path.split("?", 1)[0].strip("/")
+    if not stripped:
+        return False
+    segments = stripped.split("/")
+    if "" in segments or "." in segments or ".." in segments:
+        return True
+    return any(char in AMBIGUOUS_PATH_CHARS for char in stripped)
+
+
 def _csv_agencies(text: str) -> set[str]:
-    rows = list(csv.reader(io.StringIO(text.lstrip(BOM))))
-    if not rows or "STRUCTURE_ID" not in rows[0]:
+    """Return the agencies in the ``STRUCTURE_ID`` column of an SDMX-CSV body."""
+    first_line = text.lstrip(BOM).split("\n", 1)[0]
+    if "STRUCTURE_ID" not in first_line:
         return set()
+    try:
+        rows = list(csv.reader(io.StringIO(text.lstrip(BOM))))
+    except csv.Error as error:
+        raise SandboxViolationError(
+            f"the CSV body cannot be parsed, so its targets are unknown: {error}"
+        ) from error
     column = rows[0].index("STRUCTURE_ID")
     return {row[column].split(":", 1)[0] for row in rows[1:] if len(row) > column}
 
@@ -99,6 +125,9 @@ def body_agencies(body: bytes) -> set[str]:
     Returns:
         Agencies from ``agencyID`` attributes and fields, from SDMX URNs, and
         from the ``STRUCTURE_ID`` column of an SDMX-CSV body.
+
+    Raises:
+        SandboxViolationError: If the body is SDMX-CSV and cannot be parsed.
     """
     text = body.decode("utf-8", "replace")
     return (
@@ -117,12 +146,34 @@ def write_targets(path: str, body: bytes | None) -> set[str]:
 
     Returns:
         The agencies named. Empty when the target cannot be determined.
+
+    Raises:
+        SandboxViolationError: If the body is SDMX-CSV and cannot be parsed.
     """
     targets = body_agencies(body) if body else set()
     agency = path_agency(path)
     if agency is not None:
         targets.add(agency)
     return targets
+
+
+def _check_sandbox(sandbox: str | None) -> str:
+    """Return the sandbox agency if it may be written to, else raise."""
+    if not sandbox:
+        raise SandboxViolationError(
+            "no sandbox agency is configured; refusing every write"
+        )
+    if not SANDBOX_RE.fullmatch(sandbox):
+        raise SandboxViolationError(
+            f"{sandbox!r} is not a valid sandbox agency; "
+            "no valid sandbox means refusing every write"
+        )
+    if sandbox in PROTECTED_AGENCIES:
+        raise SandboxViolationError(
+            f"the sandbox {sandbox!r} is a protected agency; "
+            "the read evidence depends on it"
+        )
+    return sandbox
 
 
 def check_write(
@@ -142,29 +193,25 @@ def check_write(
         sandbox: The sandbox agency from the manifest's environment block.
 
     Raises:
-        SandboxViolationError: If no sandbox is configured, the sandbox is a
-            protected agency, the write's target cannot be determined, or the
-            write names any agency other than the sandbox.
+        SandboxViolationError: If no valid sandbox is configured, the sandbox is
+            a protected agency, the path is ambiguous, the write's target cannot
+            be determined, or the write names any agency other than the sandbox.
     """
     if not is_write_method(method):
         return
-    if not sandbox:
+    agency = _check_sandbox(sandbox)
+    if _is_ambiguous_path(path):
         raise SandboxViolationError(
-            "no sandbox agency is configured; refusing every write"
-        )
-    if sandbox in PROTECTED_AGENCIES:
-        raise SandboxViolationError(
-            f"the sandbox {sandbox!r} is a protected agency; "
-            "the read evidence depends on it"
+            f"{method} {path}: ambiguous path; cannot tell what this write "
+            "targets, refusing it"
         )
     targets = write_targets(path, body)
     if not targets:
         raise SandboxViolationError(
             f"{method} {path}: cannot tell what this write targets; refusing it"
         )
-    outside = sorted(target for target in targets if target != sandbox)
+    outside = sorted(target for target in targets if target != agency)
     if outside:
         raise SandboxViolationError(
-            f"{method} {path}: targets {outside}, "
-            f"outside the sandbox agency {sandbox!r}"
+            f"{method} {path}: targets {outside}, outside the sandbox agency {agency!r}"
         )

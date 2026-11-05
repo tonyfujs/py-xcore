@@ -122,3 +122,65 @@ class TestCheckWrite:
     def test_check_write_refuses_a_protected_sandbox(self, agency: str) -> None:
         with pytest.raises(SandboxViolationError, match="protected"):
             check_write("POST", f"/structure/codelist/{agency}/X/1.0", None, agency)
+
+    @pytest.mark.parametrize("sandbox", ["*", "PYXCORE_TEST+TN1", "PY XCORE"])
+    def test_check_write_refuses_an_invalid_sandbox(self, sandbox: str) -> None:
+        with pytest.raises(SandboxViolationError, match="no valid sandbox"):
+            check_write("DELETE", "/structure/codelist/*/*/*", None, sandbox)
+
+    def test_check_write_refuses_a_parent_segment(self) -> None:
+        with pytest.raises(SandboxViolationError, match="ambiguous path"):
+            check_write(
+                "DELETE",
+                "/structure/codelist/PYXCORE_TEST/../TN1/X/1.0",
+                None,
+                SANDBOX,
+            )
+
+    def test_check_write_refuses_an_empty_interior_segment(self) -> None:
+        with pytest.raises(SandboxViolationError, match="ambiguous path"):
+            check_write("DELETE", "/structure//PYXCORE_TEST/TN1/X/1.0", None, SANDBOX)
+
+    def test_check_write_refuses_a_percent_encoded_parent_segment(self) -> None:
+        with pytest.raises(SandboxViolationError, match="ambiguous path"):
+            check_write(
+                "DELETE",
+                "/structure/codelist/PYXCORE_TEST/%2E%2E/TN1/X/1.0",
+                None,
+                SANDBOX,
+            )
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/structure/codelist/PYXCORE_TEST;TN1/X/1.0",
+            "/structure/codelist/PYXCORE_TEST\\..\\TN1/X/1.0",
+        ],
+    )
+    def test_check_write_refuses_a_path_with_separator_characters(
+        self, path: str
+    ) -> None:
+        with pytest.raises(SandboxViolationError, match="ambiguous path"):
+            check_write("DELETE", path, None, SANDBOX)
+
+    def test_check_write_allows_a_normal_sandbox_delete(self) -> None:
+        check_write(
+            "DELETE", "/structure/codelist/PYXCORE_TEST/PROBE_CL/1.0.0", None, SANDBOX
+        )
+
+    def test_check_write_allows_a_sandbox_path_with_a_trailing_slash(self) -> None:
+        check_write("POST", "/structure/", CODELIST_XML, SANDBOX)
+
+    def test_check_write_allows_a_large_structure_xml_body(self) -> None:
+        body = CODELIST_XML * 2700
+        assert len(body) > 200_000
+        check_write("POST", "/structure", body, SANDBOX)
+
+    def test_check_write_refuses_a_csv_body_that_cannot_be_parsed(self) -> None:
+        body = b"STRUCTURE,STRUCTURE_ID\n" + b"x" * 200_000
+        with pytest.raises(SandboxViolationError, match="CSV body cannot be parsed"):
+            check_write("POST", "/vendor/upload", body, SANDBOX)
+
+    def test_check_write_allows_an_xml_body_with_a_bare_carriage_return(self) -> None:
+        body = b"<a>x\ry</a>" + CODELIST_XML
+        check_write("POST", "/structure", body, SANDBOX)
