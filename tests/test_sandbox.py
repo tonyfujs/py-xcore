@@ -30,6 +30,8 @@ class TestPathAgency:
             ("/data/dataflow/TN1/MILLED_RICE/1.0", "TN1"),
             ("/structure/codelist/*/*/*", "*"),
             ("/structure/codelist/PYXCORE_TEST?detail=full", "PYXCORE_TEST"),
+            ("/Structure/codelist/TN1/CL_X/1.0", "TN1"),
+            ("/DATA/dataflow/TN1/MILLED_RICE/1.0", "TN1"),
             ("/structure", None),
             ("/structure/codelist", None),
             ("/vendor/upload", None),
@@ -62,6 +64,19 @@ class TestWriteTargets:
             b'Dataflow=WB.DEC:DF_WDI_LABOR(1.0)"}}'
         )
         assert write_targets("/vendor/upload", body) == {"WB.DEC"}
+
+    def test_write_targets_reads_a_flow_ref_agency(self) -> None:
+        assert write_targets("/data/TN1,MILLED_RICE,1.0", None) == {"TN1"}
+
+    def test_write_targets_keeps_the_third_segment_beside_a_flow_ref(self) -> None:
+        # The third-segment rule still reads `all`: an unknown target, refused.
+        path = "/data/TN1,MILLED_RICE,1.0/all"
+        assert write_targets(path, None) == {"TN1", "all"}
+
+    def test_write_targets_ignores_a_comma_outside_data_and_availability(
+        self,
+    ) -> None:
+        assert write_targets("/vendor/TN1,X", None) == set()
 
     def test_write_targets_combines_path_and_body(self) -> None:
         assert write_targets("/structure/codelist/TN1/X/1.0", CODELIST_XML) == {
@@ -184,3 +199,86 @@ class TestCheckWrite:
     def test_check_write_allows_an_xml_body_with_a_bare_carriage_return(self) -> None:
         body = b"<a>x\ry</a>" + CODELIST_XML
         check_write("POST", "/structure", body, SANDBOX)
+
+
+SANDBOX_CSV = b"STRUCTURE,STRUCTURE_ID,ACTION\ndataflow,PYXCORE_TEST:PROBE_DF(1.0),I\n"
+
+
+class TestCheckWriteMisses:
+    """Writes that once passed the guard, each now refused for its own reason."""
+
+    def test_check_write_reads_the_agency_of_a_capitalised_resource(self) -> None:
+        # Express routes case-insensitively: /Structure reaches /structure.
+        with pytest.raises(SandboxViolationError, match=r"targets \['TN1'\]"):
+            check_write(
+                "PUT", "/Structure/codelist/TN1/CL_X/1.0", CODELIST_XML, SANDBOX
+            )
+
+    def test_check_write_reads_the_agency_of_a_flow_ref(self) -> None:
+        with pytest.raises(SandboxViolationError, match=r"targets \['TN1'\]"):
+            check_write("POST", "/data/TN1,MILLED_RICE,1.0", SANDBOX_CSV, SANDBOX)
+
+    def test_check_write_reads_the_agency_of_an_availability_flow_ref(self) -> None:
+        with pytest.raises(SandboxViolationError, match=r"targets \['TN1'\]"):
+            check_write("POST", "/availability/TN1,MILLED_RICE", SANDBOX_CSV, SANDBOX)
+
+    def test_check_write_allows_a_flow_ref_naming_the_sandbox(self) -> None:
+        check_write("POST", "/data/PYXCORE_TEST,PROBE_DF,1.0", SANDBOX_CSV, SANDBOX)
+
+    def test_check_write_refuses_a_utf16_body(self) -> None:
+        body = '<str:Codelist agencyID="TN1" id="X" version="1.0"/>'.encode("utf-16")
+        with pytest.raises(SandboxViolationError, match="cannot read the body"):
+            check_write("PUT", "/structure/codelist/PYXCORE_TEST/X/1.0", body, SANDBOX)
+
+    def test_check_write_refuses_a_utf16_body_without_a_byte_order_mark(self) -> None:
+        # Pure ASCII in UTF-16-LE is valid UTF-8, one NUL after every letter.
+        body = '<str:Codelist agencyID="TN1"/>'.encode("utf-16-le")
+        with pytest.raises(SandboxViolationError, match="cannot read the body"):
+            check_write("PUT", "/structure/codelist/PYXCORE_TEST/X/1.0", body, SANDBOX)
+
+    def test_check_write_reads_a_body_with_a_utf8_byte_order_mark(self) -> None:
+        body = b"\xef\xbb\xbf" + CODELIST_XML.replace(b"PYXCORE_TEST", b"TN1")
+        with pytest.raises(SandboxViolationError, match=r"targets \['TN1'\]"):
+            check_write("POST", "/structure", body, SANDBOX)
+
+    def test_check_write_reads_an_agency_id_in_any_case(self) -> None:
+        body = b'{"data": {"codelists": [{"agencyId": "TN1", "id": "X"}]}}'
+        with pytest.raises(SandboxViolationError, match=r"targets \['TN1'\]"):
+            check_write("PUT", "/structure/codelist/PYXCORE_TEST/X/1.0", body, SANDBOX)
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/structure/codelist/PYXCORE_TEST/TN1/1.0",
+            "/vendor/upload/WB.DEC",
+            "/structure/codelist/PYXCORE_TEST/X/1.0+SDMX",
+            "/data/dataflow/PYXCORE_TEST/X/1.0/sdmx",
+            "/vendor/PYXCORE_TEST:TN1(1.0)",
+        ],
+    )
+    def test_check_write_refuses_a_path_naming_a_protected_agency(
+        self, path: str
+    ) -> None:
+        with pytest.raises(SandboxViolationError, match="names the protected agency"):
+            check_write("POST", path, CODELIST_XML, SANDBOX)
+
+    def test_check_write_refuses_a_csv_header_with_no_exact_structure_id(
+        self,
+    ) -> None:
+        body = b"STRUCTURE,STRUCTURE_IDS,ACTION\ndataflow,TN1:MILLED_RICE(1.0),I\n"
+        with pytest.raises(SandboxViolationError, match="no STRUCTURE_ID column"):
+            check_write("POST", "/vendor/upload", body, SANDBOX)
+
+    def test_check_write_refuses_a_lower_case_csv_header(self) -> None:
+        body = b"structure,structure_id,action\ndataflow,TN1:MILLED_RICE(1.0),I\n"
+        with pytest.raises(SandboxViolationError, match="no STRUCTURE_ID column"):
+            check_write("POST", "/data/dataflow/PYXCORE_TEST/X/1.0", body, SANDBOX)
+
+
+class TestProtectedAgencies:
+    def test_check_write_refuses_a_protected_sandbox_in_any_case(self) -> None:
+        with pytest.raises(SandboxViolationError, match="protected"):
+            check_write("POST", "/structure/codelist/tn1/X/1.0", None, "tn1")
+
+    def test_protected_agencies_are_the_read_evidence_agencies(self) -> None:
+        assert {"TN1", "WB.DEC", "SDMX"} == PROTECTED_AGENCIES

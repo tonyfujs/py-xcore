@@ -7,10 +7,14 @@ sending, so there is one rule, enforced in one place:
 
 A write may be sent only when it names at least one target, and every target
 it names is the sandbox agency. Targets are read from the path (the agency
-segment of ``/structure``, ``/data`` and similar paths) and from the body
-(``agencyID`` attributes and fields, SDMX-CSV ``STRUCTURE_ID`` values, SDMX
-URNs). A write whose target cannot be determined is refused. The guard fails
-closed, so a mistyped probe can never reach real data.
+segment of ``/structure``, ``/data`` and similar paths, the resource matched in
+any case as the service routes it, and the agency of a
+``/data/{agency},{id},{version}`` flowRef) and from the body (``agencyID``
+attributes and fields in any case, SDMX-CSV ``STRUCTURE_ID`` values, SDMX
+URNs). A write whose target cannot be determined, or whose body cannot be read,
+is refused. And whatever else a write names, a path that mentions a protected
+agency anywhere is refused. The guard fails closed, so a mistyped probe can
+never reach real data.
 """
 
 from __future__ import annotations
@@ -33,10 +37,19 @@ AGENCY_SEGMENT_RESOURCES: Final[frozenset[str]] = frozenset(
     {"structure", "data", "availability", "schema", "metadata"}
 )
 
-#: ``agencyID="X"`` (SDMX-ML) and ``"agencyID": "X"`` (SDMX-JSON).
+#: Resources whose second segment may be an SDMX 2.1 flowRef,
+#: ``{agency},{id},{version}``, as in ``/data/TN1,MILLED_RICE,1.0``.
+FLOW_REF_RESOURCES: Final[frozenset[str]] = frozenset({"data", "availability"})
+
+#: ``agencyID="X"`` (SDMX-ML) and ``"agencyID": "X"`` (SDMX-JSON), in any case.
 AGENCY_ID_RE: Final[re.Pattern[str]] = re.compile(
-    r"""agencyID["']?\s*[:=]\s*["']([^"']*)["']"""
+    r"""agencyID["']?\s*[:=]\s*["']([^"']*)["']""", re.IGNORECASE
 )
+
+#: What the protected-agency backstop splits a path on: the path separator, the
+#: flowRef and multi-value separators, the ``agency:id(version)`` separators of
+#: a reference, and the query-string separators.
+PATH_PARTS_RE: Final[re.Pattern[str]] = re.compile(r"[/,+:()?&=]")
 
 #: The byte-order mark some tools prepend to a CSV file.
 BOM: Final[str] = chr(0xFEFF)
@@ -81,13 +94,43 @@ def path_agency(path: str) -> str | None:
 
     Returns:
         The third segment of a ``/structure``, ``/data``, ``/availability``,
-        ``/schema`` or ``/metadata`` path, verbatim (so a wildcard comes back
-        as ``*``), or ``None`` when the path has no agency segment.
+        ``/schema`` or ``/metadata`` path (the resource matched in any case),
+        verbatim (so a wildcard comes back as ``*``), or ``None`` when the path
+        has no agency segment.
     """
-    segments = path.split("?", 1)[0].strip("/").split("/")
-    if segments[0] in AGENCY_SEGMENT_RESOURCES and len(segments) > 2:
+    segments = _segments(path)
+    if segments[0].lower() in AGENCY_SEGMENT_RESOURCES and len(segments) > 2:
         return segments[2]
     return None
+
+
+def _segments(path: str) -> list[str]:
+    """Split a path into its segments, ignoring any query string."""
+    return path.split("?", 1)[0].strip("/").split("/")
+
+
+def _flow_ref_agency(path: str) -> str | None:
+    """Return the agency of a ``/data/{agency},{id},{version}`` flowRef."""
+    segments = _segments(path)
+    if (
+        segments[0].lower() in FLOW_REF_RESOURCES
+        and len(segments) > 1
+        and "," in segments[1]
+    ):
+        return segments[1].split(",", 1)[0]
+    return None
+
+
+def _path_agencies(path: str) -> set[str]:
+    """Return every agency a path names: its agency segment and its flowRef."""
+    found = (path_agency(path), _flow_ref_agency(path))
+    return {agency for agency in found if agency is not None}
+
+
+def _protected_in_path(path: str) -> list[str]:
+    """Return the protected agencies a path mentions anywhere, in any case."""
+    parts = {part.upper() for part in PATH_PARTS_RE.split(path)}
+    return sorted(parts & PROTECTED_AGENCIES)
 
 
 def _is_ambiguous_path(path: str) -> bool:
@@ -102,18 +145,47 @@ def _is_ambiguous_path(path: str) -> bool:
 
 
 def _csv_agencies(text: str) -> set[str]:
-    """Return the agencies in the ``STRUCTURE_ID`` column of an SDMX-CSV body."""
-    first_line = text.lstrip(BOM).split("\n", 1)[0]
-    if "STRUCTURE_ID" not in first_line:
+    """Return the agencies in the ``STRUCTURE_ID`` column of an SDMX-CSV body.
+
+    A first line that mentions ``STRUCTURE_ID``, in any case, marks the body as
+    SDMX-CSV. Its header must then hold a field that is exactly
+    ``STRUCTURE_ID``, or the column the service reads cannot be known.
+    """
+    text = text.lstrip(BOM)
+    if "STRUCTURE_ID" not in text.split("\n", 1)[0].upper():
         return set()
     try:
-        rows = list(csv.reader(io.StringIO(text.lstrip(BOM))))
+        rows = list(csv.reader(io.StringIO(text)))
     except csv.Error as error:
         raise SandboxViolationError(
             f"the CSV body cannot be parsed, so its targets are unknown: {error}"
         ) from error
+    if "STRUCTURE_ID" not in rows[0]:
+        raise SandboxViolationError(
+            "the CSV header has no STRUCTURE_ID column, so its targets are "
+            f"unknown: {rows[0]!r}"
+        )
     column = rows[0].index("STRUCTURE_ID")
     return {row[column].split(":", 1)[0] for row in rows[1:] if len(row) > column}
+
+
+def _body_text(body: bytes) -> str:
+    """Decode a body as UTF-8, a leading byte-order mark allowed, strictly.
+
+    A NUL byte is refused too: UTF-16 text without a byte-order mark is valid
+    UTF-8 (one NUL after every ASCII letter), and would hide every agency.
+    """
+    try:
+        text = body.decode("utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise SandboxViolationError(
+            f"cannot read the body, so its targets are unknown: {error}"
+        ) from error
+    if "\x00" in text:
+        raise SandboxViolationError(
+            "cannot read the body, so its targets are unknown: it holds NUL bytes"
+        )
+    return text
 
 
 def body_agencies(body: bytes) -> set[str]:
@@ -127,9 +199,10 @@ def body_agencies(body: bytes) -> set[str]:
         from the ``STRUCTURE_ID`` column of an SDMX-CSV body.
 
     Raises:
-        SandboxViolationError: If the body is SDMX-CSV and cannot be parsed.
+        SandboxViolationError: If the body is not UTF-8 text, or is SDMX-CSV
+            and cannot be parsed or has no exact ``STRUCTURE_ID`` column.
     """
-    text = body.decode("utf-8", "replace")
+    text = _body_text(body)
     return (
         set(AGENCY_ID_RE.findall(text))
         | set(URN_RE.findall(text))
@@ -145,16 +218,15 @@ def write_targets(path: str, body: bytes | None) -> set[str]:
         body: The body as it will be sent, or ``None``.
 
     Returns:
-        The agencies named. Empty when the target cannot be determined.
+        The agencies named: the path's agency segment and flowRef agency, and
+        every agency in the body. Empty when the target cannot be determined.
 
     Raises:
-        SandboxViolationError: If the body is SDMX-CSV and cannot be parsed.
+        SandboxViolationError: If the body is not UTF-8 text, or is SDMX-CSV
+            and cannot be parsed or has no exact ``STRUCTURE_ID`` column.
     """
     targets = body_agencies(body) if body else set()
-    agency = path_agency(path)
-    if agency is not None:
-        targets.add(agency)
-    return targets
+    return targets | _path_agencies(path)
 
 
 def _check_sandbox(sandbox: str | None) -> str:
@@ -168,7 +240,7 @@ def _check_sandbox(sandbox: str | None) -> str:
             f"{sandbox!r} is not a valid sandbox agency; "
             "no valid sandbox means refusing every write"
         )
-    if sandbox in PROTECTED_AGENCIES:
+    if sandbox.upper() in PROTECTED_AGENCIES:
         raise SandboxViolationError(
             f"the sandbox {sandbox!r} is a protected agency; "
             "the read evidence depends on it"
@@ -181,8 +253,9 @@ def check_write(
 ) -> None:
     """Refuse a write that could touch anything outside the sandbox agency.
 
-    Reads pass unchecked. A write passes only if it names at least one target
-    and every target is the sandbox agency.
+    Reads pass unchecked. A write passes only if it names at least one target,
+    every target is the sandbox agency, and its path mentions no protected
+    agency anywhere.
 
     Args:
         method: The HTTP method.
@@ -194,8 +267,9 @@ def check_write(
 
     Raises:
         SandboxViolationError: If no valid sandbox is configured, the sandbox is
-            a protected agency, the path is ambiguous, the write's target cannot
-            be determined, or the write names any agency other than the sandbox.
+            a protected agency, the path is ambiguous, the body cannot be read,
+            the write's target cannot be determined, the write names any agency
+            other than the sandbox, or the path mentions a protected agency.
     """
     if not is_write_method(method):
         return
@@ -214,4 +288,10 @@ def check_write(
     if outside:
         raise SandboxViolationError(
             f"{method} {path}: targets {outside}, outside the sandbox agency {agency!r}"
+        )
+    protected = _protected_in_path(path)
+    if protected:
+        raise SandboxViolationError(
+            f"{method} {path}: names the protected agency {protected[0]!r}; "
+            "refusing it, whatever else it names"
         )
