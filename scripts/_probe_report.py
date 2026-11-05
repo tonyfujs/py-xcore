@@ -20,7 +20,7 @@ import re
 from collections import Counter
 from typing import Any, Final
 
-from _probe_manifest import describe_block
+from _probe_manifest import SKIPPED, describe_block
 
 GITHUB: Final[str] = "https://github.com/tonyfujs/py-xcore/blob/main"
 
@@ -38,12 +38,17 @@ VERDICTS: Final[dict[str, str]] = {
     "not reproduced": "**not reproduced** — appears fixed",
     "not assessed": "not observable in a single run",
     "error": "could not be tested (transport error)",
+    SKIPPED: "skipped — needs a token (`make api-probe-writes`)",
 }
 
 HOW_TO_REPRODUCE: Final[str] = """\
-Every request is a plain, anonymous `GET` (or `HEAD`/`OPTIONS`) — no
-credentials. The service is reachable only from the World Bank network; off it,
-every path answers `404`.
+Read requests are plain, anonymous `GET`s (or `HEAD`/`OPTIONS`) — no
+credentials. Write probes (`POST`, `PUT`, `PATCH`, `DELETE`) need a bearer token,
+run only with `make api-probe-writes`, and touch nothing outside the sandbox
+agency. Their commands show the token as `***` and read the body from the
+committed file under `docs/api/examples/publish/`, where `{sandbox}` stands for
+the sandbox agency id. The service is reachable only from the World Bank
+network; off it, every path answers `404`.
 
 - **curl.** Each issue lists the exact commands this run executed (minus `-sS`,
   output files and the user agent). They work as printed in bash, zsh and
@@ -198,8 +203,10 @@ def _summary(
     lines = ["## Summary", "", "| Severity | Issues | Meaning |", "|---|---|---|"]
     for severity, meaning in SEVERITIES.items():
         lines.append(f"| **{severity}** | {counts.get(severity, 0)} | {meaning} |")
-    total = len(verdicts)
-    reproduced = sum(1 for v in verdicts.values() if v in ("reproduced", "changed"))
+    skipped = sum(1 for v in verdicts.values() if v == SKIPPED)
+    assessed = {k: v for k, v in verdicts.items() if v != SKIPPED}
+    total = len(assessed)
+    reproduced = sum(1 for v in assessed.values() if v in ("reproduced", "changed"))
     lines += [
         "",
         f"{reproduced} of {total} registered issues reproduced on this run"
@@ -207,13 +214,19 @@ def _summary(
             "; "
             + ", ".join(
                 f"{k} {v}"
-                for k, v in sorted(verdicts.items())
+                for k, v in sorted(assessed.items())
                 if v not in ("reproduced", "changed")
             )
             if reproduced < total
             else ""
         )
-        + ". Any verdict other than a plain reproduction is re-checked on two "
+        + "."
+        + (
+            f" Not run without a token: {skipped} (`make api-probe-writes`)."
+            if skipped
+            else ""
+        )
+        + " Any verdict other than a plain reproduction is re-checked on two "
         "further passes before it is reported.",
         "",
         "### Where to start",

@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from _probe_manifest import SKIPPED
 from _probe_report import render
 from tests.fixtures.fxtr_probes import request_result
 
@@ -112,3 +113,29 @@ class TestRender:
 
     def test_render_counts_issues_by_severity(self, report: str) -> None:
         assert "| **breaking** | 1 |" in report
+
+    def test_render_counts_skipped_probes_apart(self) -> None:
+        results = _results()
+        results["probes"]["D-02"] = {"verdict": SKIPPED, "confirmations": []}
+        manifest = {
+            **MANIFEST,
+            "probes": [
+                *MANIFEST["probes"],
+                {
+                    "id": "D-02",
+                    "report": {"summary": "A write breaks."},
+                    "requests": [
+                        {
+                            "name": "deviation — write",
+                            "path": "/structure",
+                            "method": "POST",
+                            "standard": {"basis": "normative", "rule": "it conforms"},
+                        }
+                    ],
+                },
+            ],
+        }
+        headings = {**HEADINGS, "D-02": ("a write breaks", "breaking")}
+        report = render(results, manifest, headings)
+        assert "1 of 1 registered issues reproduced on this run." in report
+        assert "Not run without a token: 1 (`make api-probe-writes`)." in report
