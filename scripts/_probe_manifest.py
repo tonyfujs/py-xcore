@@ -350,9 +350,20 @@ def curl_argv(
 
     Returns:
         The command as an argument vector, starting with ``curl``.
+
+    Raises:
+        ValueError: If the request has a ``body`` but its method is not a
+            write. curl would turn the body into a POST that the sandbox
+            guard, the cache and the retry rule all take for a read; this is
+            the one place every printed and every sent command passes through.
     """
     argv = ["curl", "-g", "-i"]
     method = str(request.get("method", "GET"))
+    if request.get("body") is not None and method not in WRITE_METHODS:
+        raise ValueError(
+            f"request {request.get('name')!r}: a body needs POST, PUT, PATCH or "
+            f"DELETE, not {method}"
+        )
     if method == "HEAD":
         argv.append("--head")
     elif method != "GET":
@@ -795,6 +806,17 @@ def block_problems(where: str, block: Any, *, required: bool = True) -> list[str
     return problems
 
 
+def _scaffold_method_problems(where: str, entry: dict[str, Any]) -> list[str]:
+    """Describe what is wrong with the method of a scaffolding entry that has one."""
+    method = str(entry["method"])
+    problems = []
+    if method not in METHODS:
+        problems.append(f"{where}: unknown method {method!r}")
+    if entry.get("body") is not None and method not in WRITE_METHODS:
+        problems.append(f"{where}: a body needs a write method")
+    return problems
+
+
 def scaffold_problems(where: str, entry: Any) -> list[str]:
     """Describe what is wrong with one ``setup:``/``teardown:`` entry.
 
@@ -809,14 +831,13 @@ def scaffold_problems(where: str, entry: Any) -> list[str]:
         return [f"{where}: must be a mapping"]
     problems = [
         f"{where}: missing {key!r}"
-        for key in ("name", "path", "status")
+        for key in ("name", "path", "method", "status")
         if key not in entry
     ]
     if "status" in entry and not isinstance(entry["status"], int):
         problems.append(f"{where}: status must be an integer")
-    method = str(entry.get("method", "GET"))
-    if method not in METHODS:
-        problems.append(f"{where}: unknown method {method!r}")
+    if "method" in entry:
+        problems += _scaffold_method_problems(where, entry)
     auth = entry.get("auth")
     if auth is not None and auth not in AUTH_MODES:
         problems.append(f"{where}: unknown auth {auth!r}")

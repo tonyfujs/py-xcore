@@ -337,6 +337,16 @@ class TestCurlArgvWrites:
         argv = curl_argv({"path": "/structure"}, ENVIRONMENT)
         assert argv == ["curl", "-g", "-i", "https://xcore.test/sdmx/structure"]
 
+    def test_curl_argv_refuses_a_body_without_a_method(self) -> None:
+        request = {"name": "forgot the method", "path": "/structure", "body": "x.xml"}
+        with pytest.raises(ValueError, match=r"'forgot the method'.*a body needs POST"):
+            curl_argv(request, ENVIRONMENT)
+
+    def test_curl_argv_refuses_a_body_on_a_get(self) -> None:
+        request = {**WRITE, "method": "GET"}
+        with pytest.raises(ValueError, match="a body needs POST, PUT, PATCH or DELETE"):
+            curl_argv(request, ENVIRONMENT)
+
 
 class TestRequestBody:
     def test_request_body_expands_the_environment(self, publish_dir: Path) -> None:
@@ -400,12 +410,21 @@ class TestScaffoldProblems:
         assert scaffold_problems("D-99 / setup", {**WRITE, "status": 201}) == []
 
     def test_scaffold_problems_reports_missing_keys(self) -> None:
-        problems = scaffold_problems("D-99 / setup", {"method": "POST"})
+        problems = scaffold_problems("D-99 / setup", {"auth": "bearer"})
         assert problems == [
             "D-99 / setup: missing 'name'",
             "D-99 / setup: missing 'path'",
+            "D-99 / setup: missing 'method'",
             "D-99 / setup: missing 'status'",
         ]
+
+    def test_scaffold_problems_reports_a_missing_method_once(self) -> None:
+        entry = {"name": "n", "path": "/structure", "status": 200, "body": "x.xml"}
+        assert scaffold_problems("w", entry) == ["w: missing 'method'"]
+
+    def test_scaffold_problems_rejects_a_body_without_a_write_method(self) -> None:
+        entry = {**WRITE, "status": 200, "method": "GET"}
+        assert scaffold_problems("w", entry) == ["w: a body needs a write method"]
 
     def test_scaffold_problems_rejects_evidence_blocks(self) -> None:
         entry = {**WRITE, "status": 201, "standard": {"status": 201}}
