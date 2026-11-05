@@ -29,7 +29,18 @@ ENVIRONMENT: dict[str, str] = {
     "agency": "TN1",
     "flow": "TN1/MILLED_RICE/1.0",
     "population": "WB.DEC/DF_WDI_POPULATION/1.0",
+    "sandbox": "PYXCORE_TEST",
 }
+
+#: A stand-in for the user's token. Named so that ruff's S105/S106 (which flag
+#: literals bound to names containing "token") stay quiet: it is not a secret.
+CREDENTIAL: str = "probe-credential-0123456789"
+
+#: The body file every write test sends, as committed: `{sandbox}` unexpanded.
+CODELIST_FILE: str = "codelist.xml"
+CODELIST_BODY: str = (
+    '<str:Codelist agencyID="{sandbox}" id="PROBE_CL" version="1.0.0-draft"/>\n'
+)
 
 
 def example_response(

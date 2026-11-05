@@ -5,28 +5,38 @@ Offline: every response is a payload captured in docs/api/examples/.
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Any
+
 import pytest
 
 from _probe_manifest import (
+    AUTH_DISPLAY,
     JS_PREDICATES,
     PREDICATES,
     RUNNER_ONLY,
     Response,
     block_problems,
+    body_file,
     build_url,
     curl_argv,
     curl_display,
     deviation_headings,
     evaluate,
     expand,
+    group_needs_token,
+    is_cacheable,
     iter_requests,
     js_test,
+    needs_token,
     observation_count,
     query_for,
+    request_body,
     resolve_path,
+    scaffold_problems,
     schema_for,
 )
-from tests.fixtures.fxtr_probes import ENVIRONMENT, bare_response
+from tests.fixtures.fxtr_probes import CODELIST_FILE, ENVIRONMENT, bare_response
 
 
 def _holds(block: dict[str, object], response: Response) -> bool:
@@ -292,3 +302,121 @@ class TestSchemaFor:
     )
     def test_schema_for_picks_by_resource(self, url: str, schema: str | None) -> None:
         assert schema_for(url) == schema
+
+
+WRITE: dict[str, Any] = {
+    "name": "create the codelist",
+    "path": "/structure",
+    "method": "POST",
+    "auth": "bearer",
+    "body": CODELIST_FILE,
+}
+
+
+class TestCurlArgvWrites:
+    def test_curl_argv_shows_a_redacted_bearer_header(self) -> None:
+        argv = curl_argv(WRITE, ENVIRONMENT)
+        assert argv[3:7] == ["-X", "POST", "-H", AUTH_DISPLAY]
+
+    def test_curl_argv_takes_the_real_header_from_a_file(self) -> None:
+        argv = curl_argv(WRITE, ENVIRONMENT, auth_header="@header-file")
+        assert argv[5:7] == ["-H", "@header-file"]
+
+    def test_curl_argv_shows_the_committed_body_file(self) -> None:
+        argv = curl_argv(WRITE, ENVIRONMENT)
+        assert argv[-3:-1] == [
+            "--data-binary",
+            "@docs/api/examples/publish/codelist.xml",
+        ]
+
+    def test_curl_argv_sends_the_expanded_body_file(self) -> None:
+        argv = curl_argv(WRITE, ENVIRONMENT, body_path="expanded-body")
+        assert argv[-2] == "@expanded-body"
+
+    def test_curl_argv_without_auth_or_body_is_unchanged(self) -> None:
+        argv = curl_argv({"path": "/structure"}, ENVIRONMENT)
+        assert argv == ["curl", "-g", "-i", "https://xcore.test/sdmx/structure"]
+
+
+class TestRequestBody:
+    def test_request_body_expands_the_environment(self, publish_dir: Path) -> None:
+        body = request_body(WRITE, ENVIRONMENT, publish_dir)
+        assert body == (
+            b'<str:Codelist agencyID="PYXCORE_TEST" id="PROBE_CL" '
+            b'version="1.0.0-draft"/>\n'
+        )
+
+    def test_request_body_is_none_without_a_body(self) -> None:
+        assert request_body({"path": "/structure"}, ENVIRONMENT) is None
+
+    def test_body_file_refuses_a_path_outside_the_folder(
+        self, publish_dir: Path
+    ) -> None:
+        with pytest.raises(ValueError, match="must be a file inside"):
+            body_file({"body": "../outside.txt"}, publish_dir)
+
+    def test_body_file_reports_a_missing_file(self, publish_dir: Path) -> None:
+        with pytest.raises(ValueError, match="does not exist"):
+            body_file({"body": "absent.xml"}, publish_dir)
+
+
+class TestTokenRules:
+    @pytest.mark.parametrize(
+        ("entry", "expected"),
+        [
+            ({"method": "GET"}, False),
+            ({"method": "HEAD"}, False),
+            ({"method": "POST"}, True),
+            ({"method": "delete"}, True),
+            ({"method": "GET", "auth": "bearer"}, True),
+            ({"method": "GET", "headers": {"Authorization": "Bearer nope"}}, False),
+        ],
+    )
+    def test_needs_token(self, entry: dict[str, Any], expected: bool) -> None:
+        assert needs_token(entry) is expected
+
+    @pytest.mark.parametrize(
+        ("entry", "expected"),
+        [
+            ({"method": "GET"}, True),
+            ({"method": "GET", "auth": "bearer"}, False),
+            ({"method": "GET", "headers": {"authorization": "Bearer nope"}}, False),
+            ({"method": "PUT"}, False),
+        ],
+    )
+    def test_is_cacheable(self, entry: dict[str, Any], expected: bool) -> None:
+        assert is_cacheable(entry) is expected
+
+    def test_group_needs_token_looks_at_scaffolding(self) -> None:
+        group = {"requests": [{"method": "GET"}], "teardown": [{"method": "DELETE"}]}
+        assert group_needs_token(group)
+
+    def test_group_needs_token_is_false_for_anonymous_reads(self) -> None:
+        assert not group_needs_token({"requests": [{"method": "GET"}]})
+
+
+class TestScaffoldProblems:
+    def test_scaffold_problems_accepts_a_sound_entry(self) -> None:
+        assert scaffold_problems("D-99 / setup", {**WRITE, "status": 201}) == []
+
+    def test_scaffold_problems_reports_missing_keys(self) -> None:
+        problems = scaffold_problems("D-99 / setup", {"method": "POST"})
+        assert problems == [
+            "D-99 / setup: missing 'name'",
+            "D-99 / setup: missing 'path'",
+            "D-99 / setup: missing 'status'",
+        ]
+
+    def test_scaffold_problems_rejects_evidence_blocks(self) -> None:
+        entry = {**WRITE, "status": 201, "standard": {"status": 201}}
+        assert scaffold_problems("w", entry) == [
+            "w: scaffolding carries no standard block"
+        ]
+
+    def test_scaffold_problems_rejects_an_unknown_auth(self) -> None:
+        entry = {**WRITE, "status": 201, "auth": "basic"}
+        assert scaffold_problems("w", entry) == ["w: unknown auth 'basic'"]
+
+    def test_scaffold_problems_rejects_a_non_integer_status(self) -> None:
+        entry = {**WRITE, "status": "201"}
+        assert scaffold_problems("w", entry) == ["w: status must be an integer"]

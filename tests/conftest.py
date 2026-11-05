@@ -9,6 +9,7 @@ at the repository root.
 """
 
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -19,7 +20,13 @@ from py_xcore import _decode
 from py_xcore.client import SdmxClient, XcoreClient
 from tests.fixtures.fxtr_client import BASE_URL, FakeService, descendants_message
 from tests.fixtures.fxtr_openapi import load_spec
-from tests.fixtures.fxtr_probes import AVAILABILITY_URL, CSV, example_response
+from tests.fixtures.fxtr_probes import (
+    AVAILABILITY_URL,
+    CODELIST_BODY,
+    CODELIST_FILE,
+    CSV,
+    example_response,
+)
 
 
 @pytest.fixture(scope="session")
@@ -100,3 +107,13 @@ def malformed_response() -> Response:
 def empty_availability_response() -> Response:
     """The captured empty availability result, schema-invalid (D-49)."""
     return example_response("availability-empty.json", url=AVAILABILITY_URL)
+
+
+@pytest.fixture
+def publish_dir(tmp_path: Path) -> Path:
+    """A stand-in for docs/api/examples/publish holding the codelist body.
+
+    Function-scoped: tests may add files to it.
+    """
+    (tmp_path / CODELIST_FILE).write_text(CODELIST_BODY, encoding="utf-8", newline="\n")
+    return tmp_path

@@ -32,11 +32,16 @@ from typing import Any, Final
 import yaml
 from jsonschema import Draft202012Validator
 
+from _sandbox import WRITE_METHODS
+
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parent.parent
 API_DIR: Final[Path] = REPO_ROOT / "docs" / "api"
 SCHEMAS_DIR: Final[Path] = API_DIR / "schemas"
 PROBES_PATH: Final[Path] = API_DIR / "probes.yaml"
 DEVIATIONS_PATH: Final[Path] = API_DIR / "DEVIATIONS.md"
+
+#: Where request bodies live: committed files, `{name}` placeholders unexpanded.
+PUBLISH_DIR: Final[Path] = API_DIR / "examples" / "publish"
 
 #: ``### D-nn — <title> · <severity>``. The same shape parsed by
 #: tests/fixtures/fxtr_openapi.py, which is what makes the register
@@ -54,9 +59,19 @@ BASES: Final[frozenset[str]] = frozenset(
 #: Keys of a ``standard:``/``observed:`` block that are not predicates.
 BLOCK_META: Final[frozenset[str]] = frozenset({"basis", "rule"})
 
-#: Request methods the manifest may use. The service is read-only, and so is
-#: everything that probes it.
-METHODS: Final[frozenset[str]] = frozenset({"GET", "HEAD", "OPTIONS"})
+#: Request methods the manifest may use. Writes are sent only by
+#: ``make api-probe-writes``, with the user's token, and only inside the sandbox
+#: agency (scripts/_sandbox.py refuses anything else).
+METHODS: Final[frozenset[str]] = frozenset({"GET", "HEAD", "OPTIONS"}) | WRITE_METHODS
+
+#: How a bearer header appears in every command the tools print or commit.
+AUTH_DISPLAY: Final[str] = "Authorization: Bearer ***"
+
+#: Values a request's ``auth`` key may take.
+AUTH_MODES: Final[frozenset[str]] = frozenset({"bearer"})
+
+#: The verdict of a probe or group that needs a token, on a run without one.
+SKIPPED: Final[str] = "skipped (needs token)"
 
 
 def deviation_headings(text: str) -> dict[str, tuple[str, str]]:
@@ -178,15 +193,160 @@ def request_headers(request: dict[str, Any]) -> dict[str, str]:
     return {str(k): str(v) for k, v in (request.get("headers") or {}).items()}
 
 
-def curl_argv(request: dict[str, Any], environment: dict[str, str]) -> list[str]:
+def is_write(request: dict[str, Any]) -> bool:
+    """Whether a manifest request changes state on the service."""
+    return str(request.get("method", "GET")).upper() in WRITE_METHODS
+
+
+def carries_authorization(request: dict[str, Any]) -> bool:
+    """Whether a request sends an ``Authorization`` header of any kind.
+
+    Args:
+        request: A manifest request entry.
+
+    Returns:
+        ``True`` for ``auth: bearer`` and for a literal ``Authorization``
+        header (a deliberately bad credential in an auth probe).
+    """
+    return request.get("auth") is not None or any(
+        name.lower() == "authorization" for name in request_headers(request)
+    )
+
+
+def needs_token(request: dict[str, Any]) -> bool:
+    """Whether a request may be sent only with the user's token.
+
+    Args:
+        request: A manifest request entry.
+
+    Returns:
+        ``True`` for every write and every ``auth: bearer`` request. A literal
+        bad credential needs no token, so it can run on a read-only pass.
+    """
+    return is_write(request) or request.get("auth") == "bearer"
+
+
+def is_cacheable(request: dict[str, Any]) -> bool:
+    """Whether a response may be reused for an identical later request.
+
+    Args:
+        request: A manifest request entry.
+
+    Returns:
+        ``False`` for writes, which change state, and for any request carrying
+        ``Authorization``: answered from the anonymous request's cache entry,
+        "does a token change reads?" would be answered without being asked.
+    """
+    return not is_write(request) and not carries_authorization(request)
+
+
+def group_requests(group: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return a group's setup, requests and teardown, in the order they run."""
+    return [
+        *(group.get("setup") or []),
+        *(group.get("requests") or []),
+        *(group.get("teardown") or []),
+    ]
+
+
+def group_needs_token(group: dict[str, Any]) -> bool:
+    """Whether any request of a group, scaffolding included, needs a token."""
+    return any(needs_token(request) for request in group_requests(group))
+
+
+def content_type(request: dict[str, Any]) -> str | None:
+    """Return a request's ``Content-Type`` header, whatever its case."""
+    return next(
+        (v for k, v in request_headers(request).items() if k.lower() == "content-type"),
+        None,
+    )
+
+
+def body_file(request: dict[str, Any], root: Path = PUBLISH_DIR) -> Path | None:
+    """Locate a request's body file.
+
+    Args:
+        request: A manifest request entry.
+        root: The folder body files live in.
+
+    Returns:
+        The file, or ``None`` when the request has no ``body``.
+
+    Raises:
+        ValueError: If the body names a file outside ``root`` or a file that
+            does not exist.
+    """
+    name = request.get("body")
+    if name is None:
+        return None
+    path = (root / str(name)).resolve()
+    if not path.is_relative_to(root.resolve()):
+        raise ValueError(f"probes.yaml: body {name!r} must be a file inside {root}")
+    if not path.is_file():
+        raise ValueError(f"probes.yaml: body file {path} does not exist")
+    return path
+
+
+def body_text(request: dict[str, Any], root: Path = PUBLISH_DIR) -> str | None:
+    """Return a request's body as committed, placeholders unexpanded.
+
+    Args:
+        request: A manifest request entry.
+        root: The folder body files live in.
+
+    Returns:
+        The file's text, or ``None`` when the request has no ``body``.
+    """
+    path = body_file(request, root)
+    return None if path is None else path.read_text(encoding="utf-8")
+
+
+def request_body(
+    request: dict[str, Any], environment: dict[str, str], root: Path = PUBLISH_DIR
+) -> bytes | None:
+    """Return a request's body exactly as it is sent.
+
+    Args:
+        request: A manifest request entry.
+        environment: The manifest's environment block; ``{name}`` placeholders
+            in the body expand from it, as they do in paths.
+        root: The folder body files live in.
+
+    Returns:
+        The expanded body as UTF-8, or ``None`` when the request has no body.
+    """
+    text = body_text(request, root)
+    return None if text is None else expand(text, environment).encode("utf-8")
+
+
+def display_body_path(request: dict[str, Any]) -> str:
+    """Return the repository path a printed command reads the body from."""
+    return f"docs/api/examples/publish/{request['body']}"
+
+
+def curl_argv(
+    request: dict[str, Any],
+    environment: dict[str, str],
+    *,
+    auth_header: str = AUTH_DISPLAY,
+    body_path: str | None = None,
+) -> list[str]:
     """Build the minimal curl command that reproduces a request.
 
     ``-g`` stops curl reading ``[`` and ``]`` in ``c[...]`` as a glob range;
     ``-i`` shows the status line and headers, which carry half the evidence.
+    The defaults build the command as printed and committed: the bearer header
+    redacted, and the body read from its committed file. The runner passes the
+    real header file and the expanded body file to build the command it sends,
+    so the two differ only in those two arguments.
 
     Args:
         request: A manifest request entry.
         environment: The manifest's environment block.
+        auth_header: The ``-H`` argument for ``auth: bearer``: the redacted
+            header, or ``@file`` naming a file that holds the real one.
+        body_path: The file to send as the body; the committed file when
+            omitted.
 
     Returns:
         The command as an argument vector, starting with ``curl``.
@@ -199,6 +359,10 @@ def curl_argv(request: dict[str, Any], environment: dict[str, str]) -> list[str]
         argv += ["-X", method]
     for name, value in request_headers(request).items():
         argv += ["-H", f"{name}: {value}"]
+    if request.get("auth") == "bearer":
+        argv += ["-H", auth_header]
+    if request.get("body") is not None:
+        argv += ["--data-binary", f"@{body_path or display_body_path(request)}"]
     argv.append(build_url(request, environment))
     return argv
 
@@ -628,6 +792,39 @@ def block_problems(where: str, block: Any, *, required: bool = True) -> list[str
     basis = block.get("basis")
     if basis is not None and basis not in BASES:
         problems.append(f"{where}: unknown basis {basis!r}")
+    return problems
+
+
+def scaffold_problems(where: str, entry: Any) -> list[str]:
+    """Describe what is wrong with one ``setup:``/``teardown:`` entry.
+
+    Args:
+        where: A label for messages, e.g. ``D-62 / setup / create``.
+        entry: The entry as parsed.
+
+    Returns:
+        Human-readable problems; empty when the entry is sound.
+    """
+    if not isinstance(entry, dict):
+        return [f"{where}: must be a mapping"]
+    problems = [
+        f"{where}: missing {key!r}"
+        for key in ("name", "path", "status")
+        if key not in entry
+    ]
+    if "status" in entry and not isinstance(entry["status"], int):
+        problems.append(f"{where}: status must be an integer")
+    method = str(entry.get("method", "GET"))
+    if method not in METHODS:
+        problems.append(f"{where}: unknown method {method!r}")
+    auth = entry.get("auth")
+    if auth is not None and auth not in AUTH_MODES:
+        problems.append(f"{where}: unknown auth {auth!r}")
+    problems += [
+        f"{where}: scaffolding carries no {lane} block"
+        for lane in ("observed", "standard")
+        if lane in entry
+    ]
     return problems
 
 
