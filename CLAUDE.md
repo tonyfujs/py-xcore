@@ -97,7 +97,7 @@ tests/
 docs/api/           — as-built description of the upstream xcore SDMX API,
                       and the Posit Connect site that publishes it
 ├── openapi.yaml    — OpenAPI 3.1, what the service actually does
-├── DEVIATIONS.md   — 51 numbered deviations from SDMX 3.0, with evidence
+├── DEVIATIONS.md   — 58 numbered deviations from SDMX 3.0, with evidence
 ├── examples/       — response payloads captured verbatim from the QA service
 ├── schemas/        — vendored normative SDMX-JSON 2.0.0 schemas (the baseline)
 ├── index.qmd       — Swagger UI console; deviations.qmd renders the register
@@ -136,11 +136,12 @@ skip is that `manifest.json` must be regenerated in the same commit as any chang
 there, or the published site silently serves the previous revision.
 
 **Read `docs/api/DEVIATIONS.md` before writing client code against it.** The
-service is a partial SDMX 3.0 implementation with six behaviours that return
-wrong data with a `200` and no warning — notably `attributes`/`measures` failing
-open to discarding data, a typo'd `c[...]` dimension silently broadening the
-query to everything, and `offset` without `limit` returning nothing. Correct SDMX
-knowledge is not enough to avoid them.
+service is a partial SDMX 3.0 implementation with seven behaviours that return
+wrong data with a `200` and no warning — notably a query spanning several
+dataflows truncating every data set to the first dataflow's size,
+`attributes`/`measures` failing open to discarding data, a typo'd `c[...]`
+dimension silently broadening the query to everything, and `offset` without
+`limit` returning nothing. Correct SDMX knowledge is not enough to avoid them.
 
 The baseline for "deviation" is SDMX-REST **v2.0.0** and SDMX-JSON **2.0.0**, not
 the 3.1 material bundled in `docs/sdmx-json/` — validating against 3.1 reports
