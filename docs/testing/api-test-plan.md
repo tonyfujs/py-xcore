@@ -383,6 +383,45 @@ All requests are sequential, budgeted, and identify themselves with
 | API-PERF-03 | The URL-length threshold | done — 7 914 characters pass, 7 954 fail (D-34) |
 | API-PERF-04 | The largest bounded queries finish well inside 60 s | observed — POPULATION by two countries (23 k rows, ~1 MB) in ~1.4 s |
 
+### K. Write surface (Stage 2 of the write design — open)
+
+Probed only by `make api-probe-writes` (needs `XCORE_TOKEN`), inside the
+sandbox agency (`sandbox` in `probes.yaml`'s environment: `PYXCORE_TEST`). Each
+group below is one slice of
+`docs/superpowers/specs/2026-11-04-xcore-write-api-docs-design.md` §4.2, and
+lands in one commit with its probes, examples, register entries and spec.
+
+| ID | Check | D | Lanes | Status |
+|---|---|---|---|---|
+| API-WSAFE-01 | Write tooling: sandbox guard, token gating, teardown, redaction | — | runner | done — `tests/test_sandbox.py`, `tests/test_run_api_probes.py` |
+| API-AUTH-01 | A write with no token | — | C, D | open |
+| API-AUTH-02 | A write with a malformed token | — | C, D | open |
+| API-AUTH-03 | A write with a wrong token | — | C, D | open |
+| API-AUTH-04 | A read with a valid token, compared with the anonymous read | — | C, D | open |
+| API-AUTH-05 | A read with a bad token | — | C, D | open |
+| API-SMAINT-01 | Bulk `POST /structure`: status and submit-result shape | — | C, D | open |
+| API-SMAINT-02 | `POST /structure/{artefactType}` | — | C, D | open |
+| API-SMAINT-03 | Accepted structure formats | — | C, D | open |
+| API-SMAINT-04 | Missing references → `409` | — | C, D | open |
+| API-SMAINT-05 | `PUT` replaces an artefact in full | — | C, D | open |
+| API-SMAINT-06 | `isPartial` item-scheme update | — | C, D | open |
+| API-SMAINT-07 | Versioning violation → `409` | — | C, D | open |
+| API-SMAINT-08 | Resource type that does not match the body → `422` | — | C, D | open |
+| API-SMAINT-09 | `PATCH` | D-45 | C, D | open |
+| API-SMAINT-10 | `DELETE` an artefact | — | C, D | open |
+| API-SMAINT-11 | `DELETE` an item | — | C, D | open |
+| API-SMAINT-12 | `DELETE` a referenced artefact → `409` | — | C, D | open |
+| API-SMAINT-13 | `DELETE` a stable artefact | — | C, D | open |
+| API-DMAINT-01 | Where data is written; first load | — | C, D | open |
+| API-DMAINT-02 | Accepted data formats | — | C, D | open |
+| API-DMAINT-03 | Append | — | C, D | open |
+| API-DMAINT-04 | Replace | — | C, D | open |
+| API-DMAINT-05 | Delete | — | C, D | open |
+| API-WEFFECT-01 | A structure write shows in `/structure` | — | C, D | open |
+| API-WEFFECT-02 | A data write shows in `/data` and `/availability` | — | C, D | open |
+| API-WEFFECT-03 | `updatedAfter` sees a write | — | C, D | open |
+| API-WEFFECT-04 | How quickly a write becomes visible | — | D | open |
+
 ---
 
 ## 6. Deviation coverage
@@ -445,6 +484,10 @@ contract. Register `api`, `client_live` and `external` markers, make
 Since 2026-10, `make contract` also fails on `availability-by-component`
 (`LIVE_CASES`), which the gateway now blocks (D-55). That failure is correct —
 it is a service regression — and stays until the WAF is fixed.
+
+The `writes` marker (2026-11-05) marks live tests that change QA. `make
+contract` runs `-m "integration and not writes"`, so it never writes; `make
+contract-write` arrives with the first such test (write design §4.3, slice 1).
 
 ### 8.3 Reading a conformance result (xcore team)
 

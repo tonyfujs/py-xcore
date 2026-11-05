@@ -277,6 +277,7 @@ xfail_strict = true
 markers = [
     "unit: fast, isolated unit tests (no network)",
     "integration: tests that need network or external services",
+    "writes: tests that change the live QA service; need XCORE_TOKEN, never run by `make contract`",
 ]
 # Warnings are errors so deprecations surface early. Add targeted ignores here
 # rather than removing the setting, e.g.

@@ -43,10 +43,15 @@ commands, and update the `Makefile` rather than inventing new invocations.
 - `make cov` — unit tests with coverage, gate enforced
 - `make openapi` — validate `docs/api/openapi.yaml` (offline; part of `check`)
 - `make contract` — replay every documented request against the live QA service
-  (needs network; deliberately **not** part of `check`)
+  (needs network; deliberately **not** part of `check`; never runs `writes` tests)
 - `make api-probe` — run every probe in `docs/api/probes.yaml` against QA through
   curl and write the developer issue report to `docs/testing/reports/` (needs
   network; not part of `check`)
+- `make api-probe-writes` — the same, plus every write and authenticated probe,
+  inside the sandbox agency only (needs `XCORE_TOKEN` in your shell; results get
+  a `-writes` suffix)
+- `make api-probe-cleanup` — delete anything write probes left under the
+  sandbox agency (needs `XCORE_TOKEN`)
 - `make insomnia` / `make postman` — regenerate the request collections in
   `docs/api/insomnia/` and `docs/api/postman/` from `probes.yaml` (then
   `make api-manifest`)

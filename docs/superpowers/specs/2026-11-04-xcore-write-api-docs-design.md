@@ -151,7 +151,7 @@ whether a write may be sent. The probe runner and the write contract test (§4.3
 **Teardown that can succeed.**
 - Sandbox fixtures use non-stable (draft) versions where the service allows them, because SDMX lets
   a server refuse to delete a stable artefact with `409`.
-- `--cleanup` deletes in reference order: dataflows, then DSDs, then item schemes.
+- `make api-probe-cleanup` (`run_api_probes.py cleanup`) deletes in reference order: dataflows, then DSDs, then item schemes.
 - It enumerates per artefact type, naming the sandbox agency, rather than with a full wildcard that
   the WAF may block (D-55).
 - It is idempotent.
@@ -165,7 +165,7 @@ whether a write may be sent. The probe runner and the write contract test (§4.3
 
 **Collections.** In Insomnia and Postman, setup and teardown appear as ordinary requests in the
 probe's folder, before and after the probe's own requests. Each folder's description says to run
-the folder in order, and that `make api-probe-writes --cleanup` removes anything an interrupted run
+the folder in order, and that `make api-probe-cleanup` removes anything an interrupted run
 leaves behind.
 
 **Test plan.** A new "Write surface" section in `docs/testing/api-test-plan.md` lists the slices
@@ -205,6 +205,7 @@ captured examples plus a live contract test.
   (registered in `pyproject.toml`), and skipped when `XCORE_TOKEN` is unset.
 - Every write it sends first passes `scripts/_sandbox.py`'s guard (§4.1).
 - `make contract` changes to `-m "integration and not writes"`, so it never changes QA.
+- The `writes` marker and the `make contract` change land in Stage 1; `make contract-write` lands with the first write test in slice 1, since pytest exits non-zero when it collects nothing.
 - New `make contract-write` runs `-m writes`.
 
 ### 4.4 The register's severity labels
@@ -302,7 +303,7 @@ With each slice:
 - A unit test proves a write probe's confirmation re-runs setup and teardown, and that teardown runs
   when a request fails.
 - With a token, `make api-probe-writes` creates and tears down sandbox artefacts. Afterwards no
-  structure under `PYXCORE_TEST` remains, and `--cleanup` is idempotent.
+  structure under `PYXCORE_TEST` remains, and `make api-probe-cleanup` is idempotent.
 - Searching `docs/api/insomnia/`, `docs/api/postman/` and `docs/testing/reports/` for the token value
   finds nothing.
 - `make contract` (read-only) and `make contract-write` (token set) both pass.

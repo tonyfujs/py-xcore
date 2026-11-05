@@ -15,6 +15,7 @@
 .PHONY: help install lint fmt typecheck test cov openapi contract docs docs-preview \
         api-site api-site-preview api-manifest api-manifest-check \
         api-sri api-sri-check api-docs insomnia postman api-probe \
+        api-probe-writes api-probe-cleanup \
         audit release-dry check
 
 help: ## Show this help
@@ -59,7 +60,7 @@ openapi: ## Validate the OpenAPI description in docs/api (offline)
 # Deliberately NOT part of `check`: it needs the network, and the default test
 # lane is offline by contract (see .claude/rules/testing-conventions.md).
 contract: ## Replay every documented request against the live QA service (needs network)
-	uv run --group spec python -m pytest -m integration -v
+	uv run --group spec python -m pytest -m "integration and not writes" -v
 
 # Browse the as-built description and fire requests at the service from it.
 # Swagger UI's dist is fetched on first run and cached under
@@ -93,6 +94,20 @@ postman: ## Regenerate the Postman collection for the deviation register
 api-probe: ## Probe the live QA service and write the developer issue report (needs network)
 	uv run --group spec python scripts/run_api_probes.py run
 	uv run --group spec python scripts/run_api_probes.py report
+
+# The same run, plus every write and authenticated probe. Needs XCORE_TOKEN in
+# your shell (never in a file here). Writes go only to the sandbox agency in
+# probes.yaml's environment, each probe tears down after itself, and the token
+# is redacted from everything written. Files get a -writes suffix, so a
+# read-only run the same day keeps its own.
+api-probe-writes: ## Probe QA including writes in the sandbox agency (needs XCORE_TOKEN, network)
+	uv run --group spec python scripts/run_api_probes.py run --writes
+	uv run --group spec python scripts/run_api_probes.py report --writes
+
+# Deletes every structure left under the sandbox agency, in reference order --
+# for when a writes run was interrupted before its teardown. Safe to repeat.
+api-probe-cleanup: ## Delete anything write probes left in the sandbox agency (needs XCORE_TOKEN)
+	uv run --group spec python scripts/run_api_probes.py cleanup
 
 # great-docs has no `python -m` entry point (its CLI is a bare click group with
 # no __main__), and neither has quarto, which great-docs shells out to. Both
