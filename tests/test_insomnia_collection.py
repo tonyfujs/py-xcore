@@ -22,7 +22,7 @@ import pytest
 import yaml
 
 from _probe_invariants import KINDS
-from _probe_manifest import METHODS, block_problems, manifest_problems
+from _probe_manifest import METHODS, block_problems, group_requests, manifest_problems
 from tests.fixtures.fxtr_openapi import REPO_ROOT, SEVERITIES, deviation_entries
 from tests.fixtures.fxtr_probes import WRITE_HEADINGS, write_manifest
 from tests.test_openapi_contract import LIVE_CASES
@@ -104,12 +104,14 @@ class TestProbeCoverage:
 
 
 def _all_groups(manifest: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
-    """Every request-bearing group: baseline, probes, controls, observations."""
+    """Every request-bearing group: baseline, probes, controls, observations.
+
+    A group's list holds its setup and teardown too: the report keys evidence
+    by ``(group, name)``, so scaffolding names must not collide with requests'.
+    """
     groups = [("baseline", list(manifest.get("baseline") or []))]
     for section in ("probes", "controls", "observations"):
-        groups += [
-            (str(g["id"]), list(g.get("requests") or [])) for g in manifest[section]
-        ]
+        groups += [(str(g["id"]), group_requests(g)) for g in manifest[section]]
     return groups
 
 

@@ -12,7 +12,13 @@ import pytest
 
 from _probe_manifest import SKIPPED
 from _probe_report import render
-from tests.fixtures.fxtr_probes import request_result
+from tests.fixtures.fxtr_probes import (
+    CODELIST_URL,
+    STRUCTURE_URL,
+    WRITE_HEADINGS,
+    request_result,
+    write_manifest,
+)
 
 MANIFEST: dict[str, Any] = {
     "report": {
@@ -139,3 +145,95 @@ class TestRender:
         report = render(results, manifest, headings)
         assert "1 of 1 registered issues reproduced on this run." in report
         assert "Not run without a token: 1 (`make api-probe-writes`)." in report
+
+
+class TestConfirmations:
+    """A verdict is confirmed only when every pass agreed on it."""
+
+    def _report(self, confirmations: list[str]) -> str:
+        results = _results()
+        results["probes"]["D-01"] = {
+            "verdict": confirmations[0],
+            "confirmations": confirmations,
+        }
+        return render(results, MANIFEST, HEADINGS)
+
+    def test_render_marks_a_verdict_every_pass_agreed_on(self) -> None:
+        report = self._report(["not reproduced"] * 3)
+        assert "**not reproduced** — appears fixed (confirmed on 3 passes)" in report
+        assert (
+            "0 of 1 registered issues reproduced on this run; D-01 not reproduced."
+            in report
+        )
+
+    def test_render_reports_disagreeing_passes_as_inconsistent(self) -> None:
+        report = self._report(["not reproduced", "reproduced", "reproduced"])
+        assert "appears fixed" not in report
+        assert (
+            "**inconsistent** across 3 passes: not reproduced, reproduced, reproduced"
+            in report
+        )
+
+    def test_render_indexes_and_counts_an_inconsistent_probe_as_such(self) -> None:
+        report = self._report(["not reproduced", "reproduced", "reproduced"])
+        row = "| [D-01](#d-01) | a thing breaks | breaking | `/data` | inconsistent |"
+        assert row in report
+        assert (
+            "0 of 1 registered issues reproduced on this run; D-01 inconsistent."
+            in report
+        )
+
+    def test_render_states_a_single_pass_plainly(self) -> None:
+        report = self._report(["reproduced"])
+        assert "**This run:** reproduced · " in report
+
+
+class TestWriteReproduction:
+    """A write issue's reproduction is complete: setup, requests, teardown."""
+
+    def _write_results(self) -> dict[str, Any]:
+        results = _results()
+        results["requests"] = [
+            request_result(
+                group="D-01",
+                name="create the codelist",
+                method="POST",
+                status=201,
+                curl=f"curl -g -i -X POST {STRUCTURE_URL}",
+                scaffolding="setup",
+            ),
+            request_result(
+                group="D-01",
+                name="deviation — replace it",
+                method="PUT",
+                curl=f"curl -g -i -X PUT {CODELIST_URL}",
+            ),
+            request_result(
+                group="D-01",
+                name="delete the codelist",
+                method="DELETE",
+                curl=f"curl -g -i -X DELETE {CODELIST_URL}",
+                scaffolding="teardown",
+            ),
+        ]
+        return results
+
+    def test_render_lists_setup_requests_and_teardown_in_run_order(self) -> None:
+        report = render(self._write_results(), write_manifest(), WRITE_HEADINGS)
+        order = [
+            report.index("*create the codelist* — setup, expects `201`"),
+            report.index("*deviation — replace it*"),
+            report.index("*delete the codelist* — teardown, expects `200`"),
+        ]
+        assert order == sorted(order)
+
+    def test_render_prints_the_scaffolding_commands(self) -> None:
+        report = render(self._write_results(), write_manifest(), WRITE_HEADINGS)
+        assert f"  curl -g -i -X POST {STRUCTURE_URL}" in report
+        assert f"  curl -g -i -X DELETE {CODELIST_URL}" in report
+
+    def test_render_marks_scaffolding_that_did_not_run(self) -> None:
+        results = self._write_results()
+        results["requests"] = results["requests"][1:2]
+        report = render(results, write_manifest(), WRITE_HEADINGS)
+        assert report.count("(not run)") == 2

@@ -41,14 +41,21 @@ VERDICTS: Final[dict[str, str]] = {
     SKIPPED: "skipped — needs a token (`make api-probe-writes`)",
 }
 
+#: The verdict of a probe whose confirmation passes did not agree.
+INCONSISTENT: Final[str] = "inconsistent"
+
+#: The stages of a group's reproduction, in the order they run.
+STAGES: Final[tuple[str, ...]] = ("setup", "requests", "teardown")
+
 HOW_TO_REPRODUCE: Final[str] = """\
 Read requests are plain, anonymous `GET`s (or `HEAD`/`OPTIONS`) — no
 credentials. Write probes (`POST`, `PUT`, `PATCH`, `DELETE`) need a bearer token,
 run only with `make api-probe-writes`, and touch nothing outside the sandbox
 agency. Their commands show the token as `***` and read the body from the
 committed file under `docs/api/examples/publish/`, where `{sandbox}` stands for
-the sandbox agency id. The service is reachable only from the World Bank
-network; off it, every path answers `404`.
+the sandbox agency id. A write issue's reproduction lists its setup and
+teardown requests too, in the order they ran: run all of them. The service is
+reachable only from the World Bank network; off it, every path answers `404`.
 
 - **curl.** Each issue lists the exact commands this run executed (minus `-sS`,
   output files and the user agent). They work as printed in bash, zsh and
@@ -108,6 +115,31 @@ def _by_name(results: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
     return out
 
 
+def _passes(state: dict[str, Any]) -> list[str]:
+    """Every verdict a probe received: its first pass and the confirmations."""
+    confirmations = [str(v) for v in state.get("confirmations") or []]
+    return confirmations or [str(state.get("verdict", "not run"))]
+
+
+def _effective(state: dict[str, Any]) -> str:
+    """The verdict to count and index: the one every pass agreed on, or not."""
+    passes = _passes(state)
+    return passes[0] if len(set(passes)) == 1 else INCONSISTENT
+
+
+def _verdict_text(state: dict[str, Any]) -> str:
+    """The verdict as the issue states it, and how firmly it was established.
+
+    A verdict is confirmed only when every pass returned it. Passes that
+    disagree are listed, so a one-off response is never reported as settled.
+    """
+    passes = _passes(state)
+    if len(set(passes)) > 1:
+        return f"**{INCONSISTENT}** across {len(passes)} passes: {', '.join(passes)}"
+    text = VERDICTS.get(passes[0], passes[0])
+    return text + (f" (confirmed on {len(passes)} passes)" if len(passes) > 1 else "")
+
+
 # ----------------------------------------------------------------------
 # Per-request evidence
 # ----------------------------------------------------------------------
@@ -147,10 +179,15 @@ def _excerpt(result: dict[str, Any]) -> str:
     return ""
 
 
-def _request_block(request: dict[str, Any], result: dict[str, Any] | None) -> list[str]:
+def _request_block(
+    request: dict[str, Any], result: dict[str, Any] | None, stage: str = "requests"
+) -> list[str]:
     standard = request.get("standard") or {}
     name = str(request["name"]).replace("*", "\\*")
-    lines = [f"- *{name}*", "", "  ```bash"]
+    label = f"- *{name}*"
+    if stage != "requests":
+        label += f" — {stage}, expects `{request.get('status')}`"
+    lines = [label, "", "  ```bash"]
     lines.append(f"  {result['curl'] if result else '(not run)'}")
     lines += ["  ```", ""]
     if result is None:
@@ -164,6 +201,19 @@ def _request_block(request: dict[str, Any], result: dict[str, Any] | None) -> li
         rule = standard.get("rule") or describe_block(standard)
         lines += ["", f"  SDMX ({standard['basis']}): {rule} — {verdict}."]
     lines.append("")
+    return lines
+
+
+def _reproduction(
+    group: dict[str, Any], evidence: dict[tuple[str, str], dict[str, Any]]
+) -> list[str]:
+    """Every exchange of a group in the order it ran: setup, requests, teardown."""
+    group_id = str(group["id"])
+    lines: list[str] = []
+    for stage in STAGES:
+        for request in group.get(stage) or []:
+            result = evidence.get((group_id, str(request["name"])))
+            lines += _request_block(request, result, stage)
     return lines
 
 
@@ -198,7 +248,7 @@ def _header(results: dict[str, Any], framing: dict[str, Any]) -> list[str]:
 def _summary(
     results: dict[str, Any], manifest: dict[str, Any], headings: dict[str, Any]
 ) -> list[str]:
-    verdicts = {k: v["verdict"] for k, v in results["probes"].items()}
+    verdicts = {k: _effective(v) for k, v in results["probes"].items()}
     counts = Counter(headings[i][1] for i in verdicts)
     lines = ["## Summary", "", "| Severity | Issues | Meaning |", "|---|---|---|"]
     for severity, meaning in SEVERITIES.items():
@@ -253,7 +303,7 @@ def _index(
     for probe in _ordered(manifest, headings):
         probe_id = str(probe["id"])
         title, severity = headings[probe_id]
-        verdict = results["probes"].get(probe_id, {}).get("verdict", "not run")
+        verdict = _effective(results["probes"].get(probe_id, {}))
         lines.append(
             f"| {_link(probe_id)} | {title} | {severity} | "
             f"{_resources(probe.get('requests') or [])} | {verdict} |"
@@ -280,10 +330,7 @@ def _issue(
     probe_id = str(probe["id"])
     title, severity = headings[probe_id]
     report = probe.get("report") or {}
-    state = results["probes"].get(probe_id, {})
-    verdict = VERDICTS.get(state.get("verdict", ""), state.get("verdict", "not run"))
-    if state.get("confirmations"):
-        verdict += f" (confirmed on {len(state['confirmations'])} passes)"
+    verdict = _verdict_text(results["probes"].get(probe_id, {}))
     lines = [
         f'<a id="{_anchor(probe_id)}"></a>',
         "",
@@ -300,9 +347,7 @@ def _issue(
     refs = report.get("refs") or []
     if refs:
         lines += ["", "References: " + " · ".join(f"<{r}>" for r in refs)]
-    lines += ["", "**Reproduce.**", ""]
-    for request in probe.get("requests") or []:
-        lines += _request_block(request, evidence.get((probe_id, str(request["name"]))))
+    lines += ["", "**Reproduce.**", "", *_reproduction(probe, evidence)]
     linked = [i for i in results["invariants"] if i.get("deviation") == probe_id]
     for inv in linked:
         state_text = "holds" if inv["holds"] else "**violated**"
@@ -396,10 +441,7 @@ def _groups_section(
             lines += [_md_inline(group["summary"]), ""]
         if group.get("fix"):
             lines += [f"**Suggested fix.** {_md_inline(group['fix'])}", ""]
-        for request in group.get("requests") or []:
-            lines += _request_block(
-                request, evidence.get((group_id, str(request["name"])))
-            )
+        lines += _reproduction(group, evidence)
     return lines
 
 
