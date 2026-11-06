@@ -15,6 +15,9 @@ import pytest
 from _probe_manifest import AUTH_DISPLAY, SKIPPED, Response, curl_argv, curl_display
 from _sandbox import SandboxViolationError
 from run_api_probes import (
+    BUDGET,
+    TEARDOWN_RESERVE,
+    BudgetExceededError,
     Captured,
     CleanupError,
     Fetcher,
@@ -100,6 +103,23 @@ class TestProbeVerdict:
             ([request_result(basis="none", standard_ok=None)], [False], "reproduced"),
             (
                 [request_result(status=None, error="curl: (52) Empty reply")],
+                [],
+                "error",
+            ),
+            # Scaffolding is evidence, not a verdict input: a teardown that
+            # failed at the transport level does not make the probe an error.
+            (
+                [
+                    request_result(),
+                    request_result(
+                        name="delete", status=None, error="x", scaffolding="teardown"
+                    ),
+                ],
+                [],
+                "reproduced",
+            ),
+            (
+                [request_result(name="create", scaffolding="setup", setup_failed=True)],
                 [],
                 "error",
             ),
@@ -313,6 +333,89 @@ class TestProbeCycle:
         fetcher = self._fetcher(publish_dir, delete=500)
         _probe_results(_write_probe(), fetcher)
         assert fetcher.teardown_failures == ["D-01 / delete the codelist: 500"]
+
+    def test_probe_results_records_the_scaffolding_in_run_order(
+        self, publish_dir: Path
+    ) -> None:
+        results = _probe_results(_write_probe(), self._fetcher(publish_dir))
+        assert [(r["name"], r.get("scaffolding")) for r in results] == [
+            ("create the codelist", "setup"),
+            ("deviation — replace it", None),
+            ("delete the codelist", "teardown"),
+        ]
+
+    def test_a_failed_setup_is_recorded_beside_its_teardown(
+        self, publish_dir: Path
+    ) -> None:
+        results = _probe_results(_write_probe(), self._fetcher(publish_dir, post=409))
+        assert [(r.get("scaffolding"), r.get("setup_failed")) for r in results] == [
+            ("setup", True),
+            ("teardown", None),
+        ]
+
+    def test_a_failed_teardown_does_not_set_the_verdict(
+        self, publish_dir: Path
+    ) -> None:
+        results = _probe_results(_write_probe(), self._fetcher(publish_dir, delete=500))
+        assert probe_verdict(results, []) == "not reproduced"
+
+    def test_a_budget_stop_still_tears_down(self, publish_dir: Path) -> None:
+        fetcher = self._fetcher(publish_dir)
+        fetcher.sent = BUDGET - 1
+        with pytest.raises(BudgetExceededError, match=f"budget of {BUDGET} reached"):
+            _probe_results(_write_probe(), fetcher)
+        assert fetcher.methods_sent == ["POST", "DELETE"]
+
+    def test_the_teardown_reserve_is_bounded(self, publish_dir: Path) -> None:
+        fetcher = self._fetcher(publish_dir)
+        fetcher.sent = BUDGET + TEARDOWN_RESERVE
+        with pytest.raises(BudgetExceededError, match="budget of"):
+            _probe_results(_write_probe(), fetcher)
+        assert fetcher.methods_sent == []
+
+
+class TestGroupVerdicts:
+    """A control or observation whose setup fails is an error, not a pass."""
+
+    def _manifest(self, section: str) -> dict[str, Any]:
+        manifest = write_manifest()
+        group = {**manifest["probes"][0], "id": "G-01", "title": "A group"}
+        manifest["probes"] = []
+        manifest[section] = [group]
+        return manifest
+
+    @pytest.mark.parametrize("section", ["controls", "observations"])
+    def test_a_failed_setup_makes_the_group_verdict_an_error(
+        self, publish_dir: Path, section: str
+    ) -> None:
+        fetcher = FakeFetcher(
+            ENVIRONMENT,
+            token=CREDENTIAL,
+            publish_dir=publish_dir,
+            statuses={("POST", STRUCTURE_URL): 409},
+        )
+        results = run(self._manifest(section), fetcher=fetcher)
+        assert results[section]["G-01"]["verdict"] == "error"
+
+    @pytest.mark.parametrize(
+        ("section", "verdict"), [("controls", "holds"), ("observations", "present")]
+    )
+    def test_scaffolding_does_not_set_the_group_verdict(
+        self, publish_dir: Path, section: str, verdict: str
+    ) -> None:
+        fetcher = FakeFetcher(
+            ENVIRONMENT,
+            token=CREDENTIAL,
+            publish_dir=publish_dir,
+            statuses={("POST", STRUCTURE_URL): 201, ("DELETE", CODELIST_URL): 500},
+        )
+        results = run(self._manifest(section), fetcher=fetcher)
+        assert results[section]["G-01"]["verdict"] == verdict
+        assert [r.get("scaffolding") for r in results["requests"]] == [
+            "setup",
+            None,
+            "teardown",
+        ]
 
 
 class TestRunWithoutCredential:

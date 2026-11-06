@@ -28,7 +28,8 @@ process listing. And a body is printed as its committed file, before
 
 QA is a shared instance, so the runner is polite by construction: requests are
 sequential with a delay, identical anonymous reads are served from a per-run
-cache until the next write, the run stops at a request budget, and any
+cache until the next write, the run stops at a request budget (keeping a small
+reserve so the probe it stops in can still tear its fixtures down), and any
 ``/data`` request that could stream the ~3 M-row population flow unbounded is
 refused before it is sent.
 
@@ -37,8 +38,11 @@ request: every probe that needs a token is reported ``skipped (needs token)``.
 ``run --writes`` (``make api-probe-writes``) reads the token from
 ``XCORE_TOKEN`` and sends them. Every write first passes the sandbox guard
 (``scripts/_sandbox.py``), each probe runs setup → requests → teardown, and the
-token is replaced by ``***`` in everything recorded. ``cleanup``
-(``make api-probe-cleanup``) deletes anything left under the sandbox agency.
+token is replaced by ``***`` in everything recorded. Setup and teardown
+exchanges are recorded with the probe's requests, flagged ``scaffolding``, so
+the report can print a complete reproduction; they never set a verdict.
+``cleanup`` (``make api-probe-cleanup``) deletes anything left under the
+sandbox agency.
 """
 
 from __future__ import annotations
@@ -97,6 +101,11 @@ USER_AGENT: Final[str] = "py-xcore-api-probe (+https://github.com/tonyfujs/py-xc
 DELAY: Final[float] = 0.4
 BUDGET: Final[int] = 900
 TIMEOUT: Final[int] = 120
+
+#: Requests a teardown may send past the budget. When the budget stops a run
+#: mid-probe, only that probe's teardown is still owed, so a few requests are
+#: enough; the reserve is a bound, not a second budget.
+TEARDOWN_RESERVE: Final[int] = 20
 
 #: Response headers dropped from the record: per-request noise (cookies,
 #: dates) and the static security headers every response carries, which
@@ -299,6 +308,11 @@ def _parse_headers(raw: str) -> tuple[int | None, dict[str, str]]:
 class Fetcher:
     """Sends manifest requests through curl, politely, with a per-run cache.
 
+    Every request counts against :data:`BUDGET`. A request marked ``teardown``
+    (the runner marks a probe's teardown entries) may draw on
+    :data:`TEARDOWN_RESERVE` past it, so a run the budget stops still removes
+    the fixtures of the probe it stopped in.
+
     Attributes:
         cache: Anonymous reads by ``(write_epoch, method, URL, headers)``.
         captures: Every exchange sent, in order (a retried read by its retry).
@@ -420,9 +434,18 @@ class Fetcher:
     ) -> Captured:
         """Send one request, keeping the token and the expanded body in files.
 
-        The temporary directory is private to this user (``mkdtemp`` creates it
-        mode 0700) and is deleted as soon as curl returns.
+        The budget is enforced here, before anything is written to disk, so a
+        stand-in for :meth:`_execute` is held to it too. The temporary
+        directory is private to this user (``mkdtemp`` creates it mode 0700)
+        and is deleted as soon as curl returns.
+
+        Raises:
+            BudgetExceededError: If the run has used its request budget, or a
+                teardown request has used the reserve as well.
         """
+        limit = BUDGET + TEARDOWN_RESERVE if request.get("teardown") else BUDGET
+        if self.sent >= limit:
+            raise BudgetExceededError(f"request budget of {limit} reached")
         with tempfile.TemporaryDirectory() as tmp:
             auth_header = AUTH_DISPLAY
             if request.get("auth") == "bearer":
@@ -444,8 +467,6 @@ class Fetcher:
             return self._execute(display_argv, transfer)
 
     def _execute(self, display_argv: list[str], transfer: list[str]) -> Captured:
-        if self.sent >= BUDGET:
-            raise BudgetExceededError(f"request budget of {BUDGET} reached")
         self.sent += 1
         with tempfile.TemporaryDirectory() as tmp:
             head, out = Path(tmp) / "headers", Path(tmp) / "body"
@@ -551,11 +572,19 @@ def request_result(
     }
 
 
+def _assessed(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The results that set a verdict: a group's requests, not its scaffolding."""
+    return [r for r in results if not r.get("scaffolding")]
+
+
 def probe_verdict(results: list[dict[str, Any]], invariants: list[bool]) -> str:
     """Classify a deviation from its requests' results and linked invariants.
 
     Args:
-        results: The probe's request results.
+        results: The probe's results, in the order they ran. Setup and
+            teardown results (flagged ``scaffolding``) are evidence for the
+            report, not for the verdict: only a setup step that did not return
+            its expected status counts, and it makes the verdict ``error``.
         invariants: ``holds`` of every invariant linked to this deviation.
 
     Returns:
@@ -568,16 +597,17 @@ def probe_verdict(results: list[dict[str, Any]], invariants: list[bool]) -> str:
     """
     if any(r.get("setup_failed") for r in results):
         return "error"
-    if any(r["error"] and r["status"] is None for r in results):
+    assessed = _assessed(results)
+    if any(r["error"] and r["status"] is None for r in assessed):
         return "error"
-    if not invariants and all(r["basis"] in (None, "none") for r in results):
+    if not invariants and all(r["basis"] in (None, "none") for r in assessed):
         return "not assessed"
     failing = [
-        r for r in results if r["standard_ok"] is False and r["basis"] != "none"
+        r for r in assessed if r["standard_ok"] is False and r["basis"] != "none"
     ] + [False for holds in invariants if not holds]
     if not failing:
         return "not reproduced"
-    return "reproduced" if all(r["observed_ok"] for r in results) else "changed"
+    return "reproduced" if all(r["observed_ok"] for r in assessed) else "changed"
 
 
 # ----------------------------------------------------------------------
@@ -695,36 +725,67 @@ def _probe_results(
     Teardown runs even when setup or a request fails, or raises. A setup step
     that does not return its expected status stops the group before its
     requests are sent. It becomes a result flagged ``setup_failed``, which
-    makes the probe's verdict ``error``.
+    makes the group's verdict ``error``.
+
+    Returns:
+        One result per exchange, in the order they ran. Setup and teardown
+        results carry ``scaffolding: "setup"`` or ``"teardown"``, so the
+        report can print the whole reproduction while the verdict functions
+        leave them out.
     """
     group = str(probe["id"])
+    results: list[dict[str, Any]] = []
     try:
-        for entry in probe.get("setup") or []:
-            captured = fetcher.capture({**entry, "fresh": True})
-            if captured.response.status != int(entry["status"]):
-                failed = request_result(group, entry, captured)
-                failed["setup_failed"] = True
-                failed["error"] = (
-                    f"setup step {entry['name']!r} returned "
-                    f"{captured.response.status}, expected {entry['status']}"
+        if _setup(group, probe, fetcher, results):
+            results += [
+                request_result(
+                    group, r, fetcher.capture({**r, "fresh": fresh or r.get("fresh")})
                 )
-                return [failed]
-        return [
-            request_result(
-                group, r, fetcher.capture({**r, "fresh": fresh or r.get("fresh")})
-            )
-            for r in probe.get("requests") or []
-        ]
+                for r in probe.get("requests") or []
+            ]
     finally:
-        _teardown(probe, fetcher)
+        _teardown(probe, fetcher, results)
+    return results
 
 
-def _teardown(probe: dict[str, Any], fetcher: Fetcher) -> None:
-    for entry in probe.get("teardown") or []:
+def _scaffolding_result(
+    group: str, entry: dict[str, Any], captured: Captured, stage: str
+) -> dict[str, Any]:
+    """A setup or teardown exchange as a result, flagged with its stage."""
+    result = request_result(group, entry, captured)
+    result["scaffolding"] = stage
+    return result
+
+
+def _setup(
+    group: str, probe: dict[str, Any], fetcher: Fetcher, results: list[dict[str, Any]]
+) -> bool:
+    """Run the setup steps, recording each; ``False`` once one fails."""
+    for entry in probe.get("setup") or []:
         captured = fetcher.capture({**entry, "fresh": True})
+        result = _scaffolding_result(group, entry, captured, "setup")
+        results.append(result)
+        if captured.response.status != int(entry["status"]):
+            result["setup_failed"] = True
+            result["error"] = (
+                f"setup step {entry['name']!r} returned "
+                f"{captured.response.status}, expected {entry['status']}"
+            )
+            return False
+    return True
+
+
+def _teardown(
+    probe: dict[str, Any], fetcher: Fetcher, results: list[dict[str, Any]]
+) -> None:
+    """Run the teardown steps, recording each, drawing on the budget reserve."""
+    group = str(probe["id"])
+    for entry in probe.get("teardown") or []:
+        captured = fetcher.capture({**entry, "fresh": True, "teardown": True})
+        results.append(_scaffolding_result(group, entry, captured, "teardown"))
         if captured.response.status != int(entry["status"]):
             fetcher.teardown_failures.append(
-                f"{probe['id']} / {entry['name']}: {captured.response.status}"
+                f"{group} / {entry['name']}: {captured.response.status}"
             )
 
 
@@ -785,12 +846,19 @@ def _run_groups(
 
 
 def _control_verdict(results: list[dict[str, Any]]) -> str:
-    holds = all(r["observed_ok"] and r["standard_ok"] is not False for r in results)
+    if any(r.get("setup_failed") for r in results):
+        return "error"
+    holds = all(
+        r["observed_ok"] and r["standard_ok"] is not False for r in _assessed(results)
+    )
     return "holds" if holds else "regressed"
 
 
 def _observation_verdict(results: list[dict[str, Any]]) -> str:
-    return "present" if all(r["observed_ok"] for r in results) else "changed"
+    if any(r.get("setup_failed") for r in results):
+        return "error"
+    present = all(r["observed_ok"] for r in _assessed(results))
+    return "present" if present else "changed"
 
 
 def run(
@@ -812,7 +880,9 @@ def run(
             omitted. Tests pass a fake.
 
     Returns:
-        The results document written to the results file.
+        The results document written to the results file. Its ``requests``
+        hold every exchange of every group in the order it ran, setup and
+        teardown included (flagged ``scaffolding``).
     """
     environment = {str(k): str(v) for k, v in manifest["environment"].items()}
     fetcher = fetcher or Fetcher(environment, EVIDENCE_DIR, token=token)
