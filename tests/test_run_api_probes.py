@@ -745,6 +745,53 @@ class TestMain:
         assert results_path("2026-11-05").name == "xcore-api-results-2026-11-05.json"
 
 
+class TestOnly:
+    def _manifest(self) -> dict[str, Any]:
+        manifest = write_manifest()
+        manifest["controls"] = [
+            {**manifest["probes"][0], "id": "API-W-01", "title": "A"}
+        ]
+        return manifest
+
+    def _fetcher(self, publish_dir: Path) -> FakeFetcher:
+        return FakeFetcher(
+            ENVIRONMENT,
+            token=CREDENTIAL,
+            publish_dir=publish_dir,
+            statuses={("POST", STRUCTURE_URL): 201},
+        )
+
+    def test_only_runs_a_named_control(self, publish_dir: Path) -> None:
+        results = run(
+            self._manifest(), only={"API-W-01"}, fetcher=self._fetcher(publish_dir)
+        )
+        assert set(results["controls"]) == {"API-W-01"}
+
+    def test_only_naming_a_control_runs_no_probe(self, publish_dir: Path) -> None:
+        results = run(
+            self._manifest(), only={"API-W-01"}, fetcher=self._fetcher(publish_dir)
+        )
+        assert results["probes"] == {}
+
+    def test_only_naming_a_probe_runs_no_control(self, publish_dir: Path) -> None:
+        results = run(
+            self._manifest(), only={"D-01"}, fetcher=self._fetcher(publish_dir)
+        )
+        assert results["controls"] == {}
+
+    def test_main_refuses_an_unknown_only_id(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        publish_dir: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        tokens = _route_run(monkeypatch, tmp_path, publish_dir)
+        assert main(["run", "--only", "API-NOPE-01"]) == 2
+        assert "API-NOPE-01" in capsys.readouterr().err
+        assert tokens == []
+
+
 def _skip_sleep(_seconds: float) -> None:
     """Stand in for ``time.sleep``, so no test waits."""
 

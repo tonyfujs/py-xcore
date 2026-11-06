@@ -25,6 +25,7 @@ from _probe_manifest import (
     deviation_headings,
     evaluate,
     expand,
+    group_ids,
     group_needs_token,
     is_cacheable,
     iter_requests,
@@ -578,3 +579,14 @@ class TestManifestProblems:
         (publish_dir / CODELIST_FILE).unlink()
         problems = manifest_problems(write_manifest(), publish_dir)
         assert any(p.endswith("codelist.xml does not exist") for p in problems)
+
+
+class TestGroupIds:
+    def test_every_section_contributes_its_ids(self) -> None:
+        manifest = write_manifest()
+        manifest["controls"] = [{"id": "API-W-01", "requests": []}]
+        manifest["observations"] = [{"id": "OBS-01", "requests": []}]
+        assert group_ids(manifest) == {"D-01", "API-W-01", "OBS-01"}
+
+    def test_a_manifest_without_groups_has_no_ids(self) -> None:
+        assert group_ids({"environment": {}}) == set()

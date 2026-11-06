@@ -78,6 +78,7 @@ from _probe_manifest import (
     deviation_headings,
     evaluate,
     expand,
+    group_ids,
     group_needs_token,
     is_cacheable,
     is_write,
@@ -861,6 +862,13 @@ def _observation_verdict(results: list[dict[str, Any]]) -> str:
     return "present" if present else "changed"
 
 
+def _selected(
+    groups: list[dict[str, Any]] | None, only: set[str] | None
+) -> list[dict[str, Any]]:
+    """The groups a run visits: all of them, or the ones ``--only`` names."""
+    return [g for g in groups or [] if only is None or str(g["id"]) in only]
+
+
 def run(
     manifest: dict[str, Any],
     *,
@@ -872,7 +880,8 @@ def run(
 
     Args:
         manifest: Parsed ``probes.yaml``.
-        only: Restrict to these ``D-nn`` ids (baseline and gate still run).
+        only: Restrict to these ids: ``D-nn`` probes, controls and
+            observations (the gate and the baseline still run).
         token: The user's token. Without one, every probe, control and
             observation that needs it is reported ``skipped (needs token)``
             and none of its requests is sent.
@@ -900,14 +909,10 @@ def run(
     ]
     probes, probe_requests = _run_probes(manifest, fetcher, invariants, only)
     controls, control_requests = _run_groups(
-        (manifest.get("controls") or []) if only is None else [],
-        fetcher,
-        _control_verdict,
+        _selected(manifest.get("controls"), only), fetcher, _control_verdict
     )
     observations, observation_requests = _run_groups(
-        (manifest.get("observations") or []) if only is None else [],
-        fetcher,
-        _observation_verdict,
+        _selected(manifest.get("observations"), only), fetcher, _observation_verdict
     )
 
     baseline = {str(r["name"]): r for r in manifest.get("baseline") or []}
@@ -1087,7 +1092,15 @@ def _run(date: str, only: str | None, token: str | None, *, writes: bool) -> int
     manifest = _safe_manifest()
     if manifest is None:
         return 2
-    results = run(manifest, only=set(only.split(",")) if only else None, token=token)
+    selected = set(only.split(",")) if only else None
+    unknown = sorted((selected or set()) - group_ids(manifest))
+    if unknown:
+        print(
+            "error: --only names nothing in probes.yaml: " + ", ".join(unknown),
+            file=sys.stderr,
+        )
+        return 2
+    results = run(manifest, only=selected, token=token)
     target = results_path(date, writes=writes)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(
@@ -1154,14 +1167,21 @@ def main(argv: list[str] | None = None) -> int:
         argv: Command-line arguments; ``sys.argv[1:]`` when omitted.
 
     Returns:
-        A process exit status: ``2`` when a token is needed and absent, or
-        when ``run`` or ``cleanup`` finds the manifest breaks a safety rule
-        (nothing is sent then).
+        A process exit status: ``2`` when a token is needed and absent, when
+        ``run`` or ``cleanup`` finds the manifest breaks a safety rule, or when
+        ``run --only`` names an id the manifest does not have (nothing is sent
+        in any of these cases).
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("run", "report", "cleanup"))
     parser.add_argument("--date", default=dt.date.today().isoformat())
-    parser.add_argument("--only", help="comma-separated D-nn ids to run")
+    parser.add_argument(
+        "--only",
+        help=(
+            "comma-separated ids to run: D-nn, or a control or observation id "
+            "such as API-AUTH-01"
+        ),
+    )
     parser.add_argument(
         "--writes",
         action="store_true",

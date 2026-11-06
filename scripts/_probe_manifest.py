@@ -869,6 +869,15 @@ SCAFFOLDING: Final[str] = "scaffolding"
 GROUP_SECTIONS: Final[tuple[str, ...]] = ("probes", "controls", "observations")
 
 
+def group_ids(manifest: dict[str, Any]) -> set[str]:
+    """Return the id of every probe, control and observation in the manifest."""
+    return {
+        str(group["id"])
+        for section in GROUP_SECTIONS
+        for group in manifest.get(section) or []
+    }
+
+
 def _entry_name(entry: Any) -> str:
     return str(entry.get("name")) if isinstance(entry, dict) else repr(entry)
 
