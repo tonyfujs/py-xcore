@@ -266,11 +266,22 @@ With each slice:
 
 - Swagger UI shows the **Authorize** button and a lock on write operations automatically, once
   `securitySchemes` exists.
-- **Writes are never executable from the published page.** In `docs/api/_render.py::swagger_ui_block`,
-  `supportedSubmitMethods` is `["get"]` when try-it-out is on and stays `[]` when it is off.
-  `persistAuthorization` stays off, so a pasted token never reaches localStorage. Reason: a public
-  documentation page shouldn't be a way to change QA, and CORS preflight with an `Authorization`
-  header is unverified. Write reproductions live in the Insomnia and Postman collections instead.
+- **Writes are executable only behind their own switch** (user decision, 2026-11-06; it replaces
+  "writes are never executable from the published page"). A second Connect variable,
+  `XCORE_TRY_IT_OUT_WRITES`, sits next to `XCORE_TRY_IT_OUT`. In
+  `docs/api/_render.py::swagger_ui_block`, `supportedSubmitMethods` is:
+  - `[]` when `XCORE_TRY_IT_OUT` is off, whatever the write switch says;
+  - `["get"]` when only `XCORE_TRY_IT_OUT=true`: reads execute, while writes show Authorize and a
+    lock but no Execute;
+  - every method (`get`, `post`, `put`, `patch`, `delete`) when both are `true`.
+- When writes are executable, the environment banner says so: requests sent from the page change
+  that environment's data.
+- `persistAuthorization` stays off, so a pasted token never reaches localStorage.
+- Reason for the separate switch: QA's CORS preflight lets any origin send `POST`, `PUT` and `DELETE`
+  with `Authorization` and `Content-Type` (verified 2026-11-06), so the page can write. But a
+  browser has none of the sandbox guard, so a mistyped path could change real dataflows. Set the
+  switch only on a content item whose readers hold write tokens. Write reproductions also stay in
+  the Insomnia and Postman collections.
 - `make api-manifest` runs in **every** commit that touches `docs/api/`, in every stage; `docs.yml`
   enforces it.
 
@@ -289,7 +300,7 @@ With each slice:
 |---|---|
 | 1 | `scripts/_sandbox.py` (new), `scripts/_probe_manifest.py`, `scripts/run_api_probes.py`, `scripts/_probe_report.py`, `scripts/build_insomnia.py`, `scripts/build_postman.py`, `scripts/_collection_tree.py`, `docs/api/probes.yaml` (header comment, `environment` block), regenerated `docs/api/insomnia/` and `docs/api/postman/`, `docs/api/manifest.json`, `Makefile`, `pyproject.toml`, `docs/testing/api-test-plan.md`, `tests/test_sandbox.py` (new), `tests/test_probe_manifest.py`, `tests/test_run_api_probes.py`, `tests/test_probe_report.py`, `tests/test_insomnia_collection.py`, `tests/test_postman_collection.py`, `tests/fixtures/fxtr_probes.py` |
 | 2 (each slice) | `docs/api/probes.yaml`, `docs/api/examples/publish/*`, `docs/api/DEVIATIONS.md`, `docs/api/openapi.yaml`, regenerated collections, `docs/api/manifest.json`, `tests/test_openapi_contract.py`, `tests/test_openapi_write_contract.py` (new in slice 1), `tests/fixtures/fxtr_openapi.py`, `tests/conftest.py`, `docs/testing/reports/` |
-| 2 (slice 1 only) | `docs/api/_render.py`, `tests/test_api_render.py` |
+| 2 (slice 1 only) | `docs/api/_render.py`, `docs/api/_profile.py`, `docs/api/index.qmd`, `docs/api/README.md` (variables table), `tests/test_api_render.py`, `tests/test_api_profile.py` |
 | 2 (last slice) | `docs/api/README.md`, `CLAUDE.md`, `README.md`, `docs/testing/api-test-plan.md` |
 
 ## 7. Out of scope
@@ -317,8 +328,9 @@ With each slice:
 - Searching `docs/api/insomnia/`, `docs/api/postman/` and `docs/testing/reports/` for the token value
   finds nothing.
 - `make contract` (read-only) and `make contract-write` (token set) both pass.
-- `make api-site`: Swagger UI shows Authorize and a lock on write operations. With
-  `XCORE_TRY_IT_OUT=true`, write operations have no Execute button.
+- `make api-site`: Swagger UI shows Authorize and a lock on write operations. With only
+  `XCORE_TRY_IT_OUT=true`, write operations have no Execute button. With
+  `XCORE_TRY_IT_OUT_WRITES=true` as well, they do, and the banner warns that the page changes data.
 - `make api-manifest` has been run, and the manifest check in `docs.yml` passes on the PR.
 
 ## 9. Open questions settled by probing, not by this design
