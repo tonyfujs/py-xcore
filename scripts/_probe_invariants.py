@@ -450,7 +450,13 @@ def _dataflow_of(data_set: dict[str, Any]) -> str:
 
 
 def check_multi_flow(spec: dict[str, Any], fetch: Fetch) -> Outcome:
-    """Each data set of a multi-dataflow query equals that flow queried alone."""
+    """Each data set of a multi-dataflow query equals that flow queried alone.
+
+    The comparison runs over the flows queried alone, so a flow the combined
+    query drops altogether, or an empty ``dataSets`` array, is a violation
+    rather than nothing to compare. A data set for a flow not queried alone
+    cannot be vouched for, and counts as one too.
+    """
     reqs = _requests(spec)
     combined = fetch(reqs["combined"]).json()
     alone = {
@@ -458,13 +464,22 @@ def check_multi_flow(spec: dict[str, Any], fetch: Fetch) -> Outcome:
         for name, r in reqs.items()
         if name != "combined"
     }
-    evidence, holds = [], True
+    together: dict[str, int] = {}
     for data_set in combined["data"]["dataSets"]:
         flow = _dataflow_of(data_set)
-        got = len(data_set.get("observations") or {})
-        expected = alone.get(flow)
-        holds = holds and expected == got
-        evidence.append(f"{flow}: {got} in the combined query, {expected} alone")
+        together[flow] = together.get(flow, 0) + len(data_set.get("observations") or {})
+    evidence: list[str] = []
+    holds = True
+    for flow, expected in alone.items():
+        got = together.get(flow)
+        holds = holds and expected is not None and got == expected
+        found = "absent from" if got is None else f"{got} in"
+        evidence.append(f"{flow}: {found} the combined query, {expected} alone")
+    for flow in sorted(together.keys() - alone.keys()):
+        holds = False
+        evidence.append(
+            f"{flow}: {together[flow]} in the combined query, not queried alone"
+        )
     return Outcome(holds, "; ".join(evidence) + ".", evidence)
 
 

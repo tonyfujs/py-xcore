@@ -31,6 +31,43 @@ def _fetcher(responses: dict[str, Response]) -> Any:
     return fetch
 
 
+#: A multi-flow invariant over two dataflows, LABOR (1 observation) and
+#: POPULATION (2 observations).
+_TWO_FLOWS: dict[str, Any] = {
+    "requests": [
+        {"name": "combined"},
+        {"name": "labor", "dataflow": "W:LABOR(1.0)"},
+        {"name": "population", "dataflow": "W:POPULATION(1.0)"},
+    ]
+}
+
+
+def _data_set(flow: str, observations: int) -> str:
+    """One SDMX-JSON data set of ``flow`` with that many observations."""
+    series = ", ".join(f'"{i}": [{i}]' for i in range(observations))
+    link = f'{{"rel": "dataflow", "urn": "urn:x={flow}"}}'
+    return f'{{"observations": {{{series}}}, "links": [{link}]}}'
+
+
+def _data_message(*data_sets: str) -> Response:
+    """A ``200`` data message holding the given data sets."""
+    body = f'{{"data": {{"dataSets": [{", ".join(data_sets)}]}}}}'
+    return bare_response(200, body.encode())
+
+
+LABOR = _data_set("W:LABOR(1.0)", 1)
+POPULATION = _data_set("W:POPULATION(1.0)", 2)
+
+
+def _two_flow_responses() -> dict[str, Response]:
+    """Responses for ``_TWO_FLOWS`` where the combined query returns both whole."""
+    return {
+        "combined": _data_message(LABOR, POPULATION),
+        "labor": _data_message(LABOR),
+        "population": _data_message(POPULATION),
+    }
+
+
 class TestDecode:
     def test_decode_json_reads_every_flat_observation(
         self, flat_response: Response
@@ -160,7 +197,39 @@ class TestChecks:
         outcome = check_multi_flow(
             spec, _fetcher({"combined": combined, "alone": alone})
         )
+        assert not outcome.holds
         assert outcome.evidence == ["A:B(1.0): 1 in the combined query, 2 alone"]
+
+    def test_check_multi_flow_holds_when_every_flow_comes_back_whole(self) -> None:
+        outcome = check_multi_flow(_TWO_FLOWS, _fetcher(_two_flow_responses()))
+        assert outcome.holds
+
+    def test_check_multi_flow_detects_a_dropped_data_set(self) -> None:
+        # The combined query returns LABOR correctly and POPULATION not at all.
+        responses = _two_flow_responses()
+        responses["combined"] = _data_message(LABOR)
+        outcome = check_multi_flow(_TWO_FLOWS, _fetcher(responses))
+        assert not outcome.holds
+        assert "W:POPULATION(1.0): absent from the combined query, 2 alone" in (
+            outcome.evidence
+        )
+
+    def test_check_multi_flow_detects_an_empty_combined_response(self) -> None:
+        responses = _two_flow_responses()
+        responses["combined"] = _data_message()
+        outcome = check_multi_flow(_TWO_FLOWS, _fetcher(responses))
+        assert not outcome.holds
+
+    def test_check_multi_flow_reports_a_data_set_it_cannot_vouch_for(self) -> None:
+        responses = _two_flow_responses()
+        responses["combined"] = _data_message(
+            LABOR, POPULATION, _data_set("W:OTHER(1.0)", 1)
+        )
+        outcome = check_multi_flow(_TWO_FLOWS, _fetcher(responses))
+        assert not outcome.holds
+        assert "W:OTHER(1.0): 1 in the combined query, not queried alone" in (
+            outcome.evidence
+        )
 
     def test_every_manifest_kind_is_implemented(self) -> None:
         assert set(KINDS) >= {
