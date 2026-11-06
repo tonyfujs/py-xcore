@@ -34,19 +34,19 @@
       "checksum": "2a189e3418a6b35248b4d5c1d22fbc74"
     },
     "README.md": {
-      "checksum": "cff1525c982f468fadad362a44e8c68e"
+      "checksum": "9f1a9d0efaa4fb54e0c27464341f92e1"
     },
     "_manifest.py": {
       "checksum": "8844f4eb5c303ca669234db388e88331"
     },
     "_profile.py": {
-      "checksum": "807b8125b4b990b4c1efb2610a19e2bc"
+      "checksum": "a6c898a42a986a5eb86572db945b54e7"
     },
     "_quarto.yml": {
       "checksum": "a91f5450b61967295cd490e01dcf87b8"
     },
     "_render.py": {
-      "checksum": "85d153a00fc808213f22c6279f1ee7a9"
+      "checksum": "050b9b0b4eb6939e4df9373f60042982"
     },
     "_sri.py": {
       "checksum": "d591660cc8bcc0277451460b1d6ec12a"
@@ -55,7 +55,7 @@
       "checksum": "1d01bd2a66606cc62bc5fd40334b1ca3"
     },
     "deviations.qmd": {
-      "checksum": "9dd2f45cdcd2399aff3eaa0dadedca3b"
+      "checksum": "23d27c34405bcf40c88fa75b3f5920f0"
     },
     "examples/availability-empty.json": {
       "checksum": "ec5579434a3371ea5a5db65b3c61c1a2"
@@ -100,7 +100,7 @@
       "checksum": "c0f3a15f8cdeb9730056889653bb0dc4"
     },
     "index.qmd": {
-      "checksum": "1156043530acc7a19f44b283b5348c12"
+      "checksum": "036cdb642e6aad9d32eaef53e6b13b9a"
     },
     "insomnia/py-xcore-deviations.insomnia_v4.json": {
       "checksum": "dd8629943aacebf4ed0d6ecead3b0d31"

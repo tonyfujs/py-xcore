@@ -46,6 +46,7 @@ Nothing environment-specific is committed. One repository, N content items:
 | `XCORE_BASE_URL` | `https://idpms-qa.worldbank.org/disseminate/sdmx` | the server declared in `openapi.yaml` is kept |
 | `XCORE_ENV_LABEL` | `QA` | omitted from the title and the banner |
 | `XCORE_TRY_IT_OUT` | `true` | the "Try it out" control is not offered |
+| `XCORE_TRY_IT_OUT_WRITES` | `true` | write operations have no Execute button (needs `XCORE_TRY_IT_OUT` as well) |
 
 Every page carries a banner naming the environment and stating that only the QA
 instance was ever verified — see *Caveats* below for why that matters.
@@ -109,6 +110,13 @@ curl -sS -o /dev/null -D - -H "Origin: https://example.org" \
 so a `HEAD` probe reports no CORS headers whether or not they exist, and would
 talk you out of enabling a console that works. `-o /dev/null -D -` discards the
 body and keeps the headers.
+
+**Writes have their own switch.** With `XCORE_TRY_IT_OUT_WRITES=true` as well,
+POST, PUT and DELETE get an Execute button, and every page's banner says that
+the page changes data. QA's CORS preflight allows them (verified 2026-11-06).
+But the browser has none of the sandbox guard, so set this only on a QA content
+item whose readers hold write tokens. The token typed into Authorize is never
+persisted.
 
 **Every operation runs as it loads.** Press "Try it out", then "Execute", with
 no field typed in, and you get a working response: data, structures or

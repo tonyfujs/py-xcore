@@ -143,9 +143,25 @@ class TestSwaggerUiBlock:
         block = swagger_ui_block({}, ASSETS, try_it_out=False)
         assert '"supportedSubmitMethods": []' in block
 
-    def test_try_it_out_enabled_keeps_submit_methods(self) -> None:
+    def test_try_it_out_alone_submits_reads_only(self) -> None:
         block = swagger_ui_block({}, ASSETS, try_it_out=True)
-        assert "supportedSubmitMethods" not in block
+        assert '"supportedSubmitMethods": ["get"]' in block
+
+    def test_the_write_switch_submits_every_method(self) -> None:
+        block = swagger_ui_block({}, ASSETS, try_it_out=True, try_it_out_writes=True)
+        assert (
+            '"supportedSubmitMethods": ["get", "post", "put", "patch", "delete"]'
+            in block
+        )
+
+    def test_the_write_switch_alone_submits_nothing(self) -> None:
+        block = swagger_ui_block({}, ASSETS, try_it_out=False, try_it_out_writes=True)
+        assert '"supportedSubmitMethods": []' in block
+
+    @pytest.mark.parametrize("writes", [False, True])
+    def test_authorization_is_never_persisted(self, writes: bool) -> None:
+        block = swagger_ui_block({}, ASSETS, try_it_out=True, try_it_out_writes=writes)
+        assert '"persistAuthorization": false' in block
 
     def test_a_hostile_description_cannot_escape_the_script(self) -> None:
         block = swagger_ui_block(
