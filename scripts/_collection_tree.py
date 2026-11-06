@@ -31,6 +31,7 @@ from _probe_manifest import (
     curl_display,
     describe_block,
     js_test,
+    status_text,
 )
 
 #: Severity -> the folder it lands in. Order is the folder order, and it is
@@ -190,9 +191,11 @@ def _scaffold_leaf(
     environment: dict[str, str],
     publish_dir: Path,
 ) -> Leaf:
-    test = js_test(f"[{stage}] returns {entry['status']}", {"status": entry["status"]})
+    test = js_test(
+        f"[{stage}] returns {status_text(entry)}", {"status": entry["status"]}
+    )
     description = (
-        f"Scaffolding ({stage}): expected status {entry['status']}.\n\n"
+        f"Scaffolding ({stage}): expected status {status_text(entry)}.\n\n"
         f"curl: {curl_display(curl_argv(entry, environment))}"
     )
     return Leaf(

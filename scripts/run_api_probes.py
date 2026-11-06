@@ -78,6 +78,7 @@ from _probe_manifest import (
     deviation_headings,
     evaluate,
     expand,
+    expected_statuses,
     group_ids,
     group_needs_token,
     is_cacheable,
@@ -89,6 +90,7 @@ from _probe_manifest import (
     request_headers,
     schema_for,
     schema_validator,
+    status_text,
 )
 from _sandbox import check_write
 
@@ -766,11 +768,11 @@ def _setup(
         captured = fetcher.capture({**entry, "fresh": True})
         result = _scaffolding_result(group, entry, captured, "setup")
         results.append(result)
-        if captured.response.status != int(entry["status"]):
+        if captured.response.status not in expected_statuses(entry):
             result["setup_failed"] = True
             result["error"] = (
                 f"setup step {entry['name']!r} returned "
-                f"{captured.response.status}, expected {entry['status']}"
+                f"{captured.response.status}, expected {status_text(entry)}"
             )
             return False
     return True
@@ -784,7 +786,7 @@ def _teardown(
     for entry in probe.get("teardown") or []:
         captured = fetcher.capture({**entry, "fresh": True, "teardown": True})
         results.append(_scaffolding_result(group, entry, captured, "teardown"))
-        if captured.response.status != int(entry["status"]):
+        if captured.response.status not in expected_statuses(entry):
             fetcher.teardown_failures.append(
                 f"{group} / {entry['name']}: {captured.response.status}"
             )

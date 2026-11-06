@@ -16,9 +16,10 @@ from typing import Any
 import pytest
 
 import build_postman
+from _collection_tree import _scaffold_leaf
 from _probe_manifest import METHODS, deviation_headings, load_manifest
 from tests.fixtures.fxtr_openapi import DEVIATIONS_PATH, REPO_ROOT
-from tests.fixtures.fxtr_probes import WRITE_HEADINGS, write_manifest
+from tests.fixtures.fxtr_probes import ENVIRONMENT, WRITE_HEADINGS, write_manifest
 
 COLLECTION_PATH = (
     REPO_ROOT
@@ -157,3 +158,19 @@ class TestBuilderErrorPaths:
 
     def test_known_placeholder_expands(self) -> None:
         assert build_postman._expand("/d/{flow}", {"flow": "x"}) == "/d/{{flow}}"
+
+
+class TestScaffoldLeafStatuses:
+    def test_a_status_list_is_named_and_tested_as_a_list(
+        self, publish_dir: Path
+    ) -> None:
+        entry = {
+            "name": "delete it",
+            "path": "/structure/codelist/{sandbox}/PROBE_CL/1.0.0-draft",
+            "method": "DELETE",
+            "auth": "bearer",
+            "status": [200, 404],
+        }
+        leaf = _scaffold_leaf(entry, "teardown", "D-01", ENVIRONMENT, publish_dir)
+        assert "[teardown] returns 200 or 404" in leaf.script
+        assert "[200,404]" in leaf.script.replace(" ", "")

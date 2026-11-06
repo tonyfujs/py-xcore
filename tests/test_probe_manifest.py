@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -25,6 +25,7 @@ from _probe_manifest import (
     deviation_headings,
     evaluate,
     expand,
+    expected_statuses,
     group_ids,
     group_needs_token,
     is_cacheable,
@@ -38,6 +39,7 @@ from _probe_manifest import (
     resolve_path,
     scaffold_problems,
     schema_for,
+    status_text,
 )
 from tests.fixtures.fxtr_probes import (
     CODELIST_FILE,
@@ -444,9 +446,32 @@ class TestScaffoldProblems:
         entry = {**WRITE, "status": 201, "auth": "basic"}
         assert scaffold_problems("w", entry) == ["w: unknown auth 'basic'"]
 
-    def test_scaffold_problems_rejects_a_non_integer_status(self) -> None:
-        entry = {**WRITE, "status": "201"}
-        assert scaffold_problems("w", entry) == ["w: status must be an integer"]
+
+class TestScaffoldStatuses:
+    ENTRY: ClassVar[dict[str, Any]] = {
+        "name": "x",
+        "path": "/structure",
+        "method": "DELETE",
+    }
+
+    @pytest.mark.parametrize("status", [200, [200, 404]])
+    def test_an_int_or_a_list_is_accepted(self, status: Any) -> None:
+        assert scaffold_problems("w", {**self.ENTRY, "status": status}) == []
+
+    @pytest.mark.parametrize("status", [[], ["200"], "200", True, [True]])
+    def test_anything_else_is_refused(self, status: Any) -> None:
+        assert scaffold_problems("w", {**self.ENTRY, "status": status}) == [
+            "w: status must be an integer or a non-empty list of integers"
+        ]
+
+    def test_expected_statuses_of_an_int(self) -> None:
+        assert expected_statuses({"status": 200}) == (200,)
+
+    def test_expected_statuses_of_a_list(self) -> None:
+        assert expected_statuses({"status": [200, 404]}) == (200, 404)
+
+    def test_status_text_joins_with_or(self) -> None:
+        assert status_text({"status": [200, 404]}) == "200 or 404"
 
 
 def _drop_teardown_method(manifest: dict[str, Any]) -> None:

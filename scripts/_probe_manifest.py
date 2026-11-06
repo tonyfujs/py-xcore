@@ -824,6 +824,42 @@ def _auth_problems(where: str, entry: dict[str, Any]) -> list[str]:
     return []
 
 
+def _is_status_value(value: Any) -> bool:
+    """Whether ``value`` is an HTTP status: an int that is not a bool."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def expected_statuses(entry: dict[str, Any]) -> tuple[int, ...]:
+    """Return the statuses a ``setup``/``teardown`` entry accepts.
+
+    Args:
+        entry: A scaffolding entry whose ``status`` is one int or a list.
+
+    Returns:
+        The accepted statuses, in the order given.
+    """
+    status = entry["status"]
+    return tuple(int(s) for s in status) if isinstance(status, list) else (int(status),)
+
+
+def status_text(entry: dict[str, Any]) -> str:
+    """Return a scaffolding entry's statuses for people: ``200 or 404``."""
+    return " or ".join(str(s) for s in expected_statuses(entry))
+
+
+def _status_problems(where: str, entry: dict[str, Any]) -> list[str]:
+    """Describe what is wrong with an entry's ``status``, if it has one."""
+    status = entry.get("status")
+    valid = _is_status_value(status) or (
+        isinstance(status, list)
+        and bool(status)
+        and all(_is_status_value(s) for s in status)
+    )
+    if "status" in entry and not valid:
+        return [f"{where}: status must be an integer or a non-empty list of integers"]
+    return []
+
+
 def scaffold_problems(where: str, entry: Any) -> list[str]:
     """Describe what is wrong with one ``setup:``/``teardown:`` entry.
 
@@ -841,8 +877,7 @@ def scaffold_problems(where: str, entry: Any) -> list[str]:
         for key in ("name", "path", "method", "status")
         if key not in entry
     ]
-    if "status" in entry and not isinstance(entry["status"], int):
-        problems.append(f"{where}: status must be an integer")
+    problems += _status_problems(where, entry)
     if "method" in entry:
         problems += _method_problems(where, str(entry["method"]), entry)
     problems += _auth_problems(where, entry)

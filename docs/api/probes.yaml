@@ -52,9 +52,10 @@
 # requires, refs, impact, fix), `requests`, optional `note`, and optional
 # `setup` / `teardown`: request lists run before and after `requests`
 # (teardown always, even after a failure). Each entry needs `name`, `path`,
-# `method` and the expected `status`, takes `body`, `auth` and `headers`, and
-# carries no observed/standard block -- it is scaffolding, not evidence. A probe
-# that needs a token is reported "skipped (needs token)" by `make api-probe`.
+# `method` and the expected `status` (one, or a list), takes `body`, `auth`
+# and `headers`, and carries no observed/standard block -- it is scaffolding,
+# not evidence. A probe that needs a token is reported "skipped (needs token)"
+# by `make api-probe`.
 # Sandbox fixtures must be self-contained: the guard refuses any write whose
 # body references an agency other than {sandbox} (e.g. `SDMX:CL_FREQ`). The
 # runner checks these rules before it sends anything, and refuses to start if

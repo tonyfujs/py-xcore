@@ -148,6 +148,38 @@ def _setup_request() -> dict[str, Any]:
     return request
 
 
+class TestScaffoldStatusList:
+    def test_a_teardown_status_in_its_list_is_not_a_failure(
+        self, publish_dir: Path
+    ) -> None:
+        probe = _write_probe()
+        probe["teardown"][0]["status"] = [200, 404]
+        fetcher = FakeFetcher(
+            ENVIRONMENT,
+            token=CREDENTIAL,
+            publish_dir=publish_dir,
+            statuses={("POST", STRUCTURE_URL): 201, ("DELETE", CODELIST_URL): 404},
+        )
+        _probe_results(probe, fetcher)
+        assert fetcher.teardown_failures == []
+
+    def test_a_setup_status_outside_its_list_stops_the_group(
+        self, publish_dir: Path
+    ) -> None:
+        probe = _write_probe()
+        probe["setup"][0]["status"] = [200, 201]
+        fetcher = FakeFetcher(
+            ENVIRONMENT,
+            token=CREDENTIAL,
+            publish_dir=publish_dir,
+            statuses={("POST", STRUCTURE_URL): 409},
+        )
+        results = _probe_results(probe, fetcher)
+        assert results[0]["error"] == (
+            "setup step 'create the codelist' returned 409, expected 200 or 201"
+        )
+
+
 class TestRedact:
     def test_redact_replaces_every_occurrence(self) -> None:
         text = f"a {CREDENTIAL} b {CREDENTIAL}"
