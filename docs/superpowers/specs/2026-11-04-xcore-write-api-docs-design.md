@@ -135,8 +135,17 @@ whether a write may be sent. The probe runner and the write contract test (§4.3
 - It extracts every target the request names: an agency segment in the path, `agencyID` attributes
   and fields in a structure body, `STRUCTURE_ID` in an SDMX-CSV data body, and dataflow or structure
   URNs in a data body.
+- It reads a JSON body decoded as well as as text, so a field name or value written with JSON
+  escapes (`"agencyID"`) can't hide a target. A body that starts like JSON but doesn't parse
+  is refused.
 - It allows the write only if at least one target is found and every target is the sandbox agency.
 - It refuses a write whose target it can't determine, and it refuses any other agency.
+- Rules added during review: the resource segment is matched in any case, as the service routes
+  it; the agency of a `/data/{agency},{id},{version}` flowRef counts as a target; a path that
+  mentions a protected agency anywhere (`TN1`, `WB.DEC`, `SDMX`) is refused whatever else it
+  names; a path with `..`, `.`, an empty segment, `%`, `;` or `\` is refused as ambiguous; a body
+  that isn't UTF-8, holds NUL bytes, or is SDMX-CSV without an exact `STRUCTURE_ID` column is
+  refused; and the sandbox itself must be a plain dotted agency id that isn't protected.
 
 **Token handling.**
 - The token comes only from `XCORE_TOKEN`.

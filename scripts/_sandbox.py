@@ -1,4 +1,4 @@
-"""Decide whether a write may be sent to the shared QA service.
+r"""Decide whether a write may be sent to the shared QA service.
 
 Write probes (``scripts/run_api_probes.py``) and the live write contract tests
 send ``POST``, ``PUT``, ``PATCH`` and ``DELETE`` requests to the QA instance
@@ -11,16 +11,19 @@ segment of ``/structure``, ``/data`` and similar paths, the resource matched in
 any case as the service routes it, and the agency of a
 ``/data/{agency},{id},{version}`` flowRef) and from the body (``agencyID``
 attributes and fields in any case, SDMX-CSV ``STRUCTURE_ID`` values, SDMX
-URNs). A write whose target cannot be determined, or whose body cannot be read,
-is refused. And whatever else a write names, a path that mentions a protected
-agency anywhere is refused. The guard fails closed, so a mistyped probe can
-never reach real data.
+URNs). A JSON body is read twice: as text, and decoded, so an escaped field
+name or value (``"agencyID"``) cannot hide a target from the text
+patterns. A write whose target cannot be determined, or whose body cannot be
+read or parsed, is refused. And whatever else a write names, a path that
+mentions a protected agency anywhere is refused. The guard fails closed, so a
+mistyped probe can never reach real data.
 """
 
 from __future__ import annotations
 
 import csv
 import io
+import json
 import re
 from typing import Final
 
@@ -66,6 +69,9 @@ SANDBOX_RE: Final[re.Pattern[str]] = re.compile(
 
 #: Path characters a client may normalise or decode into a different target.
 AMBIGUOUS_PATH_CHARS: Final[frozenset[str]] = frozenset("%;\\")
+
+#: The decoded JSON field that names an artefact's agency, compared in any case.
+AGENCY_FIELD: Final[str] = "agencyid"
 
 
 class SandboxViolationError(ValueError):
@@ -169,6 +175,60 @@ def _csv_agencies(text: str) -> set[str]:
     return {row[column].split(":", 1)[0] for row in rows[1:] if len(row) > column}
 
 
+def _json_document(text: str) -> object | None:
+    """Decode a body that starts like JSON; ``None`` when it does not.
+
+    A body whose first character is ``{`` or ``[`` is JSON, so one that does
+    not parse is refused: the service would read it as JSON, and its targets
+    cannot be known.
+    """
+    stripped = text.lstrip()
+    if not stripped.startswith(("{", "[")):
+        return None
+    try:
+        document: object = json.loads(stripped)
+    except ValueError as error:
+        raise SandboxViolationError(
+            f"the JSON body cannot be parsed, so its targets are unknown: {error}"
+        ) from error
+    return document
+
+
+def _walk_json(node: object, found: set[str]) -> None:
+    """Collect every agency a decoded JSON document names into ``found``."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if str(key).lower() == AGENCY_FIELD:
+                if not isinstance(value, str):
+                    raise SandboxViolationError(
+                        f"the JSON body's {key!r} is not a string, so its target "
+                        f"is unknown: {value!r}"
+                    )
+                found.add(value)
+            _walk_json(value, found)
+    elif isinstance(node, list):
+        for item in node:
+            _walk_json(item, found)
+    elif isinstance(node, str):
+        found.update(URN_RE.findall(node))
+
+
+def _json_agencies(text: str) -> set[str]:
+    r"""Return the agencies a JSON body names once decoded.
+
+    The text patterns miss a field name or value written with JSON escapes
+    (``"agencyID": "TN1"``), which the service decodes into a plain
+    ``agencyID``. Decoding first exposes every ``agencyID`` field, in any case,
+    and every URN in any string value.
+    """
+    document = _json_document(text)
+    if document is None:
+        return set()
+    found: set[str] = set()
+    _walk_json(document, found)
+    return found
+
+
 def _body_text(body: bytes) -> str:
     """Decode a body as UTF-8, a leading byte-order mark allowed, strictly.
 
@@ -195,17 +255,21 @@ def body_agencies(body: bytes) -> set[str]:
         body: The body exactly as it will be sent.
 
     Returns:
-        Agencies from ``agencyID`` attributes and fields, from SDMX URNs, and
-        from the ``STRUCTURE_ID`` column of an SDMX-CSV body.
+        Agencies from ``agencyID`` attributes and fields, from SDMX URNs, from
+        the decoded fields and strings of a JSON body, and from the
+        ``STRUCTURE_ID`` column of an SDMX-CSV body.
 
     Raises:
-        SandboxViolationError: If the body is not UTF-8 text, or is SDMX-CSV
-            and cannot be parsed or has no exact ``STRUCTURE_ID`` column.
+        SandboxViolationError: If the body is not UTF-8 text, is JSON that
+            cannot be parsed or holds an ``agencyID`` that is not a string,
+            or is SDMX-CSV and cannot be parsed or has no exact
+            ``STRUCTURE_ID`` column.
     """
     text = _body_text(body)
     return (
         set(AGENCY_ID_RE.findall(text))
         | set(URN_RE.findall(text))
+        | _json_agencies(text)
         | _csv_agencies(text)
     )
 
@@ -222,8 +286,8 @@ def write_targets(path: str, body: bytes | None) -> set[str]:
         every agency in the body. Empty when the target cannot be determined.
 
     Raises:
-        SandboxViolationError: If the body is not UTF-8 text, or is SDMX-CSV
-            and cannot be parsed or has no exact ``STRUCTURE_ID`` column.
+        SandboxViolationError: If the body cannot be read or parsed; see
+            :func:`body_agencies`.
     """
     targets = body_agencies(body) if body else set()
     return targets | _path_agencies(path)
@@ -267,9 +331,10 @@ def check_write(
 
     Raises:
         SandboxViolationError: If no valid sandbox is configured, the sandbox is
-            a protected agency, the path is ambiguous, the body cannot be read,
-            the write's target cannot be determined, the write names any agency
-            other than the sandbox, or the path mentions a protected agency.
+            a protected agency, the path is ambiguous, the body cannot be read
+            or parsed, the write's target cannot be determined, the write names
+            any agency other than the sandbox, or the path mentions a protected
+            agency.
     """
     if not is_write_method(method):
         return

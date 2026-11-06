@@ -275,6 +275,54 @@ class TestCheckWriteMisses:
             check_write("POST", "/data/dataflow/PYXCORE_TEST/X/1.0", body, SANDBOX)
 
 
+SANDBOX_JSON = b'{"data": {"codelists": [{"agencyID": "PYXCORE_TEST", "id": "X"}]}}'
+
+
+class TestJsonBodies:
+    """A JSON body is read decoded as well as as text, so escapes hide nothing."""
+
+    def test_check_write_allows_a_sandbox_json_submit(self) -> None:
+        check_write("POST", "/structure", SANDBOX_JSON, SANDBOX)
+
+    def test_check_write_reads_an_escaped_json_field_name(self) -> None:
+        # The text pattern never sees `agencyID`; the service, decoding, does.
+        body = SANDBOX_JSON.replace(
+            b'"id": "X"}', b'"id": "X"}, {"agency\\u0049D": "TN1", "id": "Y"}'
+        )
+        with pytest.raises(SandboxViolationError, match=r"targets \['TN1'\]"):
+            check_write("POST", "/structure", body, SANDBOX)
+
+    def test_check_write_reads_an_escaped_json_value(self) -> None:
+        body = SANDBOX_JSON.replace(b"PYXCORE_TEST", b"T\\u004e1")
+        with pytest.raises(SandboxViolationError, match="TN1"):
+            check_write("POST", "/structure", body, SANDBOX)
+
+    def test_check_write_reads_a_urn_in_an_escaped_json_string(self) -> None:
+        body = (
+            b'{"data": {"structure": "urn:sdmx:org.sdmx.infomodel.datastructure.'
+            b'Dataflow=WB.D\\u0045C:DF_WDI_LABOR(1.0)"}}'
+        )
+        with pytest.raises(SandboxViolationError, match=r"WB\.DEC"):
+            check_write("POST", "/vendor/upload", body, SANDBOX)
+
+    def test_check_write_refuses_a_json_body_that_cannot_be_parsed(self) -> None:
+        body = SANDBOX_JSON[:-3]
+        with pytest.raises(SandboxViolationError, match="JSON body cannot be parsed"):
+            check_write("POST", "/structure", body, SANDBOX)
+
+    def test_check_write_refuses_a_json_agency_id_that_is_not_a_string(self) -> None:
+        body = SANDBOX_JSON.replace(b'"id": "X"}', b'"id": "X"}, {"agencyID": null}')
+        with pytest.raises(SandboxViolationError, match="not a string"):
+            check_write("POST", "/structure", body, SANDBOX)
+
+    def test_write_targets_reads_a_decoded_json_agency_id_in_any_case(self) -> None:
+        body = b'[{"AGENCYID": "WB.DEC"}, {"nested": {"agencyId": "TN1"}}]'
+        assert write_targets("/structure", body) == {"WB.DEC", "TN1"}
+
+    def test_write_targets_leaves_non_json_text_to_the_text_patterns(self) -> None:
+        assert write_targets("/structure", CODELIST_XML) == {SANDBOX}
+
+
 class TestProtectedAgencies:
     def test_check_write_refuses_a_protected_sandbox_in_any_case(self) -> None:
         with pytest.raises(SandboxViolationError, match="protected"):
