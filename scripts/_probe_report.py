@@ -20,7 +20,7 @@ import re
 from collections import Counter
 from typing import Any, Final
 
-from _probe_manifest import SKIPPED, describe_block
+from _probe_manifest import SKIPPED, describe_block, status_text
 
 GITHUB: Final[str] = "https://github.com/tonyfujs/py-xcore/blob/main"
 
@@ -186,7 +186,7 @@ def _request_block(
     name = str(request["name"]).replace("*", "\\*")
     label = f"- *{name}*"
     if stage != "requests":
-        label += f" — {stage}, expects `{request.get('status')}`"
+        label += f" — {stage}, expects `{status_text(request)}`"
     lines = [label, "", "  ```bash"]
     lines.append(f"  {result['curl'] if result else '(not run)'}")
     lines += ["  ```", ""]

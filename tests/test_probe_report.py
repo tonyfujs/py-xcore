@@ -227,6 +227,12 @@ class TestWriteReproduction:
         ]
         assert order == sorted(order)
 
+    def test_render_shows_a_list_of_scaffolding_statuses_as_alternatives(self) -> None:
+        manifest = write_manifest()
+        manifest["probes"][0]["teardown"][0]["status"] = [200, 404]
+        report = render(self._write_results(), manifest, WRITE_HEADINGS)
+        assert "*delete the codelist* — teardown, expects `200 or 404`" in report
+
     def test_render_prints_the_scaffolding_commands(self) -> None:
         report = render(self._write_results(), write_manifest(), WRITE_HEADINGS)
         assert f"  curl -g -i -X POST {STRUCTURE_URL}" in report

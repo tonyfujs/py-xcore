@@ -843,7 +843,14 @@ def expected_statuses(entry: dict[str, Any]) -> tuple[int, ...]:
 
 
 def status_text(entry: dict[str, Any]) -> str:
-    """Return a scaffolding entry's statuses for people: ``200 or 404``."""
+    """Return a scaffolding entry's statuses for people: ``200 or 404``.
+
+    Args:
+        entry: A scaffolding entry whose ``status`` is one int or a list.
+
+    Returns:
+        The accepted statuses joined with ``or``; a single status is just its number.
+    """
     return " or ".join(str(s) for s in expected_statuses(entry))
 
 
