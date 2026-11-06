@@ -24,9 +24,10 @@
 #             api-probe-writes`, with XCORE_TOKEN, and only when every agency
 #             it names is {sandbox} (scripts/_sandbox.py refuses anything else).
 #   body      optional; a file in docs/api/examples/publish/, sent as the body.
-#             {name} placeholders inside it expand like the path's. Set its
-#             Content-Type in `headers`. Printed commands read the committed
-#             file, so {sandbox} must be replaced by hand there.
+#             {name} placeholders inside it expand like the path's. It needs
+#             a Content-Type in `headers`; the runner refuses to start without
+#             one. Printed commands read the committed file, so {sandbox} must
+#             be replaced by hand there.
 #   auth      optional; `bearer` sends Authorization: Bearer <XCORE_TOKEN>,
 #             shown as `Bearer ***` everywhere it is printed or committed.
 #   headers   optional mapping.

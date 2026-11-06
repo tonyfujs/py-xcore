@@ -321,6 +321,11 @@ WRITE: dict[str, Any] = {
     "auth": "bearer",
     "body": CODELIST_FILE,
 }
+#: A write with a body and the Content-Type a body needs, for scaffolding tests.
+TYPED_WRITE: dict[str, Any] = {
+    **WRITE,
+    "headers": {"Content-Type": "application/vnd.sdmx.structure+xml;version=3.0.0"},
+}
 
 
 class TestCurlArgvWrites:
@@ -417,7 +422,7 @@ class TestTokenRules:
 
 class TestScaffoldProblems:
     def test_scaffold_problems_accepts_a_sound_entry(self) -> None:
-        assert scaffold_problems("D-99 / setup", {**WRITE, "status": 201}) == []
+        assert scaffold_problems("D-99 / setup", {**TYPED_WRITE, "status": 201}) == []
 
     def test_scaffold_problems_reports_missing_keys(self) -> None:
         problems = scaffold_problems("D-99 / setup", {"auth": "bearer"})
@@ -433,17 +438,17 @@ class TestScaffoldProblems:
         assert scaffold_problems("w", entry) == ["w: missing 'method'"]
 
     def test_scaffold_problems_rejects_a_body_without_a_write_method(self) -> None:
-        entry = {**WRITE, "status": 200, "method": "GET"}
+        entry = {**TYPED_WRITE, "status": 200, "method": "GET"}
         assert scaffold_problems("w", entry) == ["w: a body needs a write method"]
 
     def test_scaffold_problems_rejects_evidence_blocks(self) -> None:
-        entry = {**WRITE, "status": 201, "standard": {"status": 201}}
+        entry = {**TYPED_WRITE, "status": 201, "standard": {"status": 201}}
         assert scaffold_problems("w", entry) == [
             "w: scaffolding carries no standard block"
         ]
 
     def test_scaffold_problems_rejects_an_unknown_auth(self) -> None:
-        entry = {**WRITE, "status": 201, "auth": "basic"}
+        entry = {**TYPED_WRITE, "status": 201, "auth": "basic"}
         assert scaffold_problems("w", entry) == ["w: unknown auth 'basic'"]
 
 
@@ -615,3 +620,20 @@ class TestGroupIds:
 
     def test_a_manifest_without_groups_has_no_ids(self) -> None:
         assert group_ids({"environment": {}}) == set()
+
+
+class TestBodyNeedsContentType:
+    def test_a_body_without_content_type_is_refused(self, publish_dir: Path) -> None:
+        manifest = write_manifest()
+        del manifest["probes"][0]["requests"][0]["headers"]
+        assert manifest_problems(manifest, publish_dir) == [
+            "D-01 / requests / deviation — replace it: "
+            "a body needs a Content-Type header"
+        ]
+
+    def test_the_header_name_is_matched_in_any_case(self, publish_dir: Path) -> None:
+        manifest = write_manifest()
+        manifest["probes"][0]["requests"][0]["headers"] = {
+            "content-type": "application/vnd.sdmx.structure+xml;version=3.0.0"
+        }
+        assert manifest_problems(manifest, publish_dir) == []

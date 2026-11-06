@@ -813,6 +813,8 @@ def _method_problems(where: str, method: str, entry: dict[str, Any]) -> list[str
         problems.append(f"{where}: unknown method {method!r}")
     if entry.get("body") is not None and method not in WRITE_METHODS:
         problems.append(f"{where}: a body needs a write method")
+    if entry.get("body") is not None and content_type(entry) is None:
+        problems.append(f"{where}: a body needs a Content-Type header")
     return problems
 
 
@@ -1008,6 +1010,8 @@ def manifest_problems(manifest: dict[str, Any], root: Path = PUBLISH_DIR) -> lis
 
     - every method is one of :data:`METHODS`, exactly (upper case), and only a
       write carries a ``body``;
+    - a request with a ``body`` sets its ``Content-Type`` (curl, Postman and
+      Insomnia default differently);
     - every ``auth`` value is one of :data:`AUTH_MODES`;
     - every ``setup``/``teardown`` entry passes :func:`scaffold_problems`, so a
       teardown cannot fall back to an authenticated ``GET``;
