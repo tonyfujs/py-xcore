@@ -110,6 +110,18 @@ so a `HEAD` probe reports no CORS headers whether or not they exist, and would
 talk you out of enabling a console that works. `-o /dev/null -D -` discards the
 body and keeps the headers.
 
+**Every operation runs as it loads.** Press "Try it out", then "Execute", with
+no field typed in, and you get a working response: data, structures or
+availability for `TN1:MILLED_RICE(1.0)`, or the documented status where the
+operation is unimplemented. That works only because each path parameter's sample
+value sits in the parameter's own `example`. Swagger UI 5.32.15 fills fields
+from `example`, `examples` (the named map) and `schema.default`, but never from
+a JSON Schema `examples` array; a value kept only there leaves the field blank,
+and Swagger UI refuses to send. `TestTryItOut` in
+`tests/test_openapi_contract.py` guards both halves: offline, that every
+required field is prefilled; under `make contract`, that each untouched request
+works on QA.
+
 ## What "as-built" means
 
 The document describes observed behaviour, not intended behaviour. Where the two

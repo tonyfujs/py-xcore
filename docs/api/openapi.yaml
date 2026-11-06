@@ -321,9 +321,9 @@ paths:
 
   /structure/{artefactType}/{agencyID}/{resourceID}/{version}/{itemID}:
     parameters:
-      - $ref: '#/components/parameters/ArtefactType'
+      - $ref: '#/components/parameters/ItemSchemeType'
       - $ref: '#/components/parameters/AgencyID'
-      - $ref: '#/components/parameters/ResourceID'
+      - $ref: '#/components/parameters/ItemSchemeID'
       - $ref: '#/components/parameters/Version'
       - $ref: '#/components/parameters/ItemID'
     get:
@@ -702,7 +702,7 @@ components:
         **An unrecognised value returns `501`, not `400`** (`D-22`).
       schema:
         type: string
-        examples: [dataflow]
+      example: dataflow
     AvailabilityContext:
       name: context
       in: path
@@ -713,7 +713,7 @@ components:
         an unrecognised context advertises them as legal (`D-15`).
       schema:
         type: string
-        examples: [dataflow]
+      example: dataflow
     SchemaContext:
       name: context
       in: path
@@ -725,7 +725,7 @@ components:
         `501` regardless.
       schema:
         type: string
-        examples: [dataflow]
+      example: dataflow
 
     AgencyID:
       name: agencyID
@@ -741,7 +741,7 @@ components:
       schema:
         type: string
         pattern: '^[^/?#]+$'
-        examples: [TN1]
+      example: TN1
     ResourceID:
       name: resourceID
       in: path
@@ -752,7 +752,7 @@ components:
       schema:
         type: string
         pattern: '^[^/?#]+$'
-        examples: [MILLED_RICE]
+      example: MILLED_RICE
     Version:
       name: version
       in: path
@@ -784,7 +784,7 @@ components:
       schema:
         type: string
         pattern: '^(\*|~|\+|[0-9]+(\.[0-9]+){1,2})$'
-        examples: ["1.0"]
+      example: "1.0"
 
     SeriesKey:
       name: key
@@ -812,7 +812,7 @@ components:
       schema:
         type: string
         pattern: '^[^/?#]*$'
-        examples: ["ASIKHM005.TONES.A"]
+      example: "ASIKHM005.TONES.A"
 
     ArtefactType:
       name: artefactType
@@ -843,7 +843,7 @@ components:
         Deliberately not an `enum`: the supported set will grow.
       schema:
         type: string
-        examples: [dataflow]
+      example: dataflow
     StructureType:
       name: structureType
       in: path
@@ -855,7 +855,7 @@ components:
         service parses as a `{context}`.
       schema:
         type: string
-        examples: [datastructure]
+      example: datastructure
     ItemID:
       name: itemID
       in: path
@@ -866,7 +866,31 @@ components:
       schema:
         type: string
         pattern: '^[^/?#]+$'
-        examples: [A]
+      example: A
+    # The item query shares the whole-artefact query's segment names, but its
+    # sample values must name an item scheme: a dataflow holds no items, so the
+    # shared `dataflow`/`MILLED_RICE` sample returns `400`.
+    ItemSchemeType:
+      name: artefactType
+      in: path
+      required: true
+      description: |
+        Type of the item scheme to select from, such as `codelist` or
+        `conceptscheme`. A type that holds no items returns `400` — `dataflow`
+        does. See `artefactType` on the whole-artefact query for how the service
+        treats each type.
+      schema:
+        type: string
+      example: codelist
+    ItemSchemeID:
+      name: resourceID
+      in: path
+      required: true
+      description: Id of the item scheme, e.g. codelist `CL_FREQ_A`.
+      schema:
+        type: string
+        pattern: '^[^/?#]+$'
+      example: CL_FREQ_A
     ComponentID:
       name: componentID
       in: path
@@ -877,7 +901,7 @@ components:
         error (`D-18`).
       schema:
         type: string
-        examples: [REF_AREA]
+      example: REF_AREA
     ProviderID:
       name: providerID
       in: path
@@ -885,7 +909,7 @@ components:
       description: Data/metadata provider reference. Documentation only — the enclosing operations are unroutable.
       schema:
         type: string
-        examples: ["*"]
+      example: "*"
     RegistrationID:
       name: registrationID
       in: path
@@ -893,7 +917,7 @@ components:
       description: Registration id. Documentation only — the enclosing operation is unrouted.
       schema:
         type: string
-        examples: ["1"]
+      example: "1"
 
   # ================================================================== query ===
     DimensionAtObservation:

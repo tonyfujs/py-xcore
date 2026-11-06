@@ -34,7 +34,7 @@
       "checksum": "2a189e3418a6b35248b4d5c1d22fbc74"
     },
     "README.md": {
-      "checksum": "a216a4f465e7ecb9a67ed019789a41c4"
+      "checksum": "cff1525c982f468fadad362a44e8c68e"
     },
     "_manifest.py": {
       "checksum": "6892f9159dcc712c46f0e4714dd250ed"
@@ -106,7 +106,7 @@
       "checksum": "dd8629943aacebf4ed0d6ecead3b0d31"
     },
     "openapi.yaml": {
-      "checksum": "944ef4b9a319b60b2aa12c93819bfc33"
+      "checksum": "89eb627aa9ab5c9121f54964972afe52"
     },
     "postman/py-xcore-deviations.postman_collection.json": {
       "checksum": "584598db52d06da98fb1116d49a49021"
@@ -124,7 +124,7 @@
       "checksum": "0b60b20fd10e8f7e4afcd61a5598a761"
     },
     "viewer/index.html": {
-      "checksum": "753e8d9d18602feda1fe441ca6597a90"
+      "checksum": "cc0a7d0dd1015b9969d1a7265ffa158f"
     }
   }
 }

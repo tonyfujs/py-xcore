@@ -1,9 +1,14 @@
 """Contract tests for the as-built xcore OpenAPI description.
 
-Four concerns, in order of how often they should fail:
+Five concerns, in order of how often they should fail:
 
 ``TestSpecValidity``
     The description is a valid OpenAPI 3.1 document and lints clean. Offline.
+
+``TestTryItOut``
+    Every GET on the published Swagger UI page can be executed as it loads, with
+    no field typed in: offline, every required parameter is prefilled; live, the
+    prefilled request works against QA (integration).
 
 ``TestCapturedExamples``
     Every payload in ``docs/api/examples`` validates against both the schema the
@@ -55,9 +60,21 @@ from tests.fixtures.fxtr_openapi import (
     deviation_summary_table,
     load_example,
     load_sdmx_schema,
+    load_spec,
     observation_attribute_ids,
     observation_count,
+    resolved_parameters,
+    swagger_ui_prefill,
+    try_it_out_request,
 )
+
+#: The path of every GET (the method the published console sends), as a pytest
+#: parameter named by its operationId.
+GET_PATHS: list[Any] = [
+    pytest.param(path, id=item["get"]["operationId"])
+    for path, item in load_spec()["paths"].items()
+    if "get" in item
+]
 
 FLOW = f"{QA_AGENCY}/{QA_DATAFLOW}/{QA_VERSION}"
 DATA_PATH = f"/data/dataflow/{FLOW}"
@@ -163,6 +180,59 @@ class TestSpecValidity:
             and operation.get("x-implementation-status") not in allowed
         ]
         assert not missing, f"operations without a valid status: {missing}"
+
+
+class TestTryItOut:
+    """The published page is a console: "Execute" must work without typing.
+
+    Swagger UI prefills a field only from the places :func:`swagger_ui_prefill`
+    reads. A sample value kept only in a JSON Schema ``examples`` array leaves a
+    required field blank, and Swagger UI then refuses to send the request.
+    """
+
+    @pytest.mark.parametrize(
+        ("parameter", "expected"),
+        [
+            ({"name": "id", "in": "path", "example": "A"}, "A"),
+            ({"name": "id", "in": "path", "schema": {"default": "A"}}, "A"),
+            ({"name": "id", "in": "path", "schema": {"examples": ["A"]}}, None),
+        ],
+        ids=["parameter-example", "schema-default", "schema-examples-array"],
+    )
+    def test_swagger_ui_prefill_reads_only_what_swagger_ui_reads(
+        self, parameter: dict[str, Any], expected: str | None
+    ) -> None:
+        assert swagger_ui_prefill(parameter) == expected
+
+    @pytest.mark.parametrize("path", GET_PATHS)
+    def test_every_required_parameter_is_prefilled(
+        self, openapi_spec: dict[str, Any], path: str
+    ) -> None:
+        blank = [
+            parameter["name"]
+            for parameter in resolved_parameters(openapi_spec, path)
+            if parameter.get("required") and swagger_ui_prefill(parameter) is None
+        ]
+        assert not blank, f"GET {path}: Swagger UI leaves {blank} blank"
+
+    @pytest.mark.integration
+    @pytest.mark.parametrize("path", GET_PATHS)
+    def test_untouched_execute_returns_a_working_response(
+        self, openapi_spec: dict[str, Any], path: str
+    ) -> None:
+        # An implemented operation must answer its defaults with data, not merely
+        # with a documented error; an unimplemented one with its documented status.
+        operation = openapi_spec["paths"][path]["get"]
+        expected = {int(code) for code in operation["responses"] if code != "default"}
+        if operation["x-implementation-status"] != "not-implemented":
+            expected = {code for code in expected if 200 <= code < 300}
+        url, query = try_it_out_request(openapi_spec, path)
+
+        status = _get(url, query).status_code
+
+        assert status in expected, (
+            f"GET {url} {query} returned {status}, expected one of {sorted(expected)}"
+        )
 
 
 class TestCapturedExamples:
