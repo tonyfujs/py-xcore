@@ -61,6 +61,9 @@ commands, and update the `Makefile` rather than inventing new invocations.
 - `make api-manifest` — regenerate `docs/api/manifest.json`; **required after
   any change under `docs/api/`**, because Connect redeploys only when that
   file changes
+- `make api-manifest-files` — refresh only the manifest's file map, keeping
+  rsconnect's metadata; use it on Windows, where rsconnect records the wrong
+  environment, and after adding files under `docs/api/`
 - `make api-sri` / `make api-sri-check` — write / verify the pinned Swagger UI
   subresource-integrity digests (both need network)
 - `make audit` — pip-audit over the locked dependencies

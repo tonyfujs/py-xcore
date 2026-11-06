@@ -6,11 +6,21 @@ nothing and reports nothing. Each test below is one of the ways it goes stale.
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 
-from _manifest import MANIFEST_NAME, checksum, deployed_files, main, stale_entries
+from _manifest import (
+    MANIFEST_NAME,
+    VERBATIM_DIRS,
+    checksum,
+    deployed_files,
+    line_ending_problems,
+    main,
+    stale_entries,
+    updated_manifest,
+)
 
 API_DIR = Path(__file__).resolve().parents[1] / "docs" / "api"
 
@@ -20,7 +30,7 @@ def build(root: Path, files: dict[str, str]) -> None:
     for name, text in files.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_text(text, encoding="utf-8", newline="\n")
     manifest = {
         "version": 1,
         "files": {name: {"checksum": checksum(root / name)} for name in files},
@@ -133,3 +143,131 @@ class TestCommittedManifest:
             (API_DIR / MANIFEST_NAME).read_text(encoding="utf-8")
         )
         assert stale_entries(API_DIR, manifest) == []
+
+
+REPO_ROOT: Path = Path(__file__).resolve().parents[1]
+
+
+def write_lf(root: Path, name: str, text: str) -> None:
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def files_of(manifest: dict[str, object]) -> dict[str, object]:
+    """The ``files`` map of a manifest, narrowed for mypy."""
+    files = manifest["files"]
+    assert isinstance(files, dict)
+    return files
+
+
+class TestLineEndingProblems:
+    def test_lf_files_have_no_problems(self, tmp_path: Path) -> None:
+        build(tmp_path, {"a.md": "a\n"})
+        assert line_ending_problems(tmp_path) == []
+
+    def test_a_crlf_text_file_is_reported(self, tmp_path: Path) -> None:
+        build(tmp_path, {"a.md": "a\n"})
+        (tmp_path / "a.md").write_bytes(b"a\r\n")
+        assert line_ending_problems(tmp_path)[0].startswith("a.md has CR bytes")
+
+    @pytest.mark.parametrize("tree", sorted(VERBATIM_DIRS))
+    def test_a_crlf_file_in_a_verbatim_tree_is_accepted(
+        self, tmp_path: Path, tree: str
+    ) -> None:
+        build(tmp_path, {f"{tree}/raw.txt": "x\n"})
+        (tmp_path / tree / "raw.txt").write_bytes(b"x\r\n")
+        assert line_ending_problems(tmp_path) == []
+
+    def test_verbatim_dirs_match_gitattributes(self) -> None:
+        text = (REPO_ROOT / ".gitattributes").read_text(encoding="utf-8")
+        declared = set(re.findall(r"^docs/api/([\w-]+)/\*\*\s+-text", text, re.M))
+        assert declared == VERBATIM_DIRS
+
+
+class TestUpdatedManifest:
+    def test_an_added_file_is_recorded(self, tmp_path: Path) -> None:
+        build(tmp_path, {"a.md": "a\n"})
+        write_lf(tmp_path, "b.md", "b\n")
+        files = updated_manifest(tmp_path, manifest_of(tmp_path))["files"]
+        assert files == {
+            "a.md": {"checksum": checksum(tmp_path / "a.md")},
+            "b.md": {"checksum": checksum(tmp_path / "b.md")},
+        }
+
+    def test_a_removed_file_is_dropped(self, tmp_path: Path) -> None:
+        build(tmp_path, {"a.md": "a\n", "b.md": "b\n"})
+        (tmp_path / "b.md").unlink()
+        files = files_of(updated_manifest(tmp_path, manifest_of(tmp_path)))
+        assert list(files) == ["a.md"]
+
+    def test_an_edited_file_gets_its_new_checksum(self, tmp_path: Path) -> None:
+        build(tmp_path, {"a.md": "a\n"})
+        write_lf(tmp_path, "a.md", "changed\n")
+        files = updated_manifest(tmp_path, manifest_of(tmp_path))["files"]
+        assert files == {"a.md": {"checksum": checksum(tmp_path / "a.md")}}
+
+    def test_metadata_is_kept(self, tmp_path: Path) -> None:
+        build(tmp_path, {"a.md": "a\n"})
+        manifest = {**manifest_of(tmp_path), "locale": "en_US.UTF-8"}
+        assert updated_manifest(tmp_path, manifest)["locale"] == "en_US.UTF-8"
+
+    def test_existing_order_is_kept_and_new_files_follow_sorted(
+        self, tmp_path: Path
+    ) -> None:
+        build(tmp_path, {"z.md": "z\n", "a.md": "a\n"})
+        write_lf(tmp_path, "c.md", "c\n")
+        write_lf(tmp_path, "b.md", "b\n")
+        files = files_of(updated_manifest(tmp_path, manifest_of(tmp_path)))
+        assert list(files) == ["z.md", "a.md", "b.md", "c.md"]
+
+    def test_the_input_is_not_modified(self, tmp_path: Path) -> None:
+        build(tmp_path, {"a.md": "a\n"})
+        write_lf(tmp_path, "b.md", "b\n")
+        manifest = manifest_of(tmp_path)
+        before = json.dumps(manifest)
+        updated_manifest(tmp_path, manifest)
+        assert json.dumps(manifest) == before
+
+    def test_a_crlf_text_file_is_refused(self, tmp_path: Path) -> None:
+        build(tmp_path, {"a.md": "a\n"})
+        (tmp_path / "a.md").write_bytes(b"a\r\n")
+        with pytest.raises(ValueError, match=r"a\.md has CR bytes"):
+            updated_manifest(tmp_path, manifest_of(tmp_path))
+
+
+class TestMainUpdate:
+    def test_update_makes_a_stale_manifest_current(self, tmp_path: Path) -> None:
+        build(tmp_path, {"a.md": "a\n"})
+        write_lf(tmp_path, "b.md", "b\n")
+        assert main([str(tmp_path), "--update"]) == 0
+        assert stale_entries(tmp_path, manifest_of(tmp_path)) == []
+
+    def test_update_writes_two_space_json_with_lf(self, tmp_path: Path) -> None:
+        build(tmp_path, {"a.md": "a\n"})
+        main([str(tmp_path), "--update"])
+        raw = (tmp_path / MANIFEST_NAME).read_bytes()
+        assert raw == (json.dumps(manifest_of(tmp_path), indent=2) + "\n").encode()
+
+    def test_update_refuses_a_crlf_text_file_and_writes_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        build(tmp_path, {"a.md": "a\n"})
+        before = (tmp_path / MANIFEST_NAME).read_bytes()
+        (tmp_path / "a.md").write_bytes(b"a\r\n")
+        assert main([str(tmp_path), "--update"]) == 1
+        assert (tmp_path / MANIFEST_NAME).read_bytes() == before
+
+    def test_update_of_the_committed_manifest_changes_no_byte(
+        self, tmp_path: Path
+    ) -> None:
+        # The real deployment directory, copied: an up-to-date manifest
+        # must round-trip byte for byte, or every update would churn it.
+        source = REPO_ROOT / "docs" / "api"
+        target = tmp_path / "api"
+        for name in [*deployed_files(source), MANIFEST_NAME]:
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
+            (target / name).write_bytes((source / name).read_bytes())
+        before = (target / MANIFEST_NAME).read_bytes()
+        assert main([str(target), "--update"]) == 0
+        assert (target / MANIFEST_NAME).read_bytes() == before

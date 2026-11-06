@@ -14,7 +14,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help install lint fmt typecheck test cov openapi contract docs docs-preview \
         api-site api-site-preview api-manifest api-manifest-check \
-        api-sri api-sri-check api-docs insomnia postman api-probe \
+        api-manifest-files api-sri api-sri-check api-docs insomnia postman api-probe \
         api-probe-writes api-probe-cleanup \
         audit release-dry check
 
@@ -144,6 +144,12 @@ api-manifest: ## Regenerate docs/api/manifest.json — required after ANY docs/a
 # behind after a removal. Offline, so it runs on every pull request.
 api-manifest-check: ## Check docs/api/manifest.json is current (offline)
 	uv run python docs/api/_manifest.py
+
+# Reconciles manifest.json's file map with docs/api/ without rsconnect, keeping
+# the deployment metadata rsconnect recorded. Use it where rsconnect records the
+# wrong Python or locale (see CLAUDE.md). Refuses a CRLF working copy.
+api-manifest-files: ## Refresh only docs/api/manifest.json's file map (no rsconnect)
+	uv run python docs/api/_manifest.py --update
 
 # The published console loads Swagger UI from a CDN, pinned by version and
 # verified by a committed subresource-integrity digest. Both targets need
