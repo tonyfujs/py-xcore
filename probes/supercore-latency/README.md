@@ -57,9 +57,9 @@ supercore's caching may flatter the fan-out numbers.
 ## Change it
 
 ```bash
-make probe-render          # render locally; measures YOUR network, not Connect's
-make probe-manifest        # REQUIRED after any change in this directory
-make probe-manifest-check  # offline check that manifest.json is current
+make latency-render          # render locally; measures YOUR network, not Connect's
+make latency-manifest        # REQUIRED after any change in this directory
+make latency-manifest-check  # offline check that manifest.json is current
 ```
 
 Connect redeploys only when `manifest.json` changes, exactly as for `docs/api/`.
