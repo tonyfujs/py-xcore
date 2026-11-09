@@ -1,6 +1,6 @@
 ---
 title: "Quick start"
-description: "Pull structures and data from an SDMX-REST service into pandas."
+description: "Find a dataflow, slice it by dimension values, and pull just that slice into pandas."
 tags: [Getting Started, Workflow]
 ---
 
@@ -11,6 +11,12 @@ refuses the requests on which that service silently loses data; `SdmxClient` is
 the generic base for any conforming SDMX-REST 2.x service. Both return pysdmx
 model objects for structures and a pysdmx `PandasDataset` for data.
 
+This guide uses the World Development Indicators population dataflow,
+`WB.DEC:DF_WDI_POPULATION(1.0)`. It is large: about 3.1 million observations,
+covering 265 countries and aggregates from 1950 to 2050, broken down by sex, age
+and urbanisation. You almost never want all of it, so most of this guide is
+about asking for less.
+
 The chunks below are not executed when the site is built: they need the network.
 
 ## List the dataflows
@@ -20,83 +26,231 @@ The chunks below are not executed when the site is built: they need the network.
 from py_xcore import XcoreClient
 
 client = XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx")
-for flow in client.get_dataflows():
+for flow in client.get_dataflows(agency="WB.DEC"):
     print(flow.short_urn, flow.name)
 ```
 
-With no argument, `get_dataflows()` lists the dataflows of every agency. On the
-QA service this prints:
-
-```
-Dataflow=TN1:MILLED_RICE(1.0) Milled rice
-Dataflow=WB.DEC:DF_WDI_LABOR(1.0) World Development Indicators (WDI) Labor
-```
+With no argument, `get_dataflows()` lists the dataflows of every agency.
 
 Each short URN reads `Dataflow=AGENCY:ID(VERSION)`: the agency, dataflow id and
 version that the calls below take as their first three arguments.
 
-## In a pipeline
+## Discover the components
 
-Use the client as a context manager in pipelines, so its connection pool is
-released:
+A dataflow's schema lists its components, and each component plays one of three
+roles: a *dimension* identifies an observation, a *measure* holds its value, and
+an *attribute* describes it.
 
 ```{python}
 #| eval: false
-with XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx") as xcore:
-    dataflows = xcore.get_dataflows("TN1")
+FLOW = ("WB.DEC", "DF_WDI_POPULATION", "1.0")
+
+schema = client.get_schema(*FLOW)
+for component in schema.components:
+    print(component.id, component.role)
 ```
 
-The `with` block closes its client on exit, so that client cannot be used
-afterwards. The rest of this guide uses `client` from the first chunk; call
-`client.close()` when you are done with it.
+`get_schema()` is cached per client: every data query of
+the same dataflow reuses it.
 
-## Discover
+### One type of component
+
+`schema.components` has a property per role: `dimensions`, `measures` and
+`attributes`. Dimensions are the ones to know first, since every dimension is a
+way to slice the data:
 
 ```{python}
 #| eval: false
-for flow in client.get_dataflows("TN1"):
-    print(flow.id, flow.version, flow.name)
-
-schema = client.get_schema("TN1", "MILLED_RICE", "1.0")
-[(c.id, c.role.name, c.dtype.name) for c in schema.components]
+[d.id for d in schema.components.dimensions]
 ```
 
-`get_schema()` is cached per client: every data query of the same dataflow
-reuses it.
+The other components two components, `measure` and `attribute` can be accessed with `schema.components.measures` and
+`schema.components.attributes`, respectively.
 
-## Pull data
+### Coded components
+
+A coded component only accepts values from a codelist, which pysdmx exposes as
+its `enumeration`. A component that takes free values returns `None`:
 
 ```{python}
 #| eval: false
-dataset = client.get_data(
-    "TN1",
-    "MILLED_RICE",
-    "1.0",
-    filters={"REF_AREA": ["ASIKHM001", "ASIKHM002"]},
+[c.id for c in schema.components if c.enumeration is not None]
+```
+
+List of codes for specific coded components can be printed as follows:
+
+```{python}
+#| eval: false
+for component_id in ["SEX", "INDICATOR"]:
+    print(component_id)
+    for code in schema.components[component_id].enumeration.codes:
+        print(f"  {code.id:<8} {code.name}")
+```
+
+## Check the size before you pull
+
+A codelist lists every code a dimension *may* take. `get_availability()` says
+which ones actually hold data, and how many observations a slice would return,
+without downloading any of them:
+
+```{python}
+#| eval: false
+# Get availability for the full dataflow
+client.get_availability(*FLOW).observation_count
+```
+
+```{python}
+#| eval: false
+# Get availability for a subset of the dataflow
+kenya = client.get_availability(*FLOW, filters={"REF_AREA": "KEN"})
+kenya.observation_count
+# sorted(kenya.values["INDICATOR"])  # ['POP', 'POP_PC']: two of the nine have data
+# sorted(kenya.values["SEX"])  # ['F', 'M', '_T']
+# kenya.time_range  # ('1950-01-01T00:00:00.000', '2050-12-31T23:59:59.999')
+```
+
+`values` lists codes in whatever order the service sends them, which varies
+between calls; sort them when the order matters.
+
+`get_availability()` takes the same `key`, `filters`, `start_period` and
+`end_period` as `get_data()`, so you can size a slice before you fetch it.
+
+## Slice the data
+
+`filters` maps a dimension id to the value you want on it. One value is an
+equality; a list is an OR. Different dimensions combine with AND, and a
+dimension you leave out is not filtered at all. The time dimension is filtered
+with `start_period` and `end_period`, both inclusive.
+
+### A few countries
+
+```{python}
+#| eval: false
+east_africa = client.get_data(
+    *FLOW,
+    filters={
+        "REF_AREA": ["KEN", "UGA", "TZA"],  # a list is an OR
+        "INDICATOR": "POP",
+        "SEX": "_T",
+        "AGE": "_T",
+        "URBANIZATION": "_T",
+    },
     start_period="2015",
-    end_period="2016",
+    end_period="2024",
 )
-dataset.data.head()  # a pandas DataFrame with Arrow-backed dtypes
+
+df = east_africa.data
+east_africa.data.head(3)  # a pandas DataFrame with Arrow-backed dtypes
+
 ```
 
-On xcore this query logs a warning about `SOURCE`. The service declares it a
-dataflow-level attribute but sends one value per year (deviation D-53). Rather
-than keep one value and drop the rest, the client leaves `SOURCE` as a column of
-`dataset.data` and sets its `attributes` entry to `None`. With no logging handler
-configured, as in a fresh notebook, Python prints the bare message; an
-application routes or filters it through the `py_xcore` logger like any other.
+### Every country, one year
 
 ```{python}
 #| eval: false
-print(dataset.short_urn)  # Dataflow=TN1:MILLED_RICE(1.0)
-dataset.attributes  # {'SOURCE': None}: None where the value varies
+snapshot = client.get_data(
+    *FLOW,
+    filters={"INDICATOR": "POP", "SEX": "_T", "AGE": "_T", "URBANIZATION": "_T"},
+    start_period="2023",
+    end_period="2023",
+)
+len(snapshot.data)  # 265: one row per country or aggregate
 ```
 
-`key` takes the positional SDMX key over the non-time dimensions
-(`"ASIKHM005.TONES.A"`, an empty part is a wildcard); `filters` addresses any
-component by id. Time is always a window, `start_period` / `end_period`,
-inclusive. An empty result is an empty frame with the right columns, never an
-exception.
+`REF_AREA` is left out, so every area comes back; setting `start_period` and
+`end_period` to the same year selects one year. Without the other filters, 2023
+alone is 30,475 rows.
+
+### The positional key
+
+`key` is the compact SDMX form of the same selection: one value per non-time
+dimension, in schema order (`REF_AREA.INDICATOR.SEX.AGE.URBANIZATION.UNIT_MEASURE.FREQ`),
+with an empty part as a wildcard.
+
+```{python}
+#| eval: false
+kenya = client.get_data(*FLOW, key="KEN.POP._T._T._T.PS.A", start_period="2015")
+world = client.get_data(
+    *FLOW, key=".POP._T._T._T.PS.A", start_period="2023", end_period="2023"
+)
+```
+
+Put several values on one dimension with `filters`, not with a `,` inside a key
+part: in SDMX-REST 2.0 a `,` separates whole keys, so `"KEN,UGA.POP._T._T._T.PS.A"`
+means "everything for Kenya, or Uganda's total population", not "both countries'
+total population".
+
+### Peek at the shape
+
+To see what the rows look like before choosing a slice, cap the response with
+`limit`:
+
+```{python}
+#| eval: false
+peek = client.get_data(*FLOW, attributes="all", limit=100)
+# peek = peek.data
+peek.set_id
+```
+
+That is the request
+`.../data/dataflow/WB.DEC/DF_WDI_POPULATION/1.0?attributes=all&measures=all&dimensionAtObservation=AllDimensions&limit=100`.
+The 100 rows are the first the service happens to return, not a sample: use
+them to learn the columns, not to estimate anything.
+
+### Typos
+
+The client checks dimension ids against the schema before anything is sent:
+
+```{python}
+#| eval: false
+client.get_data(*FLOW, filters={"REF_AERA": "KEN"})
+# ValueError: unknown component id(s) REF_AERA; the dataflow has AGE, DECIMALS, ...
+```
+
+This matters on xcore, which ignores a filter on an unknown dimension and answers
+`200` (deviation D-13): this query would have returned all 3 million rows. Codes are not
+checked. `{"REF_AREA": "KENN"}` returns an empty frame with the right columns,
+never an exception, so check codes against the schema or `get_availability()`
+when a slice comes back empty.
+
+## Work with the frame
+
+Columns take their types from the dataflow's schema, and on this dataflow the
+schema types `OBS_VALUE` as a string. Convert it before doing arithmetic:
+
+```{python}
+#| eval: false
+import pandas as pd
+
+areas = schema.components["REF_AREA"].enumeration.codes
+names = {code.id: code.name for code in areas}
+df = snapshot.data.assign(
+    OBS_VALUE=pd.to_numeric(snapshot.data["OBS_VALUE"]),
+    AREA_NAME=snapshot.data["REF_AREA"].map(names),
+)
+df.nlargest(3, "OBS_VALUE")[["REF_AREA", "AREA_NAME", "OBS_VALUE"]]
+```
+
+```
+    REF_AREA            AREA_NAME   OBS_VALUE
+241      WLD                World  8064057930
+98       IBT     IDA & IBRD total  6858521511
+201      LMY  Low & middle income  6498875200
+```
+
+None of the largest rows is a country, because `REF_AREA` mixes countries and
+groups of countries. Filter `REF_AREA` to the codes you want before you sum
+anything.
+
+```{python}
+#| eval: false
+print(snapshot.short_urn)  # Dataflow=WB.DEC:DF_WDI_POPULATION(1.0)
+snapshot.attributes  # {'EST_METHOD': '_Z'}
+```
+
+Dataset-level attributes land in `.attributes` rather than as a column, as long
+as their value is the same on every row. One that varies keeps its column, gets
+`None` in `.attributes`, and logs a warning on the `py_xcore` logger.
 
 ## Incremental loads
 
@@ -105,22 +259,11 @@ exception.
 from datetime import UTC, datetime
 
 since = datetime(2024, 1, 1, tzinfo=UTC)
-changes = client.get_data("TN1", "MILLED_RICE", "1.0", updated_after=since)
+changes = client.get_data(*FLOW, updated_after=since, limit=1000)
 ```
 
-`updated_after` must be timezone-aware.
-
-## What is available
-
-```{python}
-#| eval: false
-availability = client.get_availability(
-    "TN1", "MILLED_RICE", "1.0", filters={"FREQ": "A"}
-)
-availability.values["REF_AREA"]  # codes that have data
-availability.time_range  # ("2014-01-01T00:00:00.000", "2017-12-31T23:59:59.999")
-availability.observation_count
-```
+`updated_after` must be timezone-aware. Keep the `limit` while exploring: on this
+dataflow, everything changed since 2024 is 1.4 million rows.
 
 ## Errors
 
@@ -134,7 +277,7 @@ class.
 from py_xcore import ServiceNotFoundError
 
 try:
-    client.get_data("TN1", "NO_SUCH_FLOW")
+    client.get_data("WB.DEC", "NO_SUCH_FLOW")
 except ServiceNotFoundError as err:
     print(err.status_code, err.url, err.server_message)
 ```
@@ -158,3 +301,50 @@ validation of structure messages.
 - The [API reference](../reference/index.html) documents every public name.
 - `docs/api/DEVIATIONS.md` in the repository lists what the xcore service does
   differently from SDMX 3.0, and `docs/upstream/` what the client works around.
+
+# Other information
+## Testing performance
+```{python}
+#| eval: false
+test = client.get_data(*FLOW, filters={"INDICATOR": "POP"})
+# ValueError: unknown component id(s) REF_AERA; the dataflow has AGE, DECIMALS, ...
+test = test.data
+```
+
+
+## Troubleshooting
+```{python}
+#| eval: false
+import logging
+from py_xcore import XcoreClient
+
+logging.basicConfig()
+#logging.getLogger("py_xcore").setLevel(logging.DEBUG)
+logging.getLogger("py_xcore").setLevel(logging.WARNING)
+
+client = XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx")
+for flow in client.get_dataflows(agency="WB.DEC"):
+    print(flow.short_urn, flow.name)
+
+snapshot = client.get_data(
+    *FLOW,
+    filters={"INDICATOR": "POP", "SEX": "_T", "AGE": "_T", "URBANIZATION": "_T"},
+    start_period="2023",
+    end_period="2023",
+)
+
+```
+## In a pipeline
+
+Use the client as a context manager in pipelines, so its connection pool is
+released:
+
+```{python}
+#| eval: false
+with XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx") as xcore:
+    dataflows = xcore.get_dataflows("WB.DEC")
+```
+
+The `with` block closes its client on exit, so that client cannot be used
+afterwards. The rest of this guide uses `client` from the first chunk; call
+`client.close()` when you are done with it.

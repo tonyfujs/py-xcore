@@ -9,15 +9,24 @@ at the repository root.
 """
 
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 from pysdmx.model import Schema
 
+from _probe_manifest import Response
 from py_xcore import _decode
 from py_xcore.client import SdmxClient, XcoreClient
 from tests.fixtures.fxtr_client import BASE_URL, FakeService, descendants_message
 from tests.fixtures.fxtr_openapi import load_spec
+from tests.fixtures.fxtr_probes import (
+    AVAILABILITY_URL,
+    CODELIST_BODY,
+    CODELIST_FILE,
+    CSV,
+    example_response,
+)
 
 
 @pytest.fixture(scope="session")
@@ -64,3 +73,47 @@ def xcore_client(fake_service: FakeService) -> Iterator[XcoreClient]:
     with XcoreClient(BASE_URL, http_client=http_client) as client:
         yield client
     http_client.close()
+
+
+# Probe-runner fixtures. Function-scoped: a Response caches its parsed body, so
+# sharing one between tests would let one test's parse leak into another.
+
+
+@pytest.fixture
+def flat_response() -> Response:
+    """The captured flat (AllDimensions) data message: 97 observations."""
+    return example_response("data-flat.json")
+
+
+@pytest.fixture
+def series_response() -> Response:
+    """The captured time-series data message: 26 series, 97 observations."""
+    return example_response("data-series.json")
+
+
+@pytest.fixture
+def csv_response() -> Response:
+    """The captured SDMX-CSV rendering of the same 97 observations."""
+    return example_response("data.csv", content_type=CSV)
+
+
+@pytest.fixture
+def malformed_response() -> Response:
+    """The captured 406 body that is not valid JSON (D-21)."""
+    return example_response("error-malformed.txt", status=406)
+
+
+@pytest.fixture
+def empty_availability_response() -> Response:
+    """The captured empty availability result, schema-invalid (D-49)."""
+    return example_response("availability-empty.json", url=AVAILABILITY_URL)
+
+
+@pytest.fixture
+def publish_dir(tmp_path: Path) -> Path:
+    """A stand-in for docs/api/examples/publish holding the codelist body.
+
+    Function-scoped: tests may add files to it.
+    """
+    (tmp_path / CODELIST_FILE).write_text(CODELIST_BODY, encoding="utf-8", newline="\n")
+    return tmp_path

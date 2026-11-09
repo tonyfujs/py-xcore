@@ -2,11 +2,16 @@
 
 ``make insomnia`` runs this. It reads ``docs/api/probes.yaml`` for the requests
 and ``docs/api/DEVIATIONS.md`` for each deviation's title and severity, and
-writes an Insomnia v4 export.
+writes an Insomnia v4 export. The folder tree is shared with the Postman
+collection (``scripts/_collection_tree.py``); this module only serialises it.
 
 Titles and severities are read from the register rather than repeated in the
 manifest, so the two cannot drift. The build fails if the manifest and the
 register disagree about which ``D-nn`` ids exist.
+
+Each request's after-response script asserts what SDMX requires (the
+manifest's ``standard:`` block). Insomnia 9 and later run these; earlier
+versions ignore them and still send the requests.
 
 The output is deterministic -- ids are derived from stable paths and there are
 no timestamps -- because ``tests/test_insomnia_collection.py`` asserts that the
@@ -22,62 +27,37 @@ import sys
 from pathlib import Path
 from typing import Any, Final
 
-import yaml
-
-REPO_ROOT: Final[Path] = Path(__file__).resolve().parent.parent
-API_DIR: Final[Path] = REPO_ROOT / "docs" / "api"
-PROBES_PATH: Final[Path] = API_DIR / "probes.yaml"
-DEVIATIONS_PATH: Final[Path] = API_DIR / "DEVIATIONS.md"
-OUTPUT_PATH: Final[Path] = API_DIR / "insomnia" / "py-xcore-deviations.insomnia_v4.json"
-
-#: ``### D-nn — <title> · <severity>``. The same shape parsed by
-#: tests/fixtures/fxtr_openapi.py, which is what makes the register
-#: machine-readable in the first place.
-HEADING_RE: Final[re.Pattern[str]] = re.compile(
-    r"^### (D-\d{2}) — (.*?) · (\S+)\s*$", re.MULTILINE
+from _collection_tree import (
+    COLLECTION_DESCRIPTION,
+    SEVERITY_FOLDERS,
+    Folder,
+    Leaf,
+    build_tree,
+    tool_environment,
+)
+from _probe_manifest import (
+    API_DIR,
+    DEVIATIONS_PATH,
+    PUBLISH_DIR,
+    REPO_ROOT,
+    content_type,
+    deviation_headings,
+    load_manifest,
+    query_for,
+    request_headers,
 )
 
-#: Severity -> the folder it lands in. Order is the folder order, and it is
-#: deliberate: the six that return wrong data under a 200 come first.
-SEVERITY_FOLDERS: Final[dict[str, str]] = {
-    "data-loss": "1 — data-loss · wrong data under a 200",
-    "breaking": "2 — breaking · clients fail or must special-case",
-    "unimplemented": "3 — unimplemented · standard surface that is absent",
-    "cosmetic": "4 — cosmetic · wrong but harmless once known",
-}
+__all__ = ["SEVERITY_FOLDERS", "build_collection", "deviation_headings", "render"]
 
-BASELINE_FOLDER: Final[str] = "0 — baseline · run these first"
-
-BASELINE_DESCRIPTION: Final[str] = """\
-The 13 requests replayed by `make contract`
-(tests/test_openapi_contract.py::LIVE_CASES).
-
-Run this folder before anything else. If these fail you cannot reach the
-service -- it is network/VPN gated -- and no result in the other folders means
-anything, because a deviation probe and an unreachable host look identical.
-"""
-
-COLLECTION_DESCRIPTION: Final[str] = """\
-Manual probes for every deviation in docs/api/DEVIATIONS.md.
-
-Most deviations appear as a control/deviation PAIR: run both and compare. The
-control shows what a correct service does; the deviation shows what this one
-does instead. Each request's description carries the observed result.
-
-The service needs no authentication.
-
-Do not turn URL encoding back on. Every request sets settingEncodeUrl=false on
-purpose: the service validates path segments before percent-decoding (D-04), so
-encoding `*`, `,` or `[` silently changes what is being tested -- usually to a
-200 with zero rows.
-
-Generated from docs/api/probes.yaml by scripts/build_insomnia.py. Edits here
-are lost on the next `make insomnia`; change the manifest instead.
-"""
+OUTPUT_PATH: Final[Path] = API_DIR / "insomnia" / "py-xcore-deviations.insomnia_v4.json"
 
 #: Insomnia records a timestamp on export. Pinned so regenerating an unchanged
 #: manifest produces an unchanged file.
 EXPORT_DATE: Final[str] = "2026-01-01T00:00:00.000Z"
+
+#: What bearer auth sends: Insomnia fills it from the environment's `token`
+#: variable, which is committed empty.
+CREDENTIAL_TEMPLATE: Final[str] = "{{ _.token }}"
 
 
 def _oid(prefix: str, *parts: str) -> str:
@@ -92,21 +72,6 @@ def _oid(prefix: str, *parts: str) -> str:
     """
     digest = hashlib.sha256("\x1f".join(parts).encode()).hexdigest()
     return f"{prefix}_{digest[:24]}"
-
-
-def deviation_headings(text: str) -> dict[str, tuple[str, str]]:
-    """Extract every deviation heading from the register.
-
-    Args:
-        text: Contents of ``DEVIATIONS.md``.
-
-    Returns:
-        Mapping of deviation id to ``(title, severity)``.
-    """
-    return {
-        match.group(1): (match.group(2).strip(), match.group(3).strip())
-        for match in HEADING_RE.finditer(text)
-    }
 
 
 def _pairs(mapping: dict[str, str], scope: str) -> list[dict[str, Any]]:
@@ -149,62 +114,42 @@ def _expand(path: str, environment: dict[str, str]) -> str:
     return re.sub(r"\{(\w+)\}", r"{{ _.\1 }}", path)
 
 
-def _query_for(request: dict[str, Any]) -> dict[str, str]:
-    """Build a request's query mapping, applying any padding directive.
-
-    Args:
-        request: A manifest request entry.
-
-    Returns:
-        Query parameter name to value.
-    """
-    query = {str(k): str(v) for k, v in (request.get("query") or {}).items()}
-    padding = request.get("padding")
-    if padding is not None:
-        query[str(padding["param"])] = "A" * int(padding["length"])
-    return query
-
-
 def _request_resource(
-    request: dict[str, Any],
-    *,
-    parent_id: str,
-    scope: str,
-    sort_key: int,
-    environment: dict[str, str],
+    leaf: Leaf, *, parent_id: str, sort_key: int, environment: dict[str, str]
 ) -> dict[str, Any]:
-    """Build one Insomnia request resource.
-
-    Args:
-        request: A manifest request entry.
-        parent_id: Id of the folder holding it.
-        scope: Unique prefix for deriving stable ids.
-        sort_key: Insomnia's ordering key; lower sorts first.
-        environment: The manifest's environment block.
-
-    Returns:
-        An Insomnia ``request`` resource.
-    """
-    name = str(request["name"])
+    """Build one Insomnia request resource from a tree leaf."""
+    request = leaf.request
     url = "{{ _.base_url }}" + _expand(str(request["path"]), environment)
-    headers = {str(k): str(v) for k, v in (request.get("headers") or {}).items()}
-
+    body: dict[str, Any] = {}
+    if leaf.body is not None:
+        body = {
+            "mimeType": content_type(request) or "text/plain",
+            "text": _expand(leaf.body, environment),
+        }
+    authentication: dict[str, Any] = {}
+    if request.get("auth") == "bearer":
+        authentication = {
+            "type": "bearer",
+            "token": CREDENTIAL_TEMPLATE,
+            "prefix": "",
+            "disabled": False,
+        }
     return {
-        "_id": _oid("req", scope, name),
+        "_id": _oid("req", leaf.scope, leaf.name),
         "_type": "request",
         "parentId": parent_id,
         "created": 0,
         "modified": 0,
-        "name": name,
-        "description": f"Expected: {request['expect']}",
+        "name": leaf.name,
+        "description": leaf.description,
         "method": str(request.get("method", "GET")),
         "url": url,
-        "parameters": _pairs(_query_for(request), f"{scope}/{name}/q"),
-        "headers": _pairs(headers, f"{scope}/{name}/h"),
-        "body": {},
-        "authentication": {},
+        "parameters": _pairs(query_for(request), f"{leaf.scope}/{leaf.name}/q"),
+        "headers": _pairs(request_headers(request), f"{leaf.scope}/{leaf.name}/h"),
+        "body": body,
+        "authentication": authentication,
         "preRequestScript": "",
-        "afterResponseScript": "",
+        "afterResponseScript": leaf.script,
         "metaSortKey": sort_key,
         "isPrivate": False,
         "pathParameters": [],
@@ -219,17 +164,17 @@ def _request_resource(
 
 
 def _folder_resource(
-    name: str, description: str, *, parent_id: str, scope: str, sort_key: int
+    folder: Folder, *, parent_id: str, sort_key: int
 ) -> dict[str, Any]:
     """Build one Insomnia folder resource."""
     return {
-        "_id": _oid("fld", scope),
+        "_id": _oid("fld", folder.scope),
         "_type": "request_group",
         "parentId": parent_id,
         "created": 0,
         "modified": 0,
-        "name": name,
-        "description": description,
+        "name": folder.name,
+        "description": folder.description,
         "environment": {},
         "environmentPropertyOrder": None,
         "preRequestScript": "",
@@ -238,14 +183,43 @@ def _folder_resource(
     }
 
 
+def _flatten(
+    folder: Folder,
+    parent_id: str,
+    environment: dict[str, str],
+    resources: list[dict[str, Any]],
+) -> None:
+    """Append a folder and everything under it, in order."""
+    resources.append(
+        _folder_resource(folder, parent_id=parent_id, sort_key=len(resources))
+    )
+    folder_id = resources[-1]["_id"]
+    for child in folder.children:
+        if isinstance(child, Folder):
+            _flatten(child, folder_id, environment, resources)
+        else:
+            resources.append(
+                _request_resource(
+                    child,
+                    parent_id=folder_id,
+                    sort_key=len(resources),
+                    environment=environment,
+                )
+            )
+
+
 def build_collection(
-    manifest: dict[str, Any], headings: dict[str, tuple[str, str]]
+    manifest: dict[str, Any],
+    headings: dict[str, tuple[str, str]],
+    *,
+    publish_dir: Path = PUBLISH_DIR,
 ) -> dict[str, Any]:
     """Build the whole Insomnia v4 export.
 
     Args:
         manifest: Parsed ``probes.yaml``.
         headings: Deviation id to ``(title, severity)`` from the register.
+        publish_dir: The folder request bodies are read from.
 
     Returns:
         The export document, ready to serialise.
@@ -254,22 +228,7 @@ def build_collection(
         ValueError: If the manifest and the register disagree on which ids
             exist, or if a probe carries a severity with no folder.
     """
-    environment: dict[str, str] = {
-        str(k): str(v) for k, v in manifest["environment"].items()
-    }
-    probes: list[dict[str, Any]] = list(manifest["probes"])
-
-    documented = set(headings)
-    probed = {str(probe["id"]) for probe in probes}
-    if probed != documented:
-        missing = sorted(documented - probed)
-        extra = sorted(probed - documented)
-        raise ValueError(
-            "probes.yaml and DEVIATIONS.md disagree.\n"
-            f"  in the register but not probed: {missing or 'none'}\n"
-            f"  probed but not in the register: {extra or 'none'}"
-        )
-
+    environment = tool_environment(manifest)
     workspace_id = _oid("wrk", "py-xcore-deviations")
     resources: list[dict[str, Any]] = [
         {
@@ -296,81 +255,8 @@ def build_collection(
             "metaSortKey": 0,
         },
     ]
-
-    sort = 0
-
-    baseline_id = _oid("fld", "baseline")
-    resources.append(
-        _folder_resource(
-            BASELINE_FOLDER,
-            BASELINE_DESCRIPTION,
-            parent_id=workspace_id,
-            scope="baseline",
-            sort_key=sort,
-        )
-    )
-    for entry in manifest.get("baseline") or []:
-        sort += 1
-        resources.append(
-            _request_resource(
-                entry,
-                parent_id=baseline_id,
-                scope="baseline",
-                sort_key=sort,
-                environment=environment,
-            )
-        )
-
-    by_severity: dict[str, list[dict[str, Any]]] = {key: [] for key in SEVERITY_FOLDERS}
-    for probe in probes:
-        _, severity = headings[str(probe["id"])]
-        if severity not in by_severity:
-            raise ValueError(
-                f"{probe['id']}: severity {severity!r} has no folder. "
-                f"Known severities: {sorted(SEVERITY_FOLDERS)}"
-            )
-        by_severity[severity].append(probe)
-
-    for severity, folder_name in SEVERITY_FOLDERS.items():
-        group = by_severity[severity]
-        sort += 1
-        severity_id = _oid("fld", severity)
-        resources.append(
-            _folder_resource(
-                folder_name,
-                f"{len(group)} entries. See docs/api/DEVIATIONS.md.",
-                parent_id=workspace_id,
-                scope=severity,
-                sort_key=sort,
-            )
-        )
-
-        for probe in sorted(group, key=lambda item: str(item["id"])):
-            probe_id = str(probe["id"])
-            title, _ = headings[probe_id]
-            sort += 1
-            folder_id = _oid("fld", probe_id)
-            resources.append(
-                _folder_resource(
-                    f"{probe_id} — {title}",
-                    str(probe.get("note") or "").strip(),
-                    parent_id=severity_id,
-                    scope=probe_id,
-                    sort_key=sort,
-                )
-            )
-            for entry in probe.get("requests") or []:
-                sort += 1
-                resources.append(
-                    _request_resource(
-                        entry,
-                        parent_id=folder_id,
-                        scope=probe_id,
-                        sort_key=sort,
-                        environment=environment,
-                    )
-                )
-
+    for folder in build_tree(manifest, headings, publish_dir=publish_dir):
+        _flatten(folder, workspace_id, environment, resources)
     return {
         "_type": "export",
         "__export_format": 4,
@@ -391,7 +277,7 @@ def main() -> int:
     Returns:
         A process exit status.
     """
-    manifest = yaml.safe_load(PROBES_PATH.read_text(encoding="utf-8"))
+    manifest = load_manifest()
     headings = deviation_headings(DEVIATIONS_PATH.read_text(encoding="utf-8"))
 
     try:
@@ -401,7 +287,7 @@ def main() -> int:
         return 1
 
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT_PATH.write_text(render(collection), encoding="utf-8")
+    OUTPUT_PATH.write_text(render(collection), encoding="utf-8", newline="\n")
 
     requests = sum(1 for item in collection["resources"] if item["_type"] == "request")
     print(

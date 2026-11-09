@@ -9,10 +9,13 @@ endpoint. This directory is that documentation, reconstructed by probing.
 | [`openapi.yaml`](./openapi.yaml) | OpenAPI 3.1 description of what the service **actually does** |
 | [`DEVIATIONS.md`](./DEVIATIONS.md) | Numbered deviations from SDMX 3.0, with evidence and severity |
 | [`examples/`](./examples/) | Response payloads captured verbatim from the live service |
+| [`examples/publish/`](./examples/publish/) | Request bodies the write probes send, and write-side responses captured verbatim (`*-response.*`) |
 | [`schemas/`](./schemas/) | Vendored normative SDMX-JSON **2.0.0** schemas — the baseline |
 | `index.qmd`, `deviations.qmd`, `_quarto.yml` | The published site — see *Published documentation* |
 | `_profile.py`, `_render.py` | What the published pages are built from |
 | `_sri.py`, `cdn.json` | The pinned Swagger UI build and its integrity digests |
+| [`probes.yaml`](./probes.yaml) | Every probe request, what it shows today and what SDMX requires — the source of the collections and of `make api-probe` |
+| [`insomnia/`](./insomnia/), [`postman/`](./postman/) | Generated request collections, one test per request (`make insomnia`, `make postman`) |
 | `manifest.json`, `requirements.txt`, `.python-version` | Posit Connect deployment config |
 
 ## Start here
@@ -44,6 +47,7 @@ Nothing environment-specific is committed. One repository, N content items:
 | `XCORE_BASE_URL` | `https://idpms-qa.worldbank.org/disseminate/sdmx` | the server declared in `openapi.yaml` is kept |
 | `XCORE_ENV_LABEL` | `QA` | omitted from the title and the banner |
 | `XCORE_TRY_IT_OUT` | `true` | the "Try it out" control is not offered |
+| `XCORE_TRY_IT_OUT_WRITES` | `true` | write operations have no Execute button (needs `XCORE_TRY_IT_OUT` as well) |
 
 Every page carries a banner naming the environment and stating that only the QA
 instance was ever verified — see *Caveats* below for why that matters.
@@ -89,11 +93,13 @@ vendors the Swagger UI bundle instead. That repository must work for readers who
 cannot reach a CDN; this one is published where they can. It is a decision, not
 drift.
 
-**"Try it out" is off by default.** All 15 operations are anonymous `GET`s, so
-executing them is harmless — but the service was only ever probed with `curl`,
-so there is no evidence it sends `Access-Control-Allow-Origin`. Without that
-header every request from the published page fails with an opaque *Failed to
-fetch*. Check before enabling `XCORE_TRY_IT_OUT`:
+**"Try it out" is off by default.** The 15 `GET`s are anonymous, so executing
+them is harmless; the one `POST`, one `PUT` and one `DELETE` (structure
+maintenance) have their own switch, below. The QA service does send
+`Access-Control-Allow-Origin: *` and answers CORS preflights (verified
+2026-10-19), but another instance may not — and without that header every
+request from the published page fails with an opaque *Failed to fetch*. Check
+before enabling `XCORE_TRY_IT_OUT`:
 
 ```bash
 BASE="${XCORE_BASE_URL:-https://idpms-qa.worldbank.org/disseminate/sdmx}"
@@ -106,6 +112,26 @@ curl -sS -o /dev/null -D - -H "Origin: https://example.org" \
 so a `HEAD` probe reports no CORS headers whether or not they exist, and would
 talk you out of enabling a console that works. `-o /dev/null -D -` discards the
 body and keeps the headers.
+
+**Writes have their own switch.** With `XCORE_TRY_IT_OUT_WRITES=true` as well,
+POST, PUT and DELETE get an Execute button, and every page's banner says that
+the page changes data. QA's CORS preflight allows them (verified 2026-11-06).
+But the browser has none of the sandbox guard, so set this only on a QA content
+item whose readers hold write tokens. The token typed into Authorize is never
+persisted. Every write's example targets the sandbox agency `PYXCORE_TEST`, so
+an untouched Execute never aims at real data (`TestTryItOut` checks it).
+
+**Every `GET` runs as it loads.** Press "Try it out", then "Execute", with
+no field typed in, and you get a working response: data, structures or
+availability for `TN1:MILLED_RICE(1.0)`, or the documented status where the
+operation is unimplemented. That works only because each path parameter's sample
+value sits in the parameter's own `example`. Swagger UI 5.32.15 fills fields
+from `example`, `examples` (the named map) and `schema.default`, but never from
+a JSON Schema `examples` array; a value kept only there leaves the field blank,
+and Swagger UI refuses to send. `TestTryItOut` in
+`tests/test_openapi_contract.py` guards both halves: offline, that every
+required field is prefilled; under `make contract`, that each untouched request
+works on QA.
 
 ## What "as-built" means
 
@@ -158,10 +184,11 @@ documented because the service answers the path. Three work:
 | `/metadata` | normative shapes unroutable; a vendor shape aliases `/availability` |
 | `/registration` | unrouted, `400` |
 
-**Structure maintenance verbs (`POST`/`PUT`/`DELETE`) are deliberately absent.**
-The probing was read-only, so they were never exercised, and documenting an
-untested endpoint would be fabrication. See "Unverified surface" in
-`DEVIATIONS.md`.
+**Structure maintenance** was probed on 2026-11-09: `POST /structure`,
+and `PUT` and `DELETE` on an artefact, are documented with exactly the responses
+observed. None has succeeded: any bearer token makes the service answer `500`
+(`D-62`), and the gateway blocks `PUT` and `DELETE` (`D-63`). What was not
+exercised is not documented — see "Unverified surface" in `DEVIATIONS.md`.
 
 ## How schema depth was chosen
 
@@ -228,10 +255,18 @@ a formatter — proving that it fails to parse is the point of keeping it.
 
 ## Caveats
 
-The QA instance holds exactly one dataflow, `TN1:MILLED_RICE(1.0)` (97
-observations), annotated `NonProductionDataflow=true` with the description
-`"JUST TO LOAD..."`. Anything depending on multiple artefacts existing —
-cross-agency wildcards, multi-version resolution, series-level attributes — could
-not be verified. Those gaps are listed under "Unverified surface" in
-`DEVIATIONS.md`. Re-check against production before reporting any of this as a
-product defect.
+The QA instance holds three dataflows (2026-10-19): `TN1:MILLED_RICE(1.0)` (97
+observations, backed by a dataset described `"JUST TO LOAD..."`),
+`WB.DEC:DF_WDI_LABOR(1.0)` (11 805) and `WB.DEC:DF_WDI_POPULATION(1.0)` (~3.08 M —
+never query it without a key, a filter or a limit). Multi-version resolution and
+series-level attributes still cannot be verified; those gaps are listed under
+"Unverified surface" in `DEVIATIONS.md`. The data is test data: re-check
+seed-dependent findings against production before reporting them as product
+defects.
+
+The service is now behind a Cloudflare edge whose WAF blocks some valid SDMX
+wildcard URLs (`D-55`). `make api-probe` replays every probe in
+[`probes.yaml`](./probes.yaml) and writes a dated issue report to
+[`docs/testing/reports/`](../testing/reports/); the same requests are in the
+Insomnia and Postman collections under [`insomnia/`](./insomnia/) and
+[`postman/`](./postman/).

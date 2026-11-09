@@ -17,7 +17,13 @@ pip install git+https://github.com/WB-DECIS/py-xcore.git
 from py_xcore import XcoreClient
 
 with XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx") as client:
-    dataset = client.get_data("TN1", "MILLED_RICE", "1.0")
+    dataset = client.get_data(
+        "WB.DEC",
+        "DF_WDI_POPULATION",
+        "1.0",
+        key="KEN.POP._T._T._T.PS.A",  # Kenya, total population
+        start_period="2015",
+    )
 
 dataset.data.head()
 ```

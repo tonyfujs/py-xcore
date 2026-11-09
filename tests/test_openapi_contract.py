@@ -1,14 +1,24 @@
 """Contract tests for the as-built xcore OpenAPI description.
 
-Four concerns, in order of how often they should fail:
+Six concerns, in order of how often they should fail:
 
 ``TestSpecValidity``
     The description is a valid OpenAPI 3.1 document and lints clean. Offline.
+
+``TestTryItOut``
+    Every GET on the published Swagger UI page can be executed as it loads, with
+    no field typed in: offline, every required parameter is prefilled; live, the
+    prefilled request works against QA (integration).
 
 ``TestCapturedExamples``
     Every payload in ``docs/api/examples`` validates against both the schema the
     description assigns it and the normative SDMX-JSON 2.0.0 schema. Offline, so
     this is the coverage CI gets without network.
+
+``TestPublishFixtures``
+    Every request body the write probes send (``docs/api/examples/publish``), and
+    every request-body example the page offers, is a valid SDMX structure
+    message that names only the sandbox agency. Offline.
 
 ``TestLiveResponses``
     Every documented request, replayed against the QA service. Integration.
@@ -30,18 +40,25 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
 import httpx
 import pytest
 from jsonschema import Draft202012Validator
+from pysdmx.io import read_sdmx
 
+from _probe_manifest import expand, load_manifest
+from _sandbox import check_write
 from tests.fixtures.fxtr_openapi import (
     EXAMPLE_SCHEMA_MAP,
     EXAMPLE_SDMX_SCHEMA_MAP,
     KNOWN_SCHEMA_VIOLATION,
+    MAINTENANCE_TAGS,
     MALFORMED_ERROR_PATH,
     OAS_LINT_SCRIPT,
+    OAS_WRITE_METHODS,
+    PUBLISH_DIR,
     QA_AGENCY,
     QA_BASE_URL,
     QA_DATAFLOW,
@@ -55,13 +72,43 @@ from tests.fixtures.fxtr_openapi import (
     deviation_summary_table,
     load_example,
     load_sdmx_schema,
+    load_spec,
     observation_attribute_ids,
     observation_count,
+    operations,
+    resolved_parameters,
+    swagger_ui_prefill,
+    try_it_out_request,
 )
+
+#: The path of every GET (the method the published console sends), as a pytest
+#: parameter named by its operationId.
+GET_PATHS: list[Any] = [
+    pytest.param(path, id=item["get"]["operationId"])
+    for path, item in load_spec()["paths"].items()
+    if "get" in item
+]
+
+#: Every write operation (sent from the page only with writes switched on), as
+#: ``(path, method)`` parameters named by operationId.
+WRITE_OPERATIONS: list[Any] = [
+    pytest.param(path, method, id=operation["operationId"])
+    for path, method, operation in operations(load_spec())
+    if method in OAS_WRITE_METHODS
+]
+
+#: The agency every write targets: probes.yaml's, so the probes, the page's
+#: examples and these tests cannot disagree.
+SANDBOX_AGENCY: str = str(load_manifest()["environment"]["sandbox"])
 
 FLOW = f"{QA_AGENCY}/{QA_DATAFLOW}/{QA_VERSION}"
 DATA_PATH = f"/data/dataflow/{FLOW}"
 TIMEOUT = httpx.Timeout(60.0)
+
+#: The deliberately invalid bearer credential the probes send (``probes.yaml``,
+#: D-62). Not a secret: it exists so a token-free run can show what a bearer
+#: header does to a read.
+INVALID_CREDENTIAL: str = "pyxcore-probe-invalid-0000000000000000"
 
 
 def _validator_for(spec: dict[str, Any], schema_name: str) -> Draft202012Validator:
@@ -145,11 +192,63 @@ class TestSpecValidity:
     def test_spec_declares_the_qa_server(self, openapi_spec: dict[str, Any]) -> None:
         assert openapi_spec["servers"][0]["url"] == QA_BASE_URL
 
-    def test_spec_declares_no_security_schemes(
+    def test_bearer_auth_is_the_only_security_scheme(
         self, openapi_spec: dict[str, Any]
     ) -> None:
-        # The service is genuinely anonymous; an unreferenced scheme would be a lie.
-        assert "securitySchemes" not in openapi_spec["components"]
+        schemes = openapi_spec["components"]["securitySchemes"]
+        assert {k: (v["type"], v["scheme"]) for k, v in schemes.items()} == {
+            "bearerAuth": ("http", "bearer")
+        }
+
+    def test_no_security_applies_document_wide(
+        self, openapi_spec: dict[str, Any]
+    ) -> None:
+        # Reads are anonymous; a top-level requirement would put a lock on them.
+        assert "security" not in openapi_spec
+
+    def test_every_write_states_its_security(
+        self, openapi_spec: dict[str, Any]
+    ) -> None:
+        silent = [
+            op["operationId"]
+            for _, method, op in operations(openapi_spec)
+            if method in OAS_WRITE_METHODS and "security" not in op
+        ]
+        assert not silent, f"writes silent about authentication: {silent}"
+
+    def test_an_accepted_write_needs_a_token_or_cites_why_not(
+        self, openapi_spec: dict[str, Any]
+    ) -> None:
+        unexplained = [
+            op["operationId"]
+            for _, method, op in operations(openapi_spec)
+            if method in OAS_WRITE_METHODS
+            and op["x-implementation-status"] in ("implemented", "partial")
+            and {"bearerAuth": []} not in op["security"]
+            and not op.get("x-sdmx-deviation")
+        ]
+        assert not unexplained, f"accepted writes needing no token: {unexplained}"
+
+    def test_a_read_with_security_keeps_the_token_optional(
+        self, openapi_spec: dict[str, Any]
+    ) -> None:
+        mandatory = [
+            op["operationId"]
+            for _, method, op in operations(openapi_spec)
+            if method == "get" and "security" in op and {} not in op["security"]
+        ]
+        assert not mandatory, f"reads that would demand a token: {mandatory}"
+
+    def test_every_write_carries_a_maintenance_tag(
+        self, openapi_spec: dict[str, Any]
+    ) -> None:
+        untagged = [
+            op["operationId"]
+            for _, method, op in operations(openapi_spec)
+            if method in OAS_WRITE_METHODS
+            and not set(op.get("tags", [])) & MAINTENANCE_TAGS
+        ]
+        assert not untagged, f"writes without a maintenance tag: {untagged}"
 
     def test_every_operation_declares_implementation_status(
         self, openapi_spec: dict[str, Any]
@@ -157,12 +256,78 @@ class TestSpecValidity:
         allowed = {"implemented", "partial", "not-implemented"}
         missing = [
             operation["operationId"]
-            for path_item in openapi_spec["paths"].values()
-            for method, operation in path_item.items()
-            if method == "get"
-            and operation.get("x-implementation-status") not in allowed
+            for _, _, operation in operations(openapi_spec)
+            if operation.get("x-implementation-status") not in allowed
         ]
         assert not missing, f"operations without a valid status: {missing}"
+
+
+class TestTryItOut:
+    """The published page is a console: "Execute" must work without typing.
+
+    Swagger UI prefills a field only from the places :func:`swagger_ui_prefill`
+    reads. A sample value kept only in a JSON Schema ``examples`` array leaves a
+    required field blank, and Swagger UI then refuses to send the request.
+    """
+
+    @pytest.mark.parametrize(
+        ("parameter", "expected"),
+        [
+            ({"name": "id", "in": "path", "example": "A"}, "A"),
+            ({"name": "id", "in": "path", "schema": {"default": "A"}}, "A"),
+            ({"name": "id", "in": "path", "schema": {"examples": ["A"]}}, None),
+        ],
+        ids=["parameter-example", "schema-default", "schema-examples-array"],
+    )
+    def test_swagger_ui_prefill_reads_only_what_swagger_ui_reads(
+        self, parameter: dict[str, Any], expected: str | None
+    ) -> None:
+        assert swagger_ui_prefill(parameter) == expected
+
+    @pytest.mark.parametrize("path", GET_PATHS)
+    def test_every_required_parameter_is_prefilled(
+        self, openapi_spec: dict[str, Any], path: str
+    ) -> None:
+        blank = [
+            parameter["name"]
+            for parameter in resolved_parameters(openapi_spec, path)
+            if parameter.get("required") and swagger_ui_prefill(parameter) is None
+        ]
+        assert not blank, f"GET {path}: Swagger UI leaves {blank} blank"
+
+    @pytest.mark.parametrize(("path", "method"), WRITE_OPERATIONS)
+    def test_every_write_prefills_the_sandbox_agency(
+        self, openapi_spec: dict[str, Any], path: str, method: str
+    ) -> None:
+        # An untouched "Execute" on a write must never aim at real data.
+        # try_it_out_request raises if a required field starts blank.
+        url, _ = try_it_out_request(openapi_spec, path, method)
+        prefilled = {
+            parameter["name"]: swagger_ui_prefill(parameter)
+            for parameter in resolved_parameters(openapi_spec, path, method)
+        }
+        assert prefilled.get("agencyID", SANDBOX_AGENCY) == SANDBOX_AGENCY, (
+            f"{method.upper()} {url} starts aimed at agency {prefilled['agencyID']!r}"
+        )
+
+    @pytest.mark.integration
+    @pytest.mark.parametrize("path", GET_PATHS)
+    def test_untouched_execute_returns_a_working_response(
+        self, openapi_spec: dict[str, Any], path: str
+    ) -> None:
+        # An implemented operation must answer its defaults with data, not merely
+        # with a documented error; an unimplemented one with its documented status.
+        operation = openapi_spec["paths"][path]["get"]
+        expected = {int(code) for code in operation["responses"] if code != "default"}
+        if operation["x-implementation-status"] != "not-implemented":
+            expected = {code for code in expected if 200 <= code < 300}
+        url, query = try_it_out_request(openapi_spec, path)
+
+        status = _get(url, query).status_code
+
+        assert status in expected, (
+            f"GET {url} {query} returned {status}, expected one of {sorted(expected)}"
+        )
 
 
 class TestCapturedExamples:
@@ -388,7 +553,7 @@ class TestLiveResponses:
         assert not errors, f"{path} does not match {schema_name}:\n" + "\n".join(errors)
 
     def test_service_requires_no_authentication(self) -> None:
-        # No securitySchemes are declared, so this must hold.
+        # No GET declares security (TestSpecValidity), so an anonymous read must work.
         assert _get(DATA_PATH, {"limit": 1}).status_code in (200, 206)
 
     def test_empty_result_is_200_not_204(self) -> None:
@@ -548,3 +713,144 @@ class TestDocumentedDeviations:
         assert _get("/data").status_code == 200
         assert _get("/structure").status_code == 200
         assert _get("/availability").status_code == 501
+
+    def test_a_bearer_header_on_a_read_returns_500(self) -> None:
+        # D-62. Any bearer token, valid or not, turns a read into a 500.
+        response = _get(
+            "/structure/dataflow",
+            headers={"Authorization": f"Bearer {INVALID_CREDENTIAL}"},
+        )
+        assert response.status_code == 500
+
+
+SANDBOX_ENV: dict[str, str] = {"sandbox": SANDBOX_AGENCY}
+
+
+def _publish_bodies(
+    suffix: str, *, kind: Literal["valid", "invalid", "all"] = "valid"
+) -> list[Any]:
+    """Collect the request bodies in ``examples/publish/`` as test parameters.
+
+    A body named ``invalid-*`` is deliberately unstorable: the controls send it so
+    that a request can never create anything. It is filtered here, rather than
+    skipped at run time, so the validity tests never see it.
+
+    Args:
+        suffix: File suffix to match, such as ``".json"``.
+        kind: ``"valid"`` for the bodies that must validate, ``"invalid"`` for the
+            ``invalid-*`` ones, ``"all"`` for both.
+
+    Returns:
+        One ``pytest.param`` per body, identified by its file name.
+    """
+    return [
+        pytest.param(path, id=path.name)
+        for path in sorted(PUBLISH_DIR.glob(f"*{suffix}"))
+        if "-response" not in path.name
+        and (kind == "all" or path.name.startswith("invalid-") == (kind == "invalid"))
+    ]
+
+
+def _spec_body_examples() -> list[Any]:
+    """Collect every request-body example in ``openapi.yaml`` as test parameters.
+
+    The path is the one Swagger UI sends when "Execute" is pressed untouched, so
+    the guard is applied to the request the published page would make.
+
+    Returns:
+        One ``pytest.param(method, path, body)`` per example, identified by the
+        operation's id.
+    """
+    spec = load_spec()
+    found: list[Any] = []
+    for path, method, operation in operations(spec):
+        for media in operation.get("requestBody", {}).get("content", {}).values():
+            values = [media["example"]] if "example" in media else []
+            values += [e["value"] for e in media.get("examples", {}).values()]
+            url, _ = try_it_out_request(spec, path, method)
+            found += [
+                pytest.param(
+                    method.upper(),
+                    url,
+                    json.dumps(value),
+                    id=f"openapi-{operation['operationId']}",
+                )
+                for value in values
+            ]
+    return found
+
+
+def _valid_json_bodies() -> list[Any]:
+    """Collect every JSON body that must be a valid, sandbox-only message.
+
+    Returns:
+        One ``pytest.param(text)`` per valid ``examples/publish/`` fixture,
+        expanded for the sandbox, and per request-body example in
+        ``openapi.yaml``: the body a reader executes from the page.
+    """
+    fixtures = [
+        pytest.param(
+            expand(param.values[0].read_text(encoding="utf-8"), SANDBOX_ENV),
+            id=param.id,
+        )
+        for param in _publish_bodies(".json")
+    ]
+    examples = [
+        pytest.param(param.values[2], id=param.id) for param in _spec_body_examples()
+    ]
+    return fixtures + examples
+
+
+class TestPublishFixtures:
+    """Every write body names only the sandbox agency.
+
+    That covers the request bodies in examples/publish/ and the request-body
+    examples in openapi.yaml. Each is a valid SDMX structure message, except the
+    ``invalid-*`` bodies: those are deliberately unstorable, and must stay so.
+    Response captures (``*-response.*``) are covered by TestCapturedExamples.
+    """
+
+    @pytest.mark.parametrize("text", _valid_json_bodies())
+    def test_json_body_is_valid_sdmx_json_2_0_0(self, text: str) -> None:
+        errors = _errors(
+            Draft202012Validator(
+                load_sdmx_schema("sdmx-json-structure-schema-2.0.0.json")
+            ),
+            json.loads(text),
+        )
+        assert not errors, "\n".join(errors)
+
+    @pytest.mark.parametrize("text", _valid_json_bodies())
+    def test_json_body_parses_with_pysdmx(self, text: str) -> None:
+        # pysdmx's XML reader needs the `xml` extra, which is not installed, so
+        # pysdmx covers the JSON bodies only. An empty parse fails here too.
+        artefacts = read_sdmx(text).structures or []
+        assert {artefact.agency for artefact in artefacts} == {SANDBOX_AGENCY}
+
+    @pytest.mark.parametrize(
+        "path",
+        _publish_bodies(".json", kind="all") + _publish_bodies(".xml", kind="all"),
+    )
+    def test_body_passes_the_sandbox_guard(self, path: Path) -> None:
+        body = expand(path.read_text(encoding="utf-8"), SANDBOX_ENV).encode()
+        check_write("POST", "/structure", body, SANDBOX_AGENCY)  # raises if not
+
+    @pytest.mark.parametrize(("method", "path", "text"), _spec_body_examples())
+    def test_spec_example_passes_the_sandbox_guard(
+        self, method: str, path: str, text: str
+    ) -> None:
+        # The request the page sends when "Execute" is pressed untouched.
+        check_write(method, path, text.encode(), SANDBOX_AGENCY)  # raises if not
+
+    @pytest.mark.parametrize("path", _publish_bodies(".json", kind="invalid"))
+    def test_invalid_body_really_is_invalid(self, path: Path) -> None:
+        # The controls rely on this body being refused, so that no request can
+        # create anything. If it ever validates, it could be stored.
+        document = json.loads(expand(path.read_text(encoding="utf-8"), SANDBOX_ENV))
+        errors = _errors(
+            Draft202012Validator(
+                load_sdmx_schema("sdmx-json-structure-schema-2.0.0.json")
+            ),
+            document,
+        )
+        assert errors, f"{path.name} validates, so it could be stored"

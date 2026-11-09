@@ -14,13 +14,17 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 import yaml
 
+from _probe_invariants import KINDS
+from _probe_manifest import METHODS, block_problems, group_requests, manifest_problems
 from tests.fixtures.fxtr_openapi import REPO_ROOT, SEVERITIES, deviation_entries
+from tests.fixtures.fxtr_probes import WRITE_HEADINGS, write_manifest
 from tests.test_openapi_contract import LIVE_CASES
 
 PROBES_PATH = REPO_ROOT / "docs" / "api" / "probes.yaml"
@@ -99,6 +103,89 @@ class TestProbeCoverage:
         )
 
 
+def _all_groups(
+    manifest: dict[str, Any], *, scaffolding: bool = True
+) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Every request-bearing group: baseline, probes, controls, observations.
+
+    A group's list holds its setup and teardown too: the report keys evidence
+    by ``(group, name)``, so scaffolding names must not collide with requests'.
+    Pass ``scaffolding=False`` for the requests alone, the only entries that
+    are evidence and so the only ones that carry an observed and a standard block.
+    """
+    groups = [("baseline", list(manifest.get("baseline") or []))]
+    for section in ("probes", "controls", "observations"):
+        groups += [
+            (
+                str(g["id"]),
+                group_requests(g) if scaffolding else list(g.get("requests") or []),
+            )
+            for g in manifest[section]
+        ]
+    return groups
+
+
+class TestManifestStructure:
+    """The structured blocks the runner and both collections depend on."""
+
+    def test_every_request_has_both_blocks(self, manifest: dict[str, Any]) -> None:
+        problems = [
+            problem
+            # Scaffolding is not evidence: scaffold_problems forbids a block on it.
+            for group, requests in _all_groups(manifest, scaffolding=False)
+            for request in requests
+            for lane in ("observed", "standard")
+            for problem in block_problems(
+                f"{group} / {request['name']} ({lane})", request.get(lane)
+            )
+        ]
+        assert not problems, "\n".join(problems)
+
+    def test_request_names_are_unique_within_a_group(
+        self, manifest: dict[str, Any]
+    ) -> None:
+        # Stable resource ids are derived from (group, name).
+        duplicated = [
+            group
+            for group, requests in _all_groups(manifest)
+            if len({r["name"] for r in requests}) != len(requests)
+        ]
+        assert not duplicated
+
+    @pytest.mark.parametrize("field", ["summary", "requires", "impact", "fix"])
+    def test_every_probe_has_a_developer_report(
+        self, manifest: dict[str, Any], field: str
+    ) -> None:
+        missing = [
+            str(p["id"])
+            for p in manifest["probes"]
+            if not (p.get("report") or {}).get(field)
+        ]
+        assert not missing, f"probes without report.{field}: {missing}"
+
+    def test_every_invariant_kind_is_implemented(
+        self, manifest: dict[str, Any]
+    ) -> None:
+        unknown = [i["id"] for i in manifest["invariants"] if i["kind"] not in KINDS]
+        assert not unknown
+
+    def test_every_linked_deviation_exists(self, manifest: dict[str, Any]) -> None:
+        documented = set(deviation_entries())
+        dangling = [
+            i["id"]
+            for i in manifest["invariants"]
+            if i.get("deviation") and i["deviation"] not in documented
+        ]
+        assert not dangling
+
+    def test_the_manifest_breaks_no_safety_rule(self, manifest: dict[str, Any]) -> None:
+        # Methods, auth values, scaffolding, anonymous gate/baseline/invariants,
+        # the sandbox, and every write through the guard. The runner refuses
+        # to start on any of these; this refuses them in CI.
+        problems = manifest_problems(manifest)
+        assert problems == [], "\n".join(problems)
+
+
 class TestGeneratedCollection:
     def test_committed_file_matches_a_fresh_build(self, builder: ModuleType) -> None:
         manifest = yaml.safe_load(PROBES_PATH.read_text(encoding="utf-8"))
@@ -166,13 +253,107 @@ class TestRequestSettings:
         bare = [r["name"] for r in requests if not r["description"].strip()]
         assert not bare
 
+    def test_every_request_carries_its_curl_command(
+        self, requests: list[dict[str, Any]]
+    ) -> None:
+        missing = [
+            r["name"] for r in requests if "curl: curl -g -i" not in r["description"]
+        ]
+        assert not missing
+
+    def test_asserting_requests_carry_an_after_response_test(
+        self, requests: list[dict[str, Any]]
+    ) -> None:
+        # Every deviation request whose standard block asserts something in the
+        # browser sandbox gets a test; schema_valid alone is runner-only.
+        scripted = [r for r in requests if r["afterResponseScript"]]
+        assert all("api.test(" in r["afterResponseScript"] for r in scripted)
+        assert len(scripted) > 150
+
     @pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS"])
-    def test_only_read_only_methods_are_used(
+    def test_only_known_methods_are_used(
         self, requests: list[dict[str, Any]], method: str
     ) -> None:
-        # The service is read-only; a write verb in here would be a mistake.
-        assert {r["method"] for r in requests} <= {"GET", "HEAD", "OPTIONS"}
+        assert {r["method"] for r in requests} <= METHODS
         assert method in {r["method"] for r in requests}
+
+    def test_the_token_variable_is_committed_empty(
+        self, collection: dict[str, Any]
+    ) -> None:
+        environment = next(
+            r for r in collection["resources"] if r["_type"] == "environment"
+        )["data"]
+        assert "token" in environment
+        assert not environment["token"]
+
+    def test_authentication_is_absent_or_the_token_template(
+        self, builder: ModuleType, requests: list[dict[str, Any]]
+    ) -> None:
+        # The lasting invariant: no other auth kind, and no committed credential.
+        bearer = {
+            "type": "bearer",
+            "token": builder.CREDENTIAL_TEMPLATE,
+            "prefix": "",
+            "disabled": False,
+        }
+        offenders = [
+            r["name"] for r in requests if r["authentication"] not in ({}, bearer)
+        ]
+        assert not offenders
+
+
+class TestWriteRequests:
+    @pytest.fixture
+    def write_collection(
+        self, builder: ModuleType, publish_dir: Path
+    ) -> list[dict[str, Any]]:
+        built: dict[str, Any] = builder.build_collection(
+            write_manifest(), WRITE_HEADINGS, publish_dir=publish_dir
+        )
+        resources: list[dict[str, Any]] = built["resources"]
+        return resources
+
+    def _requests(self, resources: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        # The synthetic manifest carries a gate, which leads the baseline folder.
+        return [r for r in resources if r["_type"] == "request" and r["name"] != "gate"]
+
+    def test_scaffolding_surrounds_the_probe_requests(
+        self, write_collection: list[dict[str, Any]]
+    ) -> None:
+        names = [r["name"] for r in self._requests(write_collection)]
+        assert names == [
+            "setup — create the codelist",
+            "deviation — replace it",
+            "teardown — delete the codelist",
+        ]
+
+    def test_a_body_is_sent_with_tool_variables(
+        self, write_collection: list[dict[str, Any]]
+    ) -> None:
+        body = self._requests(write_collection)[1]["body"]
+        assert body == {
+            "mimeType": "application/vnd.sdmx.structure+xml;version=3.0.0",
+            "text": '<str:Codelist agencyID="{{ _.sandbox }}" id="PROBE_CL" '
+            'version="1.0.0-draft"/>\n',
+        }
+
+    def test_bearer_auth_reads_the_token_variable(
+        self, write_collection: list[dict[str, Any]]
+    ) -> None:
+        auth = self._requests(write_collection)[1]["authentication"]
+        assert (auth["type"], auth["token"]) == ("bearer", "{{ _.token }}")
+
+    def test_an_anonymous_request_carries_no_authentication(
+        self, write_collection: list[dict[str, Any]]
+    ) -> None:
+        gate = next(r for r in write_collection if r["name"] == "gate")
+        assert gate["authentication"] == {}
+
+    def test_the_probe_folder_says_how_to_clean_up(
+        self, write_collection: list[dict[str, Any]]
+    ) -> None:
+        folder = next(r for r in write_collection if r["name"].startswith("D-01"))
+        assert "make api-probe-cleanup" in folder["description"]
 
 
 class TestBuilderErrorPaths:

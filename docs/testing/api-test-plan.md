@@ -1,6 +1,8 @@
 # Test plan — the xcore SDMX API
 
-Date: 2026-09-25. Status: draft for review.
+Date: 2026-10-19 (first draft 2026-09-25). Status: P0 complete, P1–P2 largely
+implemented; first full run executed — see
+[`reports/xcore-api-issues-2026-10-19.md`](./reports/xcore-api-issues-2026-10-19.md).
 Companion: [`client-test-plan.md`](./client-test-plan.md) (the Python client).
 
 This plan is for two audiences. **The xcore service team** gets a conformance
@@ -11,24 +13,40 @@ direction, so the client's workarounds can be kept or retired on evidence.
 
 Everything here builds on the as-built description in [`docs/api/`](../api/),
 reconstructed by probing because the service ships no documentation of its own:
-[`openapi.yaml`](../api/openapi.yaml), the 51-entry deviation register
+[`openapi.yaml`](../api/openapi.yaml), the 61-entry deviation register
 [`DEVIATIONS.md`](../api/DEVIATIONS.md), the captured payloads in
 [`examples/`](../api/examples/), and the executable probes in
 [`probes.yaml`](../api/probes.yaml). Read `DEVIATIONS.md` first; this plan
 refers to its entries by id (`D-nn`) throughout.
+
+## Running it
+
+| Command | What it does | Network |
+|---|---|---|
+| `make api-probe` | Runs every request in `probes.yaml` through curl, evaluates both lanes, the integrity checks and schema validation, and writes `reports/xcore-api-results-<date>.json` and the developer report `reports/xcore-api-issues-<date>.md` (~4 min, ~200 requests) | yes |
+| `make insomnia` / `make postman` | Regenerate the two request collections from `probes.yaml`; each request carries its conformance test | no |
+| `make contract` | The pytest live lane (`tests/test_openapi_contract.py`) | yes |
+| `make check` | Offline: lint, mypy, OpenAPI validation, and the tests that keep `probes.yaml`, the register and both collections in step | no |
+
+Any change under `docs/api/` (the collections included) is followed by
+`make api-manifest` in the same commit.
 
 ---
 
 ## 1. Scope
 
 **System under test.** The xcore SDMX service, QA instance:
-`https://idpms-qa.worldbank.org/disseminate/sdmx`. Its read surface is the 15
-`GET` operations in `openapi.yaml:139-635`: `/data` (2), `/structure` (2),
-`/availability` (3), `/schema` (1), `/metadata` (4), `/registration` (3).
+`https://idpms-qa.worldbank.org/disseminate/sdmx`, behind a Cloudflare edge
+since 2026-10 (`D-55`). Its read surface is the 15 `GET` operations in
+`openapi.yaml`: `/data` (2), `/structure` (2), `/availability` (3), `/schema`
+(1), `/metadata` (4), `/registration` (3).
 
 **Baseline.** SDMX-REST **v2.0.0** and SDMX-JSON **2.0.0** — the versions that
 target SDMX 3.0. Not the 3.1 material, which reports 3–9 spurious errors per
-payload ([`schemas/PROVENANCE.md`](../api/schemas/PROVENANCE.md)).
+payload ([`schemas/PROVENANCE.md`](../api/schemas/PROVENANCE.md)). `limit`,
+`offset` and `sort` post-date the baseline and are judged against SDMX-REST
+v2.2.0 (`basis: extension`). Every "SDMX requires" claim in `probes.yaml` was
+checked against the text at those tags, not written from memory.
 
 **In scope.** Routing, query grammar and parameter semantics, status codes and
 error bodies, content negotiation and HTTP headers, payload conformance, data
@@ -36,14 +54,19 @@ integrity across requests, and light non-functional characterisation.
 
 **Out of scope.**
 
-- **Write verbs.** `POST`/`PUT`/`DELETE` on `/structure` were never probed
-  (`DEVIATIONS.md` "Unverified surface"). Testing them needs explicit
-  authorisation to write to QA; until then they are not tested, not guessed.
+- **Write verbs, beyond §5 K.** `POST`/`PUT`/`DELETE` on `/structure` are probed
+  only by the write slices in §5 K, inside the sandbox agency, on the user's
+  go-ahead. Slice 1 (2026-11-09) reached them and found every success path
+  blocked (D-62, D-63); what remains is listed under "Unverified surface" in
+  `DEVIATIONS.md`, not tested and not guessed.
 - **Load, soak and stress testing.** QA is a shared instance. Section 5-J covers
-  the light characterisation that is in scope.
-- **Production.** QA is the only verified instance. The suite takes its base URL
-  from `XCORE_BASE_URL`, so it can be pointed at production once one is named,
-  but no production URL appears anywhere in this repository today.
+  the light characterisation that is in scope. The runner enforces it: requests
+  are sequential with a delay, identical requests are cached within a run, the
+  run stops at a request budget, and any `/data` request that could stream the
+  ~3 M-row population flow unbounded is refused before it is sent.
+- **Production.** QA is the only verified instance. The base URL lives in
+  `probes.yaml`'s `environment` block, so a run can be pointed elsewhere once an
+  instance is named.
 
 ---
 
@@ -54,281 +77,281 @@ The same requests answer two different questions, so they are asserted twice.
 | | **Conformance lane** | **Drift lane** |
 |---|---|---|
 | Question | Does the service do what SDMX 3.0 requires? | Does the service still do what we documented? |
-| Expectation | The standard | The as-built behaviour (`openapi.yaml`, `DEVIATIONS.md`, `examples/`) |
-| A known deviation | **fails**, and the failure names `D-nn · severity` | **passes** — it is documented behaviour |
+| Expectation | The standard (`standard:` blocks) | The as-built behaviour (`observed:` blocks) |
+| A known deviation | **fails**, and the failure names `D-nn · severity · basis` | **passes** — it is documented behaviour |
 | A fixed deviation | starts passing | **fails**: the register, the spec and a workaround are now stale |
 | Audience | xcore service team | py_xcore maintainers |
-| Runner | Insomnia (collection with generated assertions) | pytest |
+| Runners | Insomnia and Postman (generated tests); `make api-probe` | `make api-probe` (scheduled pytest lane: P3) |
 | Goal state | all green | all green, always |
 
 ```mermaid
 flowchart LR
-    P["docs/api/probes.yaml<br/>request + standard: + observed:"]
+    P["docs/api/probes.yaml<br/>request + standard: + observed: + report:"]
     D["DEVIATIONS.md<br/>titles, severities"]
-    P --> B["scripts/build_insomnia.py"]
-    D --> B
-    B --> I["Insomnia collection<br/>afterResponseScript from standard:"]
-    P --> T["pytest drift module<br/>parametrized over observed:"]
-    I --> C["Conformance report<br/>(xcore team)"]
-    T --> R["Scheduled live report<br/>on Posit Connect"]
+    P --> T["scripts/_collection_tree.py"]
+    D --> T
+    T --> I["Insomnia collection<br/>afterResponseScript from standard:"]
+    T --> M["Postman collection<br/>test script from standard:"]
+    P --> R["scripts/run_api_probes.py<br/>both lanes + invariants + schema"]
+    D --> R
+    R --> J["reports/xcore-api-results-date.json"]
+    R --> X["reports/xcore-api-issues-date.md<br/>(xcore team)"]
 ```
 
-### 2.1 The single source: `probes.yaml`
+### 2.1 The single source: `probes.yaml` (implemented)
 
-`probes.yaml` already holds a control/deviation request pair for **all 51**
-register entries and generates the Insomnia collection
-(`docs/api/insomnia/py-xcore-deviations.insomnia_v4.json`, 140 requests). What
-it lacks is anything a machine can assert: every `expect:` is free text, and
-every generated request has an empty `afterResponseScript`.
-
-Each request gains two structured blocks. The free-text `expect:` becomes
-`note:`.
+Every request — baseline, deviation, control, observation — carries two
+structured blocks; the free-text `expect:` line stays as the human summary.
 
 ```yaml
 - name: deviation — an unrecognised attributes value strips attributes
   path: /data/dataflow/{flow}
   query: {attributes: TYPO}
-  standard:                 # conformance lane — what SDMX requires
-    basis: normative        # normative | extension | recommended
-    status: [400]
-  observed:                 # drift lane — what the service does today
-    status: [200]
-    content_type: application/json
-    body: {observation_attributes: none}
-  note: |
-    Free text, as `expect:` was.
+  expect: attributes.observation = [] — a typo is indistinguishable from "none"
+  observed: {status: 200, observation_attributes: []}          # drift lane
+  standard: {basis: normative, rule: "an attributes value outside the vocabulary is rejected", status: 400}
 ```
 
-- `basis` says how strong the expectation is. **normative** cites SDMX-REST
-  v2.0.0 or SDMX-JSON 2.0.0. **extension** covers post-baseline surface such as
-  `limit`/`offset`/`sort` (SDMX-REST 2.2.x) and the non-normative `format=`
-  extension. **recommended** covers entries where the standard is silent — D-08
-  (too many key components) and D-24 (index stability) — so the xcore team can
-  see which failures are standards violations and which are design advice.
-- `body` uses a **small closed vocabulary of predicates**, each implemented once
-  in the generator (JavaScript) and once in the pytest module (Python):
-  `observations` (count or `{min, max}`), `json_valid`, `body_empty`,
-  `message_matches` (regex), `observation_attributes`, `measures`,
-  `data_shape` (`structures` vs `structure`), `action`, and `header`
-  (`{name: value | absent}`). Anything richer is a pytest-only check (§2.2).
-- **Control requests** — the ones that behave correctly — carry identical
-  `standard:` and `observed:` blocks, and pass in both lanes.
-- An offline test (extending `tests/test_insomnia_collection.py`, which already
-  proves the committed collection equals a fresh build) fails if any request
-  lacks either block, or uses a predicate outside the vocabulary.
+- `basis` says how strong the expectation is: **normative** (SDMX-REST v2.0.0,
+  SDMX-JSON 2.0.0, HTTP MUST), **extension** (post-baseline surface: `limit`,
+  `offset`, `sort`, the non-normative `format=`), **recommended** (SHOULD, or
+  the standard is silent — D-08, D-09, D-24), or **none** (a request that only
+  feeds a comparison).
+- The predicates are a **closed vocabulary**, implemented once in Python
+  (`scripts/_probe_manifest.py`, evaluated by the runner) and once as
+  JavaScript (emitted into both collections): `status`, `content_type`,
+  `body_empty`, `json_valid`, `message_matches`, `observations`, `series`,
+  `datasets`, `observations_per_dataset`, `observation_attributes`,
+  `measures`, `data_shape`, `action`, `header` (`absent | present | ~regex |
+  substring`), `json_path` (`equals | exists | length | matches | contains`),
+  `csv_distinct`, and `schema_valid` (runner-only: no JSON Schema validator in
+  the tools' sandboxes).
+- The two implementations were cross-checked by running every generated test
+  script in QuickJS against the captured responses: 183 scripted requests, 0
+  disagreements with the Python verdicts (2026-10-19).
+- Each probe also carries a `report:` block — `summary`, `requires`, `refs`,
+  `impact`, `fix` — written for the service team. The top-level `report:` block
+  holds the report's framing (themes, what changed, asks).
+- Offline tests fail if a request lacks either block, uses a predicate outside
+  the vocabulary, a probe lacks its report, an invariant names an unknown kind
+  or deviation, or either collection drifts from a fresh build.
 
-### 2.2 What stays in pytest only
+### 2.2 What needs more than one response (implemented in the runner)
 
-Insomnia after-response scripts check one response at a time. Three kinds of
-check need more, and live only in the drift lane:
+The multi-request checks live in `scripts/_probe_invariants.py` and run in
+`make api-probe` rather than in pytest:
 
-- **Multi-request invariants** (§5-H) — paging, format parity, index stability.
-  These are the main defence against silent data loss.
-- **Normative-schema validation** (§5-G) — JSON Schema draft 2020-12 against
-  the vendored SDMX-JSON 2.0.0 schemas.
-- **Snapshots** (§5-I) — diffing live payloads against `examples/`.
+- **Multi-request invariants** (§5-H) — paging, format and packaging parity,
+  filter correctness, availability counts, first/last-N, multi-dataflow
+  completeness, ETag stability. Each decodes every response against its own
+  `structures` block (never by index across responses — D-24), with a decoder
+  independent of `py_xcore`, whose workarounds would hide the defects.
+- **Normative-schema validation** (§5-G) — every distinct `2xx` JSON payload of
+  the run against the vendored SDMX-JSON 2.0.0 schemas, grouped by JSON
+  pointer.
+- **Snapshots** (§5-I) — still to do (P3).
 
-### 2.3 Conformance runner
+### 2.3 Conformance runners
 
-The Insomnia **Collection Runner** in the desktop app is the primary path: the
-xcore team imports one file and runs it, with no Python. The **Inso CLI**
-(`inso run collection`) is the headless path for the xcore team's own CI.
+- **Insomnia** (`docs/api/insomnia/…insomnia_v4.json`): after-response scripts,
+  run by Insomnia 9 and later; URL encoding disabled on every request.
+- **Postman** (`docs/api/postman/…postman_collection.json`, Collection v2.1):
+  test scripts, `protocolProfileBehavior.disableUrlEncoding` on every request.
+- Both use one script body: `api` is `pm` in Postman and `insomnia` in
+  Insomnia, which share the chai-based `test`/`expect` surface.
+- **Not yet confirmed:** the Inso CLI headless path, and whether it is blocked
+  on managed Windows machines (`CLAUDE.md` avoids `.exe` launchers). The
+  desktop runners and `make api-probe` do not need it.
 
-Two things to confirm before relying on either (roadmap P2):
-
-- that the Insomnia and Inso versions in use execute after-response scripts
-  with the `insomnia.test` / `insomnia.expect` API the generator will emit;
-- that Inso is not blocked on managed Windows machines — this repository
-  already avoids `.exe` launchers for that reason (`CLAUDE.md`). If it is, the
-  desktop runner is the only path, and that is acceptable.
-
-Every generated request keeps `settingEncodeUrl=false`: the service validates
-path segments before percent-decoding (D-04), so letting Insomnia encode `*`,
-`,` or `[` would silently change what is being tested (`probes.yaml:25-27`).
+URL encoding stays off everywhere: the service validates path segments before
+percent-decoding (D-04), so encoding `*`, `,` or `[` would silently change what
+is being tested.
 
 ---
 
-## 3. Preflight gate
+## 3. Preflight gate (implemented)
 
 **`API-GATE-01`** — the first request of every run is
 `GET /structure/dataflow/TN1/MILLED_RICE/1.0`, and it must return `200` **and**
-a body containing the dataflow id `MILLED_RICE`. If it does not, the run stops
-and reports *service unreachable*; nothing else is executed or reported.
+a body containing `MILLED_RICE` (`probes.yaml` `gate:`). If it does not, the run
+stops and reports *service unreachable*. Both collections carry the gate first
+in folder 0.
 
 Why a status is not enough: off the World Bank network, **every path returns
-`404`**, including the host root (`README.md:65-66`). Several expectations are
-themselves `404` (D-33, the `asOf` trap), so without the gate an unreachable
-service passes them.
-
-- Insomnia: folder `0 — gate`, first in run order, with the check in its
-  after-response script.
-- pytest: a session-scoped fixture that every live test depends on, failing
-  with one clear message rather than dozens.
+`404`**, including the host root. Several expectations are themselves `404`
+(D-33), so without the gate an unreachable service passes them.
 
 ---
 
 ## 4. Environments and test data
 
-**The QA fixture.** One dataflow, `TN1:MILLED_RICE(1.0)`, 97 observations, key
-order `REF_AREA.UNIT_MEASURE.FREQ`, annotated `NonProductionDataflow=true`
-(`docs/api/README.md:231-237`). Many expectations depend on it: the guards in
-`tests/test_openapi_contract.py` compare against `QA_TOTAL_OBSERVATIONS = 97`
-(`tests/fixtures/fxtr_openapi.py:40-42`), and the client's live tests expect 26
-series (`tests/test_client_live.py:70`).
+**The QA fixture — three dataflows since 2026-10** (settles the old "one or
+two?" question, C-7):
 
-- **`API-SEED-01`** — checks the seed invariants on their own: the dataflow
-  list, the observation count, the series count, the key order. When it fails,
-  *the data changed*, not the behaviour, and every seed-dependent failure in the
-  same run should be read in that light.
-- Seed invariants live in one place, `tests/fixtures/fxtr_openapi.py`. Tests
-  that depend on them carry a marker and are skipped against any other
-  `XCORE_BASE_URL`.
-- **Open question — one dataflow or two?** `README.md:59` and
-  `docs/api/README.md:231` say exactly one; `user_guide/02-quick-start.qmd:31-32`
-  shows `TN1:MILLED_RICE` and `WB.DEC:DF_WDI_LABOR`. Settle by re-probe (§7).
+| Dataflow | Observations | Seed invariants checked every run | Unlocks |
+|---|---|---|---|
+| `TN1:MILLED_RICE(1.0)` | 97 | 97 obs, 26 series, key `REF_AREA.UNIT_MEASURE.FREQ` (baseline, `API-INTEG-07a`) | — the original fixture |
+| `WB.DEC:DF_WDI_LABOR(1.0)` | 11 805 | `obs_count` = `/data` count (`API-INTEG-07b`); 21-year series `AFG.EMP.F._Z._Z._Z.A.ME_ILO.PT_EMP_W.A` | paging and parity at scale (fetchable whole); 10-dimension keys |
+| `WB.DEC:DF_WDI_POPULATION(1.0)` | ~3 078 000 | `c[REF_AREA]=ABW,AFG` = 23 230 obs | observation-, group- and dataflow-level attributes (`D-11`, `D-58`); cross-agency queries (`D-54`) |
 
-**What the fixture cannot test.** `DEVIATIONS.md` "Unverified surface" lists
-what one dataflow cannot exercise: `includeHistory`, series-level attributes,
-multi-version resolution, cross-agency wildcards. **Ask of the xcore team:** a
-second QA dataflow with series-level attributes, two versions and at least one
-revised observation would unlock those tests (they are listed as `blocked` in
-§5).
+**POPULATION is never queried unbounded** — always with a key, a `c[...]`
+filter, `lastNObservations` or `limit`. `scripts/run_api_probes.py` refuses
+otherwise, and so should a human.
+
+- Seed invariants live in `probes.yaml` (the observed blocks) and, for the
+  client's live tests, in `tests/fixtures/fxtr_openapi.py`. A seed failure means
+  *the data changed*, not the behaviour; read the other failures in that light.
+- The QA data is test data (`"JUST TO LOAD..."`, `"TEST - DF_WDI"`), so
+  seed-dependent findings (`D-53`, `D-60`) must be re-checked on production.
+
+**What the fixture still cannot test.** `includeHistory` and `updatedAfter`
+revisions (no revised observation), `attributes=series` (no series-level
+attribute on any flow), multi-version resolution (every artefact has one
+version, none final). **Asks of the xcore team** are in the report.
 
 ---
 
 ## 5. Test inventory
 
 Columns: **ID** · what is checked · register entries · **Lanes** (C =
-conformance/Insomnia, D = drift/pytest) · **Pri** (roadmap phase, §9) ·
-**Today** (the existing guard, or **gap**).
-
-`TOC` below is `tests/test_openapi_contract.py`; `TLR` is its
-`TestLiveResponses`; `TDD` is its `TestDocumentedDeviations`.
+conformance, in the collections; D = drift, in `make api-probe`) · **Status**
+after the 2026-10-19 run: **done** (in `probes.yaml` and run), **runner**
+(multi-request, in `make api-probe` only), **pytest** (also in
+`tests/test_openapi_contract.py`), or **open**.
 
 ### A. Routing surface
 
-| ID | Check | D | Lanes | Pri | Today |
-|---|---|---|---|---|---|
-| API-ROUTE-01 | Each of the 15 operations is reached at least once and returns its documented status | — | C, D | P2 | 9 of 15: eight via `TLR` `LIVE_CASES` (`TOC:260-356`), getStructureItem only through the D-05 test, which can skip. **Gap:** getAvailabilityByKey, the three normative `/metadata` shapes, two of three `/registration` routes |
-| API-ROUTE-02 | `/schema/{context}/…` → `501` | D-01 | C, D | P2 | implicit, `LIVE_CASES` `schema-501` |
-| API-ROUTE-03 | `/metadata/dataflow/…` is byte-identical to `/availability` once `meta` is removed | D-02 | C, D | — | `TDD::test_metadata_endpoint_is_an_availability_alias` |
-| API-ROUTE-04 | The normative `/metadata/structure|metadataflow|metadataset` shapes | D-03 | C, D | P2 | **gap** |
-| API-ROUTE-05 | An unknown first path segment → SDMX `404`; observed `400` | D-20 | C, D | P2 | **gap** |
-| API-ROUTE-06 | `HEAD` mirrors `GET` headers with no body | D-44 | C, D | P2 | **gap** |
-| API-ROUTE-07 | `OPTIONS` returns an `Allow` header | D-45 | C, D | P2 | **gap** |
-| API-ROUTE-08 | The service root: discovery document, no leaked `undefined` | D-48 | C, D | P2 | **gap** |
+| ID | Check | D | Lanes | Status |
+|---|---|---|---|---|
+| API-ROUTE-01 | Each of the 15 operations is reached at least once | — | C, D | done — all six resources probed; `/registration` by the baseline |
+| API-ROUTE-02 | `/schema/{context}/…` → `501` | D-01 | C, D | done |
+| API-ROUTE-03 | `/metadata/dataflow/…` is an alias of `/availability` | D-02 | C, D | done |
+| API-ROUTE-04 | The normative `/metadata/structure|metadataflow|metadataset` shapes | D-03 | C, D | done |
+| API-ROUTE-05 | An unknown first path segment | — | D | done — `400` is correct; D-20 withdrawn |
+| API-ROUTE-06 | `HEAD` mirrors `GET` | D-44 | C, D | done |
+| API-ROUTE-07 | `OPTIONS` returns `Allow` | D-45 | C, D | done |
+| API-ROUTE-08 | The service root | D-48 | C, D | done |
 
 ### B. Structure queries
 
-| ID | Check | D | Lanes | Pri | Today |
-|---|---|---|---|---|---|
-| API-STRUCT-01 | Every artefact type in the `structureType` enum: `200` with the right array, or the documented refusal | — | C, D | P2 | 2 types via `LIVE_CASES` |
-| API-STRUCT-02 | Each `detail` value is accepted; an invalid one gets the documented status and message | D-22 | C, D | P2 | **gap** |
-| API-STRUCT-03 | `references` set relations hold: `parentsandsiblings ⊇ parents`, `descendants ⊇ children`, `all ⊇` both | — | D | P2 | `references=all` only, via `LIVE_CASES`. A drift guard on *correct* behaviour (`DEVIATIONS.md:846`) |
-| API-STRUCT-04 | Item queries resolve child items, not only parentless ones | D-05 | C, D | P2 | `TDD::test_structure_item_query_fails_for_child_items` — **skips** if `SDMX:CL1` is absent; pin a child item that exists |
-| API-STRUCT-05 | Version tokens: `1.0`, `~`, `*`, `1.0.0`, `1.0+`, `%2B`-encoded, percent-encoded path segments | D-04 | C, D | P2 | **gap** (the `asOf` test at `TOC:471` cites D-04 by mistake) |
-| API-STRUCT-06 | `/structure/*/*/*/*` keeps the SDMX structure media type | D-26 | C, D | P3 | **gap** |
-| API-STRUCT-07 | `/structure?format=xml` → `500` with an `application/xml` label on a JSON body | D-31 | C, D | — | `TDD::test_structure_format_xml_returns_500` |
-| API-STRUCT-08 | Payload self-description: `meta.schema` URL, `isFinal`, `contentConstraints` vs `dataConstraints` | D-32, D-39, D-40 | C, D | P3 | **gap** (captured files only) |
+| ID | Check | D | Lanes | Status |
+|---|---|---|---|---|
+| API-STRUCT-01 | Every artefact type of the v2.0.0 enum | D-56 | C, D | done — 19 standard types refused as "not an artefact name" |
+| API-STRUCT-02 | Each `detail` value accepted; an invalid one a clean `400` | — | C, D | done (control) |
+| API-STRUCT-03 | `references` by type and relationship; invalid → `400` | — | C, D | done (control); the set relations (`all ⊇ …`) open |
+| API-STRUCT-04 | Item queries resolve child items | D-05 | C, D | done — on `CL_OCCUPATION` and `CL_PROVINCES`; also pytest on `SDMX:CL1` |
+| API-STRUCT-05 | Version tokens: `1.0`, `*`, `~`, `+`, `1.0.0`, `%2B`, comma lists | D-04 | C, D | done — `+` → `404` is correct (no final artefact) |
+| API-STRUCT-06 | `/structure/*/*/*/*` keeps the SDMX media type | D-26 | C, D | done |
+| API-STRUCT-07 | `/structure?format=xml` → `500` | D-31 | C, D | done, pytest |
+| API-STRUCT-08 | Payload self-description | D-32, D-39, D-40, D-42, D-43 | C, D | done |
+| API-STRUCT-09 | Attributes presented at their declared level | D-58 | C, D | done (new) |
+| API-STRUCT-10 | Dimension `position` numbering | D-59 | C, D | done (new) |
 
 ### C. Data query semantics
 
-| ID | Check | D | Lanes | Pri | Today |
-|---|---|---|---|---|---|
-| API-DATA-01 | Trailing key omission wildcards (standard-mandated, *not* a deviation); an over-long key is rejected rather than truncated | D-08 | C, D | **P1** | **gap** |
-| API-DATA-02 | A comma union with an unresolvable member fails or reports it, rather than dropping it | D-09 | C, D | P2 | **gap** |
-| API-DATA-03 | An unknown component in `c[…]` is rejected, not ignored | D-13 | C, D | — | `TDD::test_unknown_component_filter_broadens_the_query` |
-| API-DATA-04 | `c[TIME_PERIOD]` operand grammar: `ge:`/`le:`/`eq:`, a bare value, a missing operator | D-13, D-21 | C, D | P2 | **gap** |
-| API-DATA-05 | `+` as the AND joiner inside `c[…]`, encoded and raw | D-23 | C, D | P2 | **gap** |
-| API-DATA-06 | `dimensionAtObservation`: the default packaging, `AllDimensions` and its side effects, `TIME_PERIOD` | D-06, D-51 | C, D | P2 | `TDD::test_data_defaults_to_flat_packaging` (D-51); D-06 **gap** |
-| API-DATA-07 | `attributes`: every vocabulary value, a legal component id, a typo | D-11 | C, D | P1 | `TDD::test_attributes_obs_drops_observation_attributes`, `::test_unrecognised_attributes_value_silently_strips`; component-id values **gap** |
-| API-DATA-08 | `measures`: `all`, `none`, a legal component id, a typo | D-12 | C, D | P1 | `TDD::test_unrecognised_measures_value_silently_strips`; component-id values **gap** |
-| API-DATA-09 | `limit`/`offset`: offset alone, `offset=0`, `limit=0`/`-1`/`abc`, limit with offset, and the status of each | D-14, D-19 | C, D | P1 | `TDD::test_offset_without_limit_returns_nothing`, `::test_degenerate_limit_values_succeed`; `offset=0` and `limit=0` **gap** |
-| API-DATA-10 | `firstNObservations`/`lastNObservations` apply per series | — | C, D | P2 | **gap** (client live test only) |
-| API-DATA-11 | `updatedAfter`: a past cutoff returns data, a future one returns none; the action stays in the 2.0.0 enum | D-52 | C, D | P2 | **gap** |
-| API-DATA-12 | `sort`: one component, several, with and without `dimensionAtObservation` | D-23 | C, D | P2 | `TDD::test_sort_requires_explicit_dimension_at_observation` (partial) |
-| API-DATA-13 | `includeHistory` — blocked on the fixture (§4); `asOf` → `404` (a trap, not a deviation) | — | D | blocked | `TDD::test_as_of_returns_404` |
-| API-DATA-14 | `format=csv`; `formatVersion` ignored; other `format` values; unknown parameters ignored | D-16, D-29 | C, D | P3 | `TDD::test_unknown_query_parameters_are_ignored` (partial) |
-| API-DATA-15 | `SOURCE` is declared dataflow-level but varies per observation | D-53 | C, D | P2 | **gap** (client tests only) |
+| ID | Check | D | Lanes | Status |
+|---|---|---|---|---|
+| API-DATA-01 | Trailing key omission wildcards; an over-long key is rejected | D-08 | C, D | done — also on the 10-dimension LABOR key |
+| API-DATA-02 | A comma union with an unresolvable member | D-09 | C, D | done |
+| API-DATA-03 | An unknown component in `c[…]` is rejected | D-13 | C, D | done, pytest |
+| API-DATA-04 | `c[…]` operators: all ten on coded dims, measure and attribute filters, the time grammar | D-13 | C, D | done — coded dims correct (`API-INTEG-05`), time refuses bare/`eq`/`ne` |
+| API-DATA-05 | `+` as the AND joiner, encoded and raw | D-23 | C, D | done |
+| API-DATA-06 | `dimensionAtObservation` default and side effects | D-06, D-51 | C, D | done |
+| API-DATA-07 | `attributes`: every vocabulary value, attribute ids, a typo | D-11 | C, D | done — `obs` strips observation-level attributes (POPULATION) |
+| API-DATA-08 | `measures`: `all`, `none`, a measure id, a typo | D-12 | C, D | done |
+| API-DATA-09 | `limit`/`offset` degenerate values and statuses | D-14, D-19 | C, D | done |
+| API-DATA-10 | `firstNObservations`/`lastNObservations` per series | — | C, D | done (control, `API-INTEG-09`) |
+| API-DATA-11 | `updatedAfter`: past → data, future → none; action enum | D-52, D-61 | C, D | done |
+| API-DATA-12 | `sort` | D-23 | C, D | done |
+| API-DATA-13 | `includeHistory`; `asOf` → `404` | — | D | `asOf` done; `includeHistory` accepted, unobservable on QA |
+| API-DATA-14 | `format=csv`, `formatVersion`, other `format` values, CSV media-type parameters, unknown parameters | D-16, D-29 | C, D | done |
+| API-DATA-15 | `SOURCE` declared dataflow-level but varies | D-53 | C, D | done |
+| API-DATA-16 | A multi-dataflow query returns every data set complete | D-54 | C, D | done (new) |
+| API-DATA-17 | `limit` on multi-dataflow and wildcarded-context queries | D-57 | C, D | done (new) |
 
 ### D. Availability
 
-| ID | Check | D | Lanes | Pri | Today |
-|---|---|---|---|---|---|
-| API-AVAIL-01 | `mode=exact` and `mode=available` differ as specified; an invalid mode is rejected | — | C, D | P2 | **gap** (a correct behaviour to guard, `DEVIATIONS.md:845`) |
-| API-AVAIL-02 | By key (getAvailabilityByKey) | — | C, D | P2 | **gap** |
-| API-AVAIL-03 | By component; an unknown component is an error, not an empty list | D-18 | C, D | P2 | known component via `LIVE_CASES`; unknown **gap** |
-| API-AVAIL-04 | Contexts other than `dataflow` | D-15 | C, D | P2 | **gap** |
-| API-AVAIL-05 | `references` values other than `none` | D-30 | C, D | P2 | **gap** |
-| API-AVAIL-06 | `updatedAfter` changes the answer | D-17 | C, D | P2 | **gap** |
-| API-AVAIL-07 | Trailing path segments may be omitted | D-50 | C, D | — | `TDD::test_availability_rejects_trailing_segment_omission` |
-| API-AVAIL-08 | An empty result: `values` omitted rather than `[]`, no epoch sentinel, timezone-aware timestamps, `include` not `isIncluded`, the real `agencyID` | D-49, D-41, D-42, D-43 | C, D | P2 | D-49 **offline only** (`TOC:190`); the rest **gap** |
-| API-AVAIL-09 | `c[TIME_PERIOD]` on `/availability`: an operator-less value, `ge:`/`le:`, an unknown component. Does D-13's grammar apply here too? Unblocks the client's CL-DEF-04 | D-13 | C, D | P0 | **gap** — never probed |
+| ID | Check | D | Lanes | Status |
+|---|---|---|---|---|
+| API-AVAIL-01 | `mode=exact` vs `available`; an invalid mode | — | C, D | done (control) |
+| API-AVAIL-02 | By key | — | C, D | done (control) |
+| API-AVAIL-03 | By component; an unknown component | D-18 | C, D | done |
+| API-AVAIL-04 | Contexts other than `dataflow` | D-15 | C, D | done |
+| API-AVAIL-05 | `references` other than `none` | D-30 | C, D | done |
+| API-AVAIL-06 | `updatedAfter` changes the answer | D-17 | C, D | done |
+| API-AVAIL-07 | Trailing path segments may be omitted | D-50 | C, D | done, pytest |
+| API-AVAIL-08 | Empty result encoding: `values: []`, epoch range, `agencyID` | D-49, D-41, D-43 | C, D | done |
+| API-AVAIL-09 | `c[…]` on `/availability` | D-13 | C, D | done — same grammar as `/data`; unknown components ignored |
+| API-AVAIL-10 | Constraint ids are SDMX ids | D-60 | C, D | done (new) |
 
 ### E. Content negotiation and HTTP
 
-| ID | Check | D | Lanes | Pri | Today |
-|---|---|---|---|---|---|
-| API-HTTP-01 | `/data` answers with an SDMX data media type | D-25 | C, D | — | `TDD::test_data_never_returns_an_sdmx_media_type` |
-| API-HTTP-02 | `/availability` answers with an SDMX structure media type | D-27 | C, D | P3 | implicit, `LIVE_CASES` Content-Type prefix |
-| API-HTTP-03 | An unsatisfiable `Accept` → `406` | D-28 | C, D | — | `TDD::test_accept_header_is_not_negotiated` |
-| API-HTTP-04 | The SDMX-JSON 1.0 shape is labelled when served | D-47 | C, D | P2 | **gap** |
-| API-HTTP-05 | `Vary: Accept` on negotiated responses | D-46 | C, D | P3 | **gap** |
-| API-HTTP-06 | `ETag` changes when content changes; `If-None-Match` → `304` | D-37 | C, D | P3 | **gap** |
-| API-HTTP-07 | `Accept-Language` is honoured or ignored, never echoed misleadingly | D-36 | C, D | P3 | **gap** |
-| API-HTTP-08 | CORS: `Access-Control-Allow-Origin` and preflight | — | D | P0 | **gap** — contradictory evidence, §7 C-4 |
-| API-HTTP-09 | `Content-Encoding: gzip` when requested | — | D | P3 | **gap** (a correct behaviour to guard, `DEVIATIONS.md:847`) |
-| API-HTTP-10 | Anonymous read access | — | C, D | — | `TLR::test_service_requires_no_authentication` |
+| ID | Check | D | Lanes | Status |
+|---|---|---|---|---|
+| API-HTTP-01 | `/data` SDMX media type | D-25 | C, D | done, pytest |
+| API-HTTP-02 | `/availability` SDMX media type | D-27 | C, D | done |
+| API-HTTP-03 | An unsatisfiable `Accept` (incl. SDMX-ML) | D-28 | C, D | done, pytest |
+| API-HTTP-04 | The SDMX-JSON 1.0 shape is labelled | D-47 | C, D | done |
+| API-HTTP-05 | `Vary: Accept` | D-46 | C, D | done |
+| API-HTTP-06 | `ETag` stability and `If-None-Match` | D-37 | D | runner (`API-HTTP-06` invariant) |
+| API-HTTP-07 | `Accept-Language` | D-36 | C, D | done |
+| API-HTTP-08 | CORS | — | C, D | done (control) — correct |
+| API-HTTP-09 | gzip | — | C, D | done — `/data`, `/availability` correct; single-type `/structure` not (OBS-01) |
+| API-HTTP-10 | Anonymous read access | — | C, D | pytest |
+| API-HTTP-11 | The gateway does not block valid SDMX URLs | D-55 | C, D | done (new) |
+| API-HTTP-12 | No framework banner | — | C, D | done (OBS-02) |
 
 ### F. Error model
 
-| ID | Check | D | Lanes | Pri | Today |
-|---|---|---|---|---|---|
-| API-ERR-01 | An empty result is `204` (SDMX), observed `200`; `206` means truncation | D-19 | C, D | P2 | `TLR::test_empty_result_is_200_not_204`; the `206` inversion **gap** |
-| API-ERR-02 | Every error body is valid JSON, ideally SDMX-JSON `errors[]` | D-21 | C, D | P2 | `TDD::test_some_error_bodies_are_not_valid_json`; the zero-byte CSV-negotiated variant **gap** |
-| API-ERR-03 | An invalid enum value → `400`, not `501` | D-22 | C, D | P2 | **gap** |
-| API-ERR-04 | A bad parameter value → `400`, not `406` | D-28 | C, D | P2 | **gap** (only the Accept half is guarded) |
-| API-ERR-05 | `404` bodies distinguish unknown agency, dataflow and version | D-33 | C, D | P2 | implicit, `LIVE_CASES` `not-found` (status only) |
-| API-ERR-06 | An over-long URI → `414` with a body; the observed threshold | D-34 | C, D | P2 | **gap** — contradictory evidence, §7 C-2 |
-
-### G. Payload conformance (pytest only)
-
-| ID | Check | D | Pri | Today |
+| ID | Check | D | Lanes | Status |
 |---|---|---|---|---|
-| API-SCHEMA-01 | Every live JSON `2xx` payload validates against the vendored normative 2.0.0 data or structure schema. Known violations are allowlisted **by JSON pointer**, so any new violation fails | — | P1 | captured files only (`TOC:181`). Live responses are validated only against the spec's own schemas, which are loose enough to accept `{}` (`DataMessage` has no `required`, `openapi.yaml:1974`) |
-| API-SCHEMA-02 | D-49 re-probed live: exactly the three `minItems` errors at the documented pointers | D-49 | P1 | offline only; reuse `KNOWN_SCHEMA_VIOLATION` (`fxtr_openapi.py:78-82`) |
-| API-SCHEMA-03 | D-52's `Merge` action is the only violation on an `updatedAfter` response | D-52 | P1 | **gap** |
-| API-SCHEMA-04 | The internal database `_id` is still leaked at the documented sites | D-38 | P3 | **gap** |
+| API-ERR-01 | Empty → `204`; `206` only for range requests | D-19 | C, D | done |
+| API-ERR-02 | Error bodies are valid JSON (incl. the zero-byte CSV variant) | D-21 | C, D | done |
+| API-ERR-03 | An invalid enum value → `400`, not `501` | D-22 | C, D | done |
+| API-ERR-04 | A bad parameter value → `400`, not `406` | D-28 | C, D | done (incl. `lastNObservations=0`) |
+| API-ERR-05 | `404` bodies distinguish the failure | D-33 | C, D | done |
+| API-ERR-06 | An over-long URI → `414`; the threshold | D-34 | C, D | done — ~7 900 characters |
 
-### H. Data integrity (pytest only, multi-request)
+### G. Payload conformance
 
-These invariants hold for any correct service without knowing the true data,
-which is what makes them effective against silent data loss. Each compares two
-or more responses, decoded against each response's own `structures` block
-(never by index across responses — D-24).
-
-| ID | Invariant | D | Pri |
+| ID | Check | D | Status |
 |---|---|---|---|
-| API-INTEG-01 | Pages `limit=n, offset=0,n,2n,…` add up to the unpaged result: same multiset of observations, no duplicates, no gaps | D-14, D-24 | P1 |
-| API-INTEG-02 | The same observation decodes to the same codes across differently shaped queries (`limit`, no parameters, `limit=5`) | D-24 | P1 |
-| API-INTEG-03 | SDMX-CSV and SDMX-JSON return the same observations with the same values | — | P1 |
-| API-INTEG-04 | Flat (`AllDimensions`) and series (`TIME_PERIOD`) packaging return the same observations | D-06, D-51 | P1 |
-| API-INTEG-05 | A `c[DIM]=v` result equals the unfiltered result filtered client-side; a subset for every dimension and value | D-13 | P1 |
-| API-INTEG-06 | A key and the equivalent `c[…]` filter return the same observations | D-08, D-09 | P1 |
-| API-INTEG-07 | Availability `obs_count` equals the number of observations `/data` returns for the same selection | — | P1 |
-| API-INTEG-08 | `attributes=all` and `attributes=dsd` return the same observations; `all`'s attributes are a superset | D-11 | P1 |
-| API-INTEG-09 | `firstNObservations=N` / `lastNObservations=N` return at most N per series, and the right N by time | — | P2 |
+| API-SCHEMA-01 | Every live `2xx` JSON payload validates against SDMX-JSON 2.0.0 | — | runner — 7 failing payloads, all registered |
+| API-SCHEMA-02 | D-49 live: the empty availability result | D-49 | done (`schema_valid`) |
+| API-SCHEMA-03 | D-52's `Merge` | D-52 | done (`schema_valid`) |
+| API-SCHEMA-04 | The internal `_id` leak | D-38 | done |
+| API-SCHEMA-05 | Constraint ids match `IDType` | D-60 | done (new) |
+| API-SCHEMA-06 | An empty `updatedAfter` message | D-61 | done (new) |
 
-### I. Drift and snapshots (pytest only)
+### H. Data integrity (runner, multi-request)
 
-| ID | Check | Pri |
+These hold for any correct service without knowing the true data, which is what
+makes them effective against silent data loss. All ran on 2026-10-19:
+
+| ID | Invariant | D | Result |
+|---|---|---|---|
+| API-INTEG-01a/b | Pages reassemble the unpaged result (MILLED_RICE by 10, LABOR by 2 000) | D-14, D-24 | holds |
+| API-INTEG-02 | Differently shaped responses agree once decoded against their own structures; raw index stability | D-24 | raw indices unstable (D-24); decoded agree |
+| API-INTEG-03a/b | SDMX-CSV and SDMX-JSON carry the same observations (MILLED_RICE, LABOR) | — | holds |
+| API-INTEG-04a/b | Flat and time-series packaging agree | D-06, D-51 | holds |
+| API-INTEG-05 | Each `c[…]` filter (11 incl. all operators) returns exactly the selected rows | D-13 | holds |
+| API-INTEG-06a | A full key equals the equivalent `c[…]` filters | — | holds |
+| API-INTEG-06b | A key with a surplus time part equals the time filter | D-08 | violated |
+| API-INTEG-07a/b | Availability `obs_count` equals the `/data` count | — | holds |
+| API-INTEG-08 | `attributes=all` ⊇ `attributes=dsd` | D-11 | holds |
+| API-INTEG-09 | `lastNObservations=2` gives each series its two latest periods | — | holds |
+| API-INTEG-10a/b | Each data set of a multi-dataflow query equals that flow alone | D-54 | violated |
+
+### I. Drift and snapshots
+
+| ID | Check | Status |
 |---|---|---|
-| API-DRIFT-01 | Re-issue each captured example's request and diff against `examples/`, after normalising the volatile fields (`meta.prepared`, `meta.id`, timestamps). A difference is reported as a diff, not a bare failure | P3 |
-| API-DRIFT-02 | A sidecar that records the request URL, status and response headers of each example. Five files record none today (`data.csv`, `error-notfound.json`, `error-notimplemented.json`, `error-malformed.txt`, `error-vocabulary.json`). The sidecar lives in `docs/api/`, so its PR runs `make api-manifest` | P3 |
-| API-DRIFT-03 | Every `Removed when` condition in [`docs/upstream/workarounds.md`](../upstream/workarounds.md) maps to a drift test (table below), so an upstream fix surfaces as a failing test that names the workaround to retire | P2 |
+| API-DRIFT-01 | Re-issue each captured example's request and diff against `examples/` | open (P3) |
+| API-DRIFT-02 | A sidecar recording the request behind each example | open (P3) |
+| API-DRIFT-03 | Every `Removed when` in `docs/upstream/workarounds.md` maps to a drift test | open (P2) — the drift tests exist; the map is below |
 
-**Workaround retirement map** (the Active table of `workarounds.md`; P-nn rows are
-pysdmx's and are tracked in the client plan):
+**Workaround retirement map** (unchanged — no registered defect was fixed on
+2026-10-19, so no workaround can be retired):
 
 | Workaround answers | Drift test that fails when upstream fixes it |
 |---|---|
@@ -345,113 +368,112 @@ pysdmx's and are tracked in the client plan):
 | D-52 (informational action) | API-DATA-11, API-SCHEMA-03 |
 | D-53 (varying `SOURCE`) | API-DATA-15 |
 
-### J. Non-functional (light, pytest only)
+New entries that the client does not yet work around, and should: **D-54**
+(query one dataflow at a time), **D-55** (prefer `*` over `*.*.*` in
+availability keys), **D-60**/**D-61** (tolerate the schema violations when
+validating).
 
-All live requests are sequential, stay within a per-run request budget, and send a
-`User-Agent` that identifies the suite, so the xcore team can tell test traffic
-apart. No load, soak or concurrency testing.
+### J. Non-functional (light)
 
-| ID | Check | D | Pri |
-|---|---|---|---|
-| API-PERF-01 | p50/p95 latency over 5 sequential repetitions of each baseline request, recorded in the report. Warns above 2× the recorded baseline; never fails | — | P4 |
-| API-PERF-02 | The rate of empty responses over a run (counted, not asserted) | D-35 | P4 |
-| API-PERF-03 | The URL-length threshold, found by bisection between 4 000 and 8 000 characters — a one-off characterisation | D-34 | P0 |
-| API-PERF-04 | The largest documented queries (unpaged data, `references=all`) finish well inside the client's 60 s default timeout | — | P4 |
+All requests are sequential, budgeted, and identify themselves with
+`User-Agent: py-xcore-api-probe (+https://github.com/tonyfujs/py-xcore)`.
 
----
-
-## 6. Deviation coverage matrix
-
-Every register entry, with its guard today and the lanes that will cover it.
-Probes exist for all 51 (`probes.yaml`). **Today:** *live* = an explicit
-assertion in `TDD`/`TLR`; *implicit* = only a `LIVE_CASES` status or
-Content-Type check; *offline* = checked against a captured file only; **none**.
-**C** = conformance assertion planned; *n/a* = no single-call standard
-expectation.
-
-| D | Severity | Today | C | Drift test |
-|---|---|---|---|---|
-| D-01 | unimplemented | implicit | ✓ | API-ROUTE-02 |
-| D-02 | unimplemented | live | ✓ | API-ROUTE-03 |
-| D-03 | unimplemented | **none** | ✓ | API-ROUTE-04 |
-| D-04 | breaking | **none** | ✓ | API-STRUCT-05 |
-| D-05 | breaking | live (may skip) | ✓ | API-STRUCT-04 |
-| D-06 | cosmetic | **none** | ✓ | API-DATA-06 |
-| D-08 | **data-loss** | **none** | ✓ recommended | API-DATA-01, API-INTEG-06 |
-| D-09 | breaking | **none** | ✓ | API-DATA-02 |
-| D-11 | **data-loss** | live | ✓ | API-DATA-07, API-INTEG-08 |
-| D-12 | **data-loss** | live | ✓ | API-DATA-08 |
-| D-13 | **data-loss** | live | ✓ | API-DATA-03, API-DATA-04, API-INTEG-05, API-AVAIL-09 |
-| D-14 | **data-loss** | live | ✓ extension | API-DATA-09, API-INTEG-01 |
-| D-15 | unimplemented | **none** | ✓ | API-AVAIL-04 |
-| D-16 | cosmetic | **none** | ✓ extension | API-DATA-14 |
-| D-17 | unimplemented | **none** | ✓ | API-AVAIL-06 |
-| D-18 | breaking | **none** | ✓ | API-AVAIL-03 |
-| D-19 | breaking | live (partial) | ✓ | API-ERR-01 |
-| D-20 | breaking | **none** | ✓ | API-ROUTE-05 |
-| D-21 | breaking | live + offline | ✓ | API-ERR-02 |
-| D-22 | breaking | **none** | ✓ | API-ERR-03 |
-| D-23 | breaking | live (partial) | ✓ extension | API-DATA-05, API-DATA-12 |
-| D-24 | **data-loss** | **none** | n/a | API-INTEG-01, API-INTEG-02 |
-| D-25 | breaking | live | ✓ | API-HTTP-01 |
-| D-26 | cosmetic | **none** | ✓ | API-STRUCT-06 |
-| D-27 | cosmetic | implicit | ✓ | API-HTTP-02 |
-| D-28 | breaking | live (Accept half) | ✓ | API-HTTP-03, API-ERR-04 |
-| D-29 | cosmetic | live (partial) | ✓ extension | API-DATA-14 |
-| D-30 | unimplemented | **none** | ✓ | API-AVAIL-05 |
-| D-31 | breaking | live | ✓ | API-STRUCT-07 |
-| D-32 | cosmetic | **none** | ✓ | API-STRUCT-08 |
-| D-33 | breaking | implicit | ✓ | API-ERR-05 |
-| D-34 | cosmetic | **none** | ✓ | API-ERR-06, API-PERF-03 |
-| D-35 | cosmetic | **none** | n/a | API-PERF-02 |
-| D-36 | cosmetic | **none** | ✓ | API-HTTP-07 |
-| D-37 | cosmetic | **none** | ✓ | API-HTTP-06 |
-| D-38 | cosmetic | **none** | ✓ | API-SCHEMA-04 |
-| D-39 | cosmetic | **none** | ✓ | API-STRUCT-08 |
-| D-40 | cosmetic | **none** | ✓ | API-STRUCT-08 |
-| D-41 | cosmetic | **none** | ✓ | API-AVAIL-08 |
-| D-42 | cosmetic | **none** | ✓ | API-AVAIL-08 |
-| D-43 | cosmetic | **none** | ✓ | API-AVAIL-08 |
-| D-44 | cosmetic | **none** | ✓ | API-ROUTE-06 |
-| D-45 | cosmetic | **none** | ✓ | API-ROUTE-07 |
-| D-46 | cosmetic | **none** | ✓ | API-HTTP-05 |
-| D-47 | breaking | **none** | ✓ | API-HTTP-04 |
-| D-48 | cosmetic | **none** | ✓ | API-ROUTE-08 |
-| D-49 | breaking | offline | ✓ | API-AVAIL-08, API-SCHEMA-02 |
-| D-50 | breaking | live | ✓ | API-AVAIL-07 |
-| D-51 | breaking | live | ✓ | API-DATA-06, API-INTEG-04 |
-| D-52 | breaking | **none** | ✓ | API-DATA-11, API-SCHEMA-03 |
-| D-53 | breaking | **none** | ✓ | API-DATA-15 |
-
-**Today:** 15 live, 3 implicit, 1 offline-only, **32 with no guard** — including
-two of the six data-loss entries (D-08, D-24).
-**Target:** 51 of 51 in the drift lane; 49 in the conformance lane (D-24 and D-35
-cannot be a single-call assertion).
-
-Order of work for the 32: **data-loss** first (D-08, D-24, roadmap P1), then
-**breaking** (D-04, D-09, D-18, D-20, D-22, D-33 beyond its status, D-47, D-52,
-D-53), then **unimplemented**, then **cosmetic** (all P2).
-
----
-
-## 7. Pre-work: contradictions to settle by re-probing
-
-An expectation cannot be written down while the repository's own documents
-disagree about it. Each of these needs one re-probe; the answer is then corrected
-everywhere it appears, and becomes the `observed:` block.
-
-| # | Topic | The conflicting claims |
+| ID | Check | Status |
 |---|---|---|
-| C-1 | D-14 control status | `limit=5&offset=5` returns `200` (`DEVIATIONS.md:319`) or `206` (`probes.yaml:359`, verified 2026-09-09 at `:379-384`) |
-| C-2 | D-34 threshold | between 4 000 and 16 000 (`DEVIATIONS.md:550`), "above roughly 16 000" (`openapi.yaml:1405`), between 4 000 and 8 000 (`probes.yaml:697-699`, verified 2026-09-09) |
-| C-3 | `includeHistory` | "accepted and silently ignored (D-16)" (`openapi.yaml:1042`) vs "that conclusion was not supported by the evidence" (`DEVIATIONS.md:382-384`) |
-| C-4 | CORS | sends `Access-Control-Allow-Origin: *` and answers preflights (`README.md:63-64`), "correct end to end" (`DEVIATIONS.md:847`), vs "no evidence it sends `Access-Control-Allow-Origin`" (`docs/api/README.md:92-96`) |
-| C-5 | Error media types in the spec | `ServerError` is declared `application/json` (`openapi.yaml:1434`) but the service labels it `application/xml` (D-31); the `malformed` example wraps the pseudo-JSON in a valid JSON string, so the example itself parses (`openapi.yaml:1358-1361`) |
-| C-6 | Prescriptive constraint in an as-built spec | `Limit` declares `minimum: 1` (`openapi.yaml:1069`); the service accepts `-1` and `abc` (D-14) |
-| C-7 | Dataflow count | one (`README.md:59`, `docs/api/README.md:231`) vs two (`user_guide/02-quick-start.qmd:31-32`) |
+| API-PERF-01 | Latency over 5 sequential repetitions of 5 baseline requests | runner — recorded in the report appendix (p50 ≈ 0.6 s) |
+| API-PERF-02 | Empty replies over a run, counted | runner — 0 on 2026-10-19 |
+| API-PERF-03 | The URL-length threshold | done — 7 914 characters pass, 7 954 fail (D-34) |
+| API-PERF-04 | The largest bounded queries finish well inside 60 s | observed — POPULATION by two countries (23 k rows, ~1 MB) in ~1.4 s |
 
-Corrections to `docs/api/` land with `make api-manifest` in the same commit
-(`CLAUDE.md`).
+### K. Write surface (Stage 2 of the write design — in progress)
+
+Probed only by `make api-probe-writes` (needs `XCORE_TOKEN`), inside the
+sandbox agency (`sandbox` in `probes.yaml`'s environment: `PYXCORE_TEST`). Each
+group below is one slice of
+`docs/superpowers/specs/2026-11-04-xcore-write-api-docs-design.md` §4.2, and
+lands in one commit with its probes, examples, register entries and spec.
+
+| ID | Check | D | Lanes | Status |
+|---|---|---|---|---|
+| API-WSAFE-01 | Write tooling: sandbox guard, token gating, teardown, redaction | — | runner | done — `tests/test_sandbox.py`, `tests/test_run_api_probes.py` |
+| API-AUTH-01 | A write with no token → probes D-63 (`PUT`, `PATCH`, `DELETE`) and D-64 (`POST`) | D-63, D-64 | C, D | done — 2026-11-09 |
+| API-AUTH-02 | A write with a malformed token → OBS-AUTH-02 (a bare `Bearer`); another scheme, which holds, → control API-AUTH-02 | D-62 | C, D | done — 2026-11-09 |
+| API-AUTH-03 | A write with a wrong token → OBS-AUTH-02; "nothing exists under the sandbox" → control API-AUTH-02 | D-62 | C, D | done — 2026-11-09 |
+| API-AUTH-04 | A read with a valid token, compared with the anonymous read → OBS-AUTH-01, with the valid-token `POST` | D-62 | C, D | done — 2026-11-09 |
+| API-AUTH-05 | A read with a bad token → probe D-62 | D-62 | C, D | done — 2026-11-09 |
+| API-SMAINT-01 | Bulk `POST /structure`: status and submit-result shape | — | C, D | open |
+| API-SMAINT-02 | `POST /structure/{artefactType}` | — | C, D | open |
+| API-SMAINT-03 | Accepted structure formats | — | C, D | open |
+| API-SMAINT-04 | Missing references → `409` | — | C, D | open |
+| API-SMAINT-05 | `PUT` replaces an artefact in full | — | C, D | open |
+| API-SMAINT-06 | `isPartial` item-scheme update | — | C, D | open |
+| API-SMAINT-07 | Versioning violation → `409` | — | C, D | open |
+| API-SMAINT-08 | Resource type that does not match the body → `422` | — | C, D | open |
+| API-SMAINT-09 | `PATCH` | D-45 | C, D | open |
+| API-SMAINT-10 | `DELETE` an artefact | — | C, D | open |
+| API-SMAINT-11 | `DELETE` an item | — | C, D | open |
+| API-SMAINT-12 | `DELETE` a referenced artefact → `409` | — | C, D | open |
+| API-SMAINT-13 | `DELETE` a stable artefact | — | C, D | open |
+| API-DMAINT-01 | Where data is written; first load | — | C, D | open |
+| API-DMAINT-02 | Accepted data formats | — | C, D | open |
+| API-DMAINT-03 | Append | — | C, D | open |
+| API-DMAINT-04 | Replace | — | C, D | open |
+| API-DMAINT-05 | Delete | — | C, D | open |
+| API-WEFFECT-01 | A structure write shows in `/structure` | — | C, D | open |
+| API-WEFFECT-02 | A data write shows in `/data` and `/availability` | — | C, D | open |
+| API-WEFFECT-03 | `updatedAfter` sees a write | — | C, D | open |
+| API-WEFFECT-04 | How quickly a write becomes visible | — | D | open |
+
+The arrow in each `API-AUTH-*` row names the `probes.yaml` group that now holds
+the check: a regressed check became a deviation probe, evidence needing a token
+or a write went to `observations:`, and only `API-AUTH-02` survives as a control
+id — for the other-scheme request and the sandbox check, not for a malformed
+token.
+
+Slice 2 (structure create) is blocked by D-62 (no authenticated request succeeds) and
+D-63 (the gateway blocks `PUT`, `PATCH` and `DELETE`, so nothing created could be
+deleted again).
+
+---
+
+## 6. Deviation coverage
+
+All **61** entries have a probe in `probes.yaml` with both blocks. The 58
+read-side entries ran on 2026-10-19 (57 reproduced; D-35 is not observable in
+one run); D-62, D-63 and D-64 were observed on 2026-11-09 by the two
+`make api-probe-writes` runs, before their requests were regrouped into those
+probes. In the collections, **58** carry a sandbox-checkable conformance test;
+D-24 and D-37 are multi-request comparisons and D-35 is sporadic, so those three
+are asserted only by the runner's invariants and counters. D-49, D-60 and D-61 combine the
+runner's `schema_valid` with a body or `json_path` proxy that the collections
+can check.
+
+| Severity | Count | Entries |
+|---|---|---|
+| data-loss | 7 | D-08, D-11, D-12, D-13, D-14, D-24, **D-54** |
+| breaking | 25 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52, D-53, **D-55, D-56, D-57, D-60, D-61, D-62, D-63** |
+| unimplemented | 6 | D-01, D-02, D-03, D-15, D-17, D-30 |
+| cosmetic | 23 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, **D-58, D-59, D-64** |
+
+**Withdrawn:** D-20 (an unknown resource answered `400` is what
+`doc/status.md` specifies). **Corrected:** D-04 (`+` → `404` is right while no
+artefact is final; encoded segments are an interoperability hazard, not an RFC
+violation), D-14 (`limit=5&offset=5` is `206`), D-24 (`?limit=100` now orders
+like the unpaged response), D-34 (threshold ~7 900).
+
+---
+
+## 7. Pre-work: contradictions — all settled 2026-10-19
+
+| # | Topic | Resolution |
+|---|---|---|
+| C-1 | D-14 control status | `206` (re-probed 3×). `DEVIATIONS.md` corrected. |
+| C-2 | D-34 threshold | ~7 900 characters: 7 914 → `200`, 7 954 → `431` (3× each); the boundary moves by a few bytes because the limit is on the whole header block. Register and `openapi.yaml` corrected. |
+| C-3 | `includeHistory` | Accepted; its effect is unobservable on QA (data disseminated once). `openapi.yaml`'s "silently ignored" corrected. |
+| C-4 | CORS | Correct: `Access-Control-Allow-Origin: *` and preflights answered. `docs/api/README.md` corrected. |
+| C-5 | Error media types in the spec | `ServerError` now declared under `application/xml`; the `malformed` example is now the literal capture (`externalValue`), which does not parse. |
+| C-6 | Prescriptive `Limit minimum: 1` | Removed; the description states the standard's rule and that the service enforces none. |
+| C-7 | Dataflow count | Three (§4). `docs/api/README.md` corrected; the repository `README.md` says three as well. |
 
 ---
 
@@ -461,61 +483,66 @@ Corrections to `docs/api/` land with `make api-manifest` in the same commit
 
 | Part | Runs | When |
 |---|---|---|
-| Offline checks: spec validity, captured-example validation, register integrity, Insomnia freshness, `probes.yaml` structure | GitHub Actions `ci.yml` | every pull request (these exist today, plus the new `probes.yaml` check) |
-| Conformance lane | Insomnia Collection Runner (xcore team, anyone), or Inso CLI | on demand; after every service deployment |
-| Drift lane, integrity, snapshots, non-functional | pytest inside the scheduled live report on Posit Connect ([client plan §7](./client-test-plan.md#7-the-scheduled-live-report-on-posit-connect)) | on a schedule, and on demand with `make contract` |
+| Offline checks: spec validity, captured examples, register integrity, `probes.yaml` structure, both collections fresh | GitHub Actions `ci.yml` (`make check`) | every pull request |
+| Both lanes, integrity, schema validation, latency | `make api-probe`, writing the dated report | on demand; after every service deployment |
+| Conformance by the xcore team | Insomnia or Postman collection runner | on demand |
+| pytest live lane | `make contract` | on demand; scheduled report on Posit Connect (P3) |
 
-### 8.2 Markers and make targets
+### 8.2 Markers and make targets — still open
 
-Today `make contract` runs `-m integration` (`Makefile:61-62`), which also runs
-the client's live tests and a third-party service (BIS,
-`tests/test_client_live.py:28`) — so a BIS outage fails the API contract.
+`make contract` ran `-m integration` (`Makefile`) until 2026-11-05, and now runs
+`-m "integration and not writes"` (see below). Either way it also runs the
+client's live tests and a third-party service (BIS) — so a BIS outage fails the
+API contract. Register `api`, `client_live` and `external` markers, make
+`make contract` run `-m "integration and api and not writes"`, and add
+`make live`.
 
-- Register two markers in `pyproject.toml`: `api` (tests the upstream service)
-  and `client_live` (tests py_xcore against a live service), plus `external`
-  for services outside the World Bank's control.
-- `make contract` becomes `-m "integration and api"`; a new `make live` runs
-  `-m "integration and client_live"`.
-- The scheduled report shows `external` results but does not fail on them.
+Since 2026-10, `make contract` also fails on `availability-by-component`
+(`LIVE_CASES`), which the gateway now blocks (D-55). That failure is correct —
+it is a service regression — and stays until the WAF is fixed.
+
+The `writes` marker (2026-11-05) marks live tests that change QA. `make
+contract` runs `-m "integration and not writes"`, so it never writes; `make
+contract-write` runs `-m "integration and writes"`
+(`tests/test_openapi_write_contract.py`, slice 1), and skips unless
+`XCORE_TOKEN` is set.
 
 ### 8.3 Reading a conformance result (xcore team)
 
-Each generated assertion is named `[D-nn · severity · basis] what SDMX requires`,
-or `[control] …` for a request that behaves correctly today.
+Each generated assertion is named `[D-nn · severity · basis] what SDMX
+requires`, or `[control] …` for a request that behaves correctly today.
 
-- **Pass** — conformant.
-- **Fail on a `D-nn` assertion** — a known deviation, documented with evidence in
-  `DEVIATIONS.md`. The severity says what to fix first: the six **data-loss**
-  entries return wrong data with a `200`.
-- **Fail on a `[control]` assertion** — a regression: something that worked
-  stopped working. Highest priority.
+- **Pass** on a `D-nn` test — that part of the deviation is fixed.
+- **Fail on a `D-nn` assertion** — a known deviation, documented with evidence
+  in `DEVIATIONS.md` and the report. The severity says what to fix first.
+- **Fail on a `[control]` assertion** — a regression. Highest priority.
 
 ### 8.4 Triage of a drift failure (py_xcore maintainers)
 
 1. **Gate failed** → unreachable; nothing else is meaningful.
-2. **`API-SEED-01` failed** → the seed data changed; re-read the seed-dependent
-   failures in that light and update `fxtr_openapi.py`.
-3. **A deviation's drift test failed** → re-probe by hand (Insomnia, the matching
-   `D-nn` folder). If the deviation is fixed: update `DEVIATIONS.md`,
-   `openapi.yaml` and `probes.yaml`, retire the workaround per the retirement map
-   (§5-I) and `docs/upstream/README.md`, and run `make api-manifest`.
+2. **A seed observed-block failed** (baseline counts, `API-INTEG-07`) → the
+   data changed; re-read the other failures in that light.
+3. **A deviation's verdict is `changed` or `not reproduced`** (the runner
+   re-confirms both twice) → re-probe by hand. If fixed: update `DEVIATIONS.md`,
+   `openapi.yaml` and `probes.yaml`, retire the workaround per §5-I, and run
+   `make insomnia postman api-manifest`.
 4. **A new behaviour** → a new register entry with evidence, a probe with both
-   blocks, and tests in both lanes.
+   blocks and a `report:` block, and an `openapi.yaml` citation.
 5. **A control or invariant failed** → a service regression; report it to the
-   xcore team with the failing request.
+   xcore team with the failing request from the report.
 
 ---
 
 ## 9. Roadmap
 
-| Phase | Work | Done when |
+| Phase | Work | Status |
 |---|---|---|
-| **P0** | Settle C-1 to C-7 by re-probing (includes API-PERF-03 and API-HTTP-08), and probe API-AVAIL-09; add the gate (API-GATE-01) and seed check (API-SEED-01); split the markers and make targets (§8.2) | the documents agree; `make contract` touches only the xcore service |
-| **P1** | Data-loss coverage: D-08 (API-DATA-01), D-24 (API-INTEG-02); the §5-H invariants; normative-schema validation of live responses (§5-G) | all six data-loss entries guarded; every live JSON payload schema-checked |
-| **P2** | Structured `standard:`/`observed:` blocks in `probes.yaml`; generated Insomnia assertions; the drift module; the remaining breaking, unimplemented and cosmetic entries; the retirement map (API-DRIFT-03) | 51/51 drift, 49/51 conformance; Insomnia runner confirmed (§2.3) |
-| **P3** | Snapshots and the examples sidecar (§5-I); the drift lane running in the scheduled Connect report | a scheduled run reports drift without anyone asking |
-| **P4** | Latency baselines and the other light non-functional checks (§5-J) | baselines recorded; regressions warn |
+| **P0** | Settle C-1 to C-7; probe API-AVAIL-09; gate and seed checks; split markers | **done** except the marker split (§8.2) |
+| **P1** | Data-loss coverage (D-08, D-24); the §5-H invariants; schema validation of live responses | **done** in `make api-probe` |
+| **P2** | Structured blocks; generated assertions; the remaining entries; retirement map | **done** except API-DRIFT-03's automation and the Inso CLI check |
+| **P3** | Snapshots and the examples sidecar; the drift lane scheduled on Connect | open |
+| **P4** | Latency baselines | recorded per run; warn thresholds open |
 
-Blocked on the xcore team: `includeHistory`, series-level attributes,
-multi-version resolution and cross-agency wildcards (a richer QA fixture, §4),
-and every write verb (authorisation, §1).
+Blocked on the xcore team: write verbs (authorisation), `includeHistory`,
+series-level attributes, multi-version resolution, and production access — see
+the asks in the report.

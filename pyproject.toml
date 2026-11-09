@@ -161,7 +161,7 @@ changelog_file = "CHANGELOG.md"
 # docs/api and probes/supercore-latency are listed so isort treats their Connect
 # render modules (_profile, _render, _latency) as first-party; without it they
 # sort as third-party imports.
-src = ["src", "docs/api", "probes/supercore-latency"]
+src = ["src", "docs/api", "scripts", "probes/supercore-latency"]
 target-version = "py311"
 line-length = 88
 # Vendored agent-skill scripts. They are verbatim third-party copies (see each
@@ -242,8 +242,10 @@ warn_unreachable = true
 # (_profile.py, _render.py, _latency.py). ruff already lints them deliberately;
 # without them here those modules would ship unchecked, and a wrong annotation
 # there publishes a wrong page silently.
-files = ["src", "tests", "docs/api", "probes/supercore-latency"]
-mypy_path = "docs/api,probes/supercore-latency"
+# scripts/ holds the probe runner and the collection builders; their shared
+# modules are imported by the tests, so they are checked to the same standard.
+files = ["src", "tests", "docs/api", "scripts", "probes/supercore-latency"]
+mypy_path = "docs/api,scripts,probes/supercore-latency"
 
 [[tool.mypy.overrides]]
 # Strict mode over a test suite demands annotations on every fixture and test
@@ -264,9 +266,13 @@ disallow_incomplete_defs = false
 testpaths = ["tests"]
 # The Posit Connect renders (docs/api/_profile.py, _render.py, and
 # probes/supercore-latency/_latency.py) live beside what they render rather than
-# in an installed package, so the suite needs them on the path. Declared here rather than poked into sys.path from conftest.py,
-# which would put executable code above the imports in that file.
-pythonpath = ["docs/api", "probes/supercore-latency"]
+# in an installed package, so the suite needs them on the path. Declared here
+# rather than poked into sys.path from conftest.py, which would put executable
+# code above the imports in that file. scripts/ is here for the same reason: the
+# probe runner and the collection builders share modules
+# (scripts/_probe_manifest.py, ...) that the tests import directly, just as the
+# scripts themselves do when run from the repository root.
+pythonpath = ["docs/api", "scripts", "probes/supercore-latency"]
 # --cov is deliberately NOT here: it would make `pytest -k one_test` trip the
 # coverage gate. Use `make cov` (or CI) for a gated, measured run.
 addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
@@ -274,6 +280,7 @@ xfail_strict = true
 markers = [
     "unit: fast, isolated unit tests (no network)",
     "integration: tests that need network or external services",
+    "writes: changes the live QA service, sandbox agency only; always together with integration; needs XCORE_TOKEN; never run by make contract",
 ]
 # Warnings are errors so deprecations surface early. Add targeted ignores here
 # rather than removing the setting, e.g.

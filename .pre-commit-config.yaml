@@ -108,6 +108,12 @@ repos:
         entry: uv run --no-sync python -m pre_commit_hooks.check_added_large_files
         language: system
         stages: [pre-commit, pre-push, manual]
+        # Generated outputs, not hand-made blobs: the request collections are
+        # built from docs/api/probes.yaml (tests fail if they drift from a fresh
+        # build) and the probe results are the dated evidence `make api-probe`
+        # writes. Both outgrow the 500 KB default as the register grows. The
+        # guard stays on for everything else.
+        exclude: ^docs/(api/(insomnia|postman)|testing/reports)/
 
       - id: check-case-conflict
         name: check for case conflicts

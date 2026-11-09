@@ -11,6 +11,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import yaml
 
@@ -21,6 +22,10 @@ REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 API_DIR: Path = REPO_ROOT / "docs" / "api"
 SPEC_PATH: Path = API_DIR / "openapi.yaml"
 EXAMPLES_DIR: Path = API_DIR / "examples"
+
+#: Request bodies the write probes send, one per fixture (see ``probes.yaml``),
+#: and the write-side responses captured verbatim, named ``*-response.*``.
+PUBLISH_DIR: Path = EXAMPLES_DIR / "publish"
 SCHEMAS_DIR: Path = API_DIR / "schemas"
 DEVIATIONS_PATH: Path = API_DIR / "DEVIATIONS.md"
 
@@ -56,6 +61,7 @@ EXAMPLE_SCHEMA_MAP: dict[str, str] = {
     "error-notfound.json": "Error",
     "error-vocabulary.json": "Error",
     "error-notimplemented.json": "Error",
+    "publish/write-unauthorized-response.json": "Error",
 }
 
 #: Captured payload -> the normative SDMX-JSON 2.0.0 schema it must satisfy.
@@ -95,6 +101,20 @@ UNCITED_BY_DESIGN: frozenset[str] = frozenset({"D-44", "D-45", "D-48"})
 #: Severity labels the register's legend defines. Any other value on an entry
 #: heading is a typo, and the summary table would silently omit it.
 SEVERITIES: tuple[str, ...] = ("data-loss", "breaking", "unimplemented", "cosmetic")
+
+#: Lower-case HTTP methods an OpenAPI path item can hold.
+HTTP_METHODS: tuple[str, ...] = (
+    "get", "put", "post", "delete", "options", "head", "patch", "trace",
+)  # fmt: skip
+
+#: OpenAPI's lower-case names for the methods that change state. Distinct from
+#: scripts/_sandbox.py's upper-case WRITE_METHODS, which reads HTTP requests.
+OAS_WRITE_METHODS: tuple[str, ...] = ("post", "put", "patch", "delete")
+
+#: Tags every write operation carries one of (spec §3.3).
+MAINTENANCE_TAGS: frozenset[str] = frozenset(
+    {"Structure maintenance", "Data maintenance"}
+)
 
 
 def deviation_entries() -> dict[str, str]:
@@ -138,6 +158,16 @@ def load_spec() -> dict[str, Any]:
     with SPEC_PATH.open(encoding="utf-8") as handle:
         parsed: dict[str, Any] = yaml.safe_load(handle)
     return parsed
+
+
+def operations(spec: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
+    """Return ``(path, method, operation)`` for every operation in the spec."""
+    return [
+        (path, method, operation)
+        for path, item in spec["paths"].items()
+        for method, operation in item.items()
+        if method in HTTP_METHODS
+    ]
 
 
 def load_example(name: str) -> Any:
@@ -201,3 +231,100 @@ def observation_attribute_ids(payload: dict[str, Any]) -> list[str]:
         return []
     attributes = structures[0].get("attributes", {})
     return [component["id"] for component in attributes.get("observation", [])]
+
+
+def resolved_parameters(
+    spec: dict[str, Any], path: str, method: str = "get"
+) -> list[dict[str, Any]]:
+    """Return one operation's parameters with every ``$ref`` resolved.
+
+    An operation-level parameter replaces a path-level one with the same ``name``
+    and ``in``, as OpenAPI 3.1 specifies.
+
+    Args:
+        spec: The parsed OpenAPI description.
+        path: Key within ``paths``.
+        method: Lower-case HTTP method of the operation.
+
+    Returns:
+        Path-level parameters first, then operation-level ones.
+    """
+    path_item = spec["paths"][path]
+    components = spec["components"]["parameters"]
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    declared = path_item.get("parameters", []) + path_item[method].get("parameters", [])
+    for raw in declared:
+        ref = raw.get("$ref")
+        parameter = components[ref.rsplit("/", 1)[-1]] if ref else raw
+        merged[(parameter["name"], parameter["in"])] = parameter
+    return list(merged.values())
+
+
+def swagger_ui_prefill(parameter: dict[str, Any]) -> Any:
+    """Return the value Swagger UI puts in a parameter's "Try it out" field.
+
+    Mirrors ``setDefaultValue`` in ``src/core/components/parameter-row.jsx`` of
+    Swagger UI 5.32.15, the version ``docs/api/cdn.json`` pins. For OpenAPI 3 it
+    takes the first of: the first named ``examples`` entry, the first media
+    type's ``example``, ``example``, ``schema.example``, ``schema.default``. It
+    never reads a JSON Schema ``examples`` array, so a value given only there
+    leaves the field blank.
+
+    Args:
+        parameter: A resolved Parameter Object.
+
+    Returns:
+        The prefilled value, or ``None`` when the field starts blank.
+    """
+    named = parameter.get("examples")
+    if named:
+        return next(iter(named.values())).get("value")
+    content = parameter.get("content")
+    if content and "example" in next(iter(content.values())):
+        return next(iter(content.values()))["example"]
+    if "example" in parameter:
+        return parameter["example"]
+    schema = parameter.get("schema", {})
+    if "example" in schema:
+        return schema["example"]
+    return schema.get("default")
+
+
+def try_it_out_request(
+    spec: dict[str, Any], path: str, method: str = "get"
+) -> tuple[str, dict[str, str]]:
+    """Return the request Swagger UI sends when "Execute" is pressed untouched.
+
+    Path segments are percent-encoded as ``encodeURIComponent`` does, which
+    leaves the sample values here unchanged. Optional query parameters are sent
+    only when prefilled; non-strings are JSON-encoded, as Swagger UI's
+    ``stringify`` does (``false``, not ``False``).
+
+    Args:
+        spec: The parsed OpenAPI description.
+        path: Key within ``paths``.
+        method: Lower-case HTTP method of the operation.
+
+    Returns:
+        The path relative to the server URL, and the query parameters.
+
+    Raises:
+        ValueError: If a required parameter starts blank, in which case Swagger
+            UI refuses to send anything.
+    """
+    url, query = path, {}
+    for parameter in resolved_parameters(spec, path, method):
+        value = swagger_ui_prefill(parameter)
+        if value is None:
+            if parameter.get("required"):
+                raise ValueError(
+                    f"{method.upper()} {path}: required {parameter['in']} parameter "
+                    f"{parameter['name']!r} starts blank in Swagger UI"
+                )
+            continue
+        text = value if isinstance(value, str) else json.dumps(value)
+        if parameter["in"] == "path":
+            url = url.replace(f"{{{parameter['name']}}}", quote(text, safe="!'()*"))
+        elif parameter["in"] == "query":
+            query[parameter["name"]] = text
+    return url, query

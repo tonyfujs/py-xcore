@@ -43,13 +43,29 @@ commands, and update the `Makefile` rather than inventing new invocations.
 - `make cov` — unit tests with coverage, gate enforced
 - `make openapi` — validate `docs/api/openapi.yaml` (offline; part of `check`)
 - `make contract` — replay every documented request against the live QA service
-  (needs network; deliberately **not** part of `check`)
+  (needs network; deliberately **not** part of `check`; never runs `writes` tests)
+- `make contract-write` — replay the write contract against QA, inside the
+  sandbox agency only (needs `XCORE_TOKEN` in your shell; not part of `check`)
+- `make api-probe` — run every probe in `docs/api/probes.yaml` against QA through
+  curl and write the developer issue report to `docs/testing/reports/` (needs
+  network; not part of `check`)
+- `make api-probe-writes` — the same, plus every write and authenticated probe,
+  inside the sandbox agency only (needs `XCORE_TOKEN` in your shell; results get
+  a `-writes` suffix)
+- `make api-probe-cleanup` — delete anything write probes left under the
+  sandbox agency (needs `XCORE_TOKEN`)
+- `make insomnia` / `make postman` — regenerate the request collections in
+  `docs/api/insomnia/` and `docs/api/postman/` from `probes.yaml` (then
+  `make api-manifest`)
 - `make docs` / `make docs-preview` — build / live-preview the *client* docs site
 - `make api-site` / `make api-site-preview` — build / preview the *API* site
   published to Posit Connect from `docs/api/`
 - `make api-manifest` — regenerate `docs/api/manifest.json`; **required after
   any change under `docs/api/`**, because Connect redeploys only when that
   file changes
+- `make api-manifest-files` — refresh only the manifest's file map, keeping
+  rsconnect's metadata; use it on Windows, where rsconnect records the wrong
+  environment, and after adding files under `docs/api/`
 - `make api-sri` / `make api-sri-check` — write / verify the pinned Swagger UI
   subresource-integrity digests (both need network)
 - `make audit` — pip-audit over the locked dependencies
@@ -91,7 +107,7 @@ tests/
 docs/api/           — as-built description of the upstream xcore SDMX API,
                       and the Posit Connect site that publishes it
 ├── openapi.yaml    — OpenAPI 3.1, what the service actually does
-├── DEVIATIONS.md   — 51 numbered deviations from SDMX 3.0, with evidence
+├── DEVIATIONS.md   — 61 numbered deviations from SDMX 3.0, with evidence
 ├── examples/       — response payloads captured verbatim from the QA service
 ├── schemas/        — vendored normative SDMX-JSON 2.0.0 schemas (the baseline)
 ├── index.qmd       — Swagger UI console; deviations.qmd renders the register
@@ -103,7 +119,11 @@ docs/api/           — as-built description of the upstream xcore SDMX API,
 docs/upstream/      — pysdmx issue register, workaround register, marker convention
 
 docs/testing/       — test plans: the upstream API (conformance + drift lanes)
-                      and the client (levels, known defects, roadmap)
+                      and the client (levels, known defects, roadmap);
+                      reports/ holds the dated issue reports `make api-probe` writes
+
+scripts/            — developer CLIs: the probe runner (run_api_probes.py), the
+                      Insomnia/Postman builders, and their shared _probe_*.py modules
 docs/roadmap.md     — proposal: from client to analyst-level workflows, gap by gap
 
 docs/openapi/, docs/sdmx-api/, docs/sdmx-json/
@@ -126,11 +146,12 @@ skip is that `manifest.json` must be regenerated in the same commit as any chang
 there, or the published site silently serves the previous revision.
 
 **Read `docs/api/DEVIATIONS.md` before writing client code against it.** The
-service is a partial SDMX 3.0 implementation with six behaviours that return
-wrong data with a `200` and no warning — notably `attributes`/`measures` failing
-open to discarding data, a typo'd `c[...]` dimension silently broadening the
-query to everything, and `offset` without `limit` returning nothing. Correct SDMX
-knowledge is not enough to avoid them.
+service is a partial SDMX 3.0 implementation with seven behaviours that return
+wrong data with a `200` and no warning — notably a query spanning several
+dataflows truncating every data set to the first dataflow's size,
+`attributes`/`measures` failing open to discarding data, a typo'd `c[...]`
+dimension silently broadening the query to everything, and `offset` without
+`limit` returning nothing. Correct SDMX knowledge is not enough to avoid them.
 
 The baseline for "deviation" is SDMX-REST **v2.0.0** and SDMX-JSON **2.0.0**, not
 the 3.1 material bundled in `docs/sdmx-json/` — validating against 3.1 reports
