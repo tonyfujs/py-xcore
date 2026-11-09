@@ -12,8 +12,8 @@
 # module entry point, so those two keep their console scripts.
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint fmt typecheck test cov openapi contract docs docs-preview \
-        api-site api-site-preview api-manifest api-manifest-check \
+.PHONY: help install lint fmt typecheck test cov openapi contract contract-write \
+        docs docs-preview api-site api-site-preview api-manifest api-manifest-check \
         api-manifest-files api-sri api-sri-check api-docs insomnia postman api-probe \
         api-probe-writes api-probe-cleanup \
         audit release-dry check
@@ -61,6 +61,11 @@ openapi: ## Validate the OpenAPI description in docs/api (offline)
 # lane is offline by contract (see .claude/rules/testing-conventions.md).
 contract: ## Replay every documented request against the live QA service (needs network)
 	uv run --group spec python -m pytest -m "integration and not writes" -v
+
+# Not part of `check` either, and never run by `contract`: it sends writes to QA,
+# in the sandbox agency only, and skips unless XCORE_TOKEN is set in your shell.
+contract-write: ## Replay the write contract against QA, in the sandbox agency only (needs XCORE_TOKEN)
+	uv run --group spec python -m pytest -m "integration and writes" -v
 
 # Browse the as-built description and fire requests at the service from it.
 # Swagger UI's dist is fetched on first run and cached under

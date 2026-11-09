@@ -13,7 +13,7 @@ direction, so the client's workarounds can be kept or retired on evidence.
 
 Everything here builds on the as-built description in [`docs/api/`](../api/),
 reconstructed by probing because the service ships no documentation of its own:
-[`openapi.yaml`](../api/openapi.yaml), the 58-entry deviation register
+[`openapi.yaml`](../api/openapi.yaml), the 61-entry deviation register
 [`DEVIATIONS.md`](../api/DEVIATIONS.md), the captured payloads in
 [`examples/`](../api/examples/), and the executable probes in
 [`probes.yaml`](../api/probes.yaml). Read `DEVIATIONS.md` first; this plan
@@ -54,9 +54,11 @@ integrity across requests, and light non-functional characterisation.
 
 **Out of scope.**
 
-- **Write verbs.** `POST`/`PUT`/`DELETE` on `/structure` were never probed
-  (`DEVIATIONS.md` "Unverified surface"). Testing them needs explicit
-  authorisation to write to QA; until then they are not tested, not guessed.
+- **Write verbs, beyond §5 K.** `POST`/`PUT`/`DELETE` on `/structure` are probed
+  only by the write slices in §5 K, inside the sandbox agency, on the user's
+  go-ahead. Slice 1 (2026-11-09) reached them and found every success path
+  blocked (D-62, D-63); what remains is listed under "Unverified surface" in
+  `DEVIATIONS.md`, not tested and not guessed.
 - **Load, soak and stress testing.** QA is a shared instance. Section 5-J covers
   the light characterisation that is in scope. The runner enforces it: requests
   are sequential with a delay, identical requests are cached within a run, the
@@ -383,7 +385,7 @@ All requests are sequential, budgeted, and identify themselves with
 | API-PERF-03 | The URL-length threshold | done — 7 914 characters pass, 7 954 fail (D-34) |
 | API-PERF-04 | The largest bounded queries finish well inside 60 s | observed — POPULATION by two countries (23 k rows, ~1 MB) in ~1.4 s |
 
-### K. Write surface (Stage 2 of the write design — open)
+### K. Write surface (Stage 2 of the write design — in progress)
 
 Probed only by `make api-probe-writes` (needs `XCORE_TOKEN`), inside the
 sandbox agency (`sandbox` in `probes.yaml`'s environment: `PYXCORE_TEST`). Each
@@ -394,11 +396,11 @@ lands in one commit with its probes, examples, register entries and spec.
 | ID | Check | D | Lanes | Status |
 |---|---|---|---|---|
 | API-WSAFE-01 | Write tooling: sandbox guard, token gating, teardown, redaction | — | runner | done — `tests/test_sandbox.py`, `tests/test_run_api_probes.py` |
-| API-AUTH-01 | A write with no token | — | C, D | open |
-| API-AUTH-02 | A write with a malformed token | — | C, D | open |
-| API-AUTH-03 | A write with a wrong token | — | C, D | open |
-| API-AUTH-04 | A read with a valid token, compared with the anonymous read | — | C, D | open |
-| API-AUTH-05 | A read with a bad token | — | C, D | open |
+| API-AUTH-01 | A write with no token → probes D-63 (`PUT`, `PATCH`, `DELETE`) and D-64 (`POST`) | D-63, D-64 | C, D | done — 2026-11-09 |
+| API-AUTH-02 | A write with a malformed token → OBS-AUTH-02 (a bare `Bearer`); another scheme, which holds, → control API-AUTH-02 | D-62 | C, D | done — 2026-11-09 |
+| API-AUTH-03 | A write with a wrong token → OBS-AUTH-02; "nothing exists under the sandbox" → control API-AUTH-02 | D-62 | C, D | done — 2026-11-09 |
+| API-AUTH-04 | A read with a valid token, compared with the anonymous read → OBS-AUTH-01, with the valid-token `POST` | D-62 | C, D | done — 2026-11-09 |
+| API-AUTH-05 | A read with a bad token → probe D-62 | D-62 | C, D | done — 2026-11-09 |
 | API-SMAINT-01 | Bulk `POST /structure`: status and submit-result shape | — | C, D | open |
 | API-SMAINT-02 | `POST /structure/{artefactType}` | — | C, D | open |
 | API-SMAINT-03 | Accepted structure formats | — | C, D | open |
@@ -422,24 +424,36 @@ lands in one commit with its probes, examples, register entries and spec.
 | API-WEFFECT-03 | `updatedAfter` sees a write | — | C, D | open |
 | API-WEFFECT-04 | How quickly a write becomes visible | — | D | open |
 
+The arrow in each `API-AUTH-*` row names the `probes.yaml` group that now holds
+the check: a regressed check became a deviation probe, evidence needing a token
+or a write went to `observations:`, and only `API-AUTH-02` survives as a control
+id — for the other-scheme request and the sandbox check, not for a malformed
+token.
+
+Slice 2 (structure create) is blocked by D-62 (no authenticated request succeeds) and
+D-63 (the gateway blocks `PUT`, `PATCH` and `DELETE`, so nothing created could be
+deleted again).
+
 ---
 
 ## 6. Deviation coverage
 
-All **58** entries have a probe in `probes.yaml` with both blocks and ran on
-2026-10-19 (57 reproduced; D-35 is not observable in one run). In the
-collections, **55** carry a sandbox-checkable conformance test; D-24 and D-37
-are multi-request comparisons and D-35 is sporadic, so those three are asserted
-only by the runner's invariants and counters. D-49, D-60 and D-61 combine the
+All **61** entries have a probe in `probes.yaml` with both blocks. The 58
+read-side entries ran on 2026-10-19 (57 reproduced; D-35 is not observable in
+one run); D-62, D-63 and D-64 were observed on 2026-11-09 by the two
+`make api-probe-writes` runs, before their requests were regrouped into those
+probes. In the collections, **58** carry a sandbox-checkable conformance test;
+D-24 and D-37 are multi-request comparisons and D-35 is sporadic, so those three
+are asserted only by the runner's invariants and counters. D-49, D-60 and D-61 combine the
 runner's `schema_valid` with a body or `json_path` proxy that the collections
 can check.
 
 | Severity | Count | Entries |
 |---|---|---|
 | data-loss | 7 | D-08, D-11, D-12, D-13, D-14, D-24, **D-54** |
-| breaking | 23 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52, D-53, **D-55, D-56, D-57, D-60, D-61** |
+| breaking | 25 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52, D-53, **D-55, D-56, D-57, D-60, D-61, D-62, D-63** |
 | unimplemented | 6 | D-01, D-02, D-03, D-15, D-17, D-30 |
-| cosmetic | 22 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, **D-58, D-59** |
+| cosmetic | 23 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, **D-58, D-59, D-64** |
 
 **Withdrawn:** D-20 (an unknown resource answered `400` is what
 `doc/status.md` specifies). **Corrected:** D-04 (`+` → `404` is right while no
@@ -489,7 +503,9 @@ it is a service regression — and stays until the WAF is fixed.
 
 The `writes` marker (2026-11-05) marks live tests that change QA. `make
 contract` runs `-m "integration and not writes"`, so it never writes; `make
-contract-write` arrives with the first such test (write design §4.3, slice 1).
+contract-write` runs `-m "integration and writes"`
+(`tests/test_openapi_write_contract.py`, slice 1), and skips unless
+`XCORE_TOKEN` is set.
 
 ### 8.3 Reading a conformance result (xcore team)
 

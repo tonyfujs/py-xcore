@@ -94,10 +94,53 @@ info:
        an HTML page. Equivalent forms pass — `*` as the whole key, or naming the
        agency. See `D-55`.
 
+    10. **Never send an `Authorization` header on a read.** Reads are anonymous,
+        and the service answers `500` to any bearer header, a valid token
+        included — so a client that attaches its token to every request gets
+        only errors. See `D-62`.
+
+    ## Read this before publishing
+
+    The write side was first probed on 2026-11-09, inside the sandbox agency
+    `PYXCORE_TEST`. No write has succeeded yet.
+
+    0. **No authenticated request succeeds.** Every request with an
+       `Authorization: Bearer …` header that reaches the service, the valid
+       token included, gets `500` and a plain-text `Internal Server Error`
+       (the gateway stops a `PUT`, `PATCH` or `DELETE` first, item 1). That
+       `500` says nothing about your token or your body. See `D-62`.
+
+    1. **Only `POST` reaches the service.** The gateway answers every `PUT`,
+       `PATCH` and `DELETE` under `/structure` itself, with `403` and an HTML
+       page; a `DELETE` was blocked whatever the credentials. Nothing can be
+       replaced or deleted through this host. See `D-63`.
+
+    2. **A `401` names no scheme.** It carries no `WWW-Authenticate` challenge.
+       The scheme is `Bearer`, as **Authentication** below says. See `D-64`.
+
     ## Authentication
 
-    None. The service is anonymous — no `401`, `403` or `WWW-Authenticate` was
-    observed in any probe, and no `securitySchemes` are declared here as a result.
+    As observed on 2026-11-09, in two probe runs that sent the first writes and
+    the first requests carrying a token:
+
+    - **Reads are anonymous, and must not carry a token.** No `GET` needs
+      credentials. Any `Authorization: Bearer …` header — the valid
+      token, a wrong one, or the bare word `Bearer` — makes the service answer
+      `500`, `text/plain`, `Internal Server Error` (`D-62`). No `GET` below
+      declares `security`.
+    - **Writes need credentials.** An anonymous `POST /structure` gets `401`
+      and `{"message":"Unauthorized"}`, whatever the body, and that `401`
+      carries no `WWW-Authenticate` challenge (`D-64`). Credentials in another
+      scheme (`Authorization: Token …`) get the same `401`.
+    - **The bearer scheme fails.** Writes are meant to carry
+      `Authorization: Bearer <token>` (`bearerAuth`), a static token issued by
+      the xcore team. Every request carrying it that reached the service
+      failed with `500` (`D-62`), so as of 2026-11-09 no authenticated request
+      has succeeded, and whether the token is valid cannot be observed.
+    - **`PUT`, `PATCH` and `DELETE` are blocked at the gateway.** The
+      Cloudflare WAF answers every one under `/structure` with `403` and an
+      HTML page — a `DELETE` whatever the credentials (`D-63`). They never
+      reach the service, so its rules for them are unknown.
 
     ## Scope of this document
 
@@ -111,10 +154,19 @@ info:
     the API team. Operations carry
     `x-implementation-status: implemented | partial | not-implemented`.
 
-    **Structure maintenance verbs (`POST`/`PUT`/`DELETE` on `/structure`) are part
-    of SDMX 3.0 but are deliberately absent here: they were never probed.**
-    Documenting an endpoint that was never exercised would be fabrication. See
-    `DEVIATIONS.md`, "Unverified surface".
+    **Structure maintenance** was probed on 2026-11-09. Three write operations
+    are documented, each with exactly the responses observed: `POST /structure`
+    (`submitStructures`), and `PUT` (`replaceStructure`) and `DELETE`
+    (`deleteStructure`) on
+    `/structure/{artefactType}/{agencyID}/{resourceID}/{version}`. **Their
+    success paths are unverified**: every authenticated request that reaches
+    the service fails with `500` (`D-62`), and the gateway blocks `PUT` and
+    `DELETE` (`D-63`). `PATCH`
+    is blocked too, but it is not SDMX-REST v2.0.0 surface and is not
+    described. The other SDMX 3.0 maintenance shapes (`POST
+    /structure/{artefactType}`, deleting an item) and any data write path were
+    never probed, so they are absent: documenting an endpoint that was never
+    exercised would be fabrication. See `DEVIATIONS.md`, "Unverified surface".
 
   contact:
     name: py-xcore maintainers
@@ -151,6 +203,8 @@ tags:
     description: |
       Not implemented — the whole family is unrouted and returns `400`. Not
       SDMX-REST v2.0.0 surface (it arrives in v2.1.0), so that is defensible.
+  - name: Structure maintenance
+    description: "Create, replace and delete structural metadata. No write has succeeded yet (`D-62`, `D-63`)."
 
 paths:
 
@@ -279,12 +333,10 @@ paths:
       x-sdmx-deviation: [D-08, D-09, D-46, D-47, D-52, D-53]
 
   # ------------------------------------------------------------- structure ---
+  # The path parameters are declared per operation, not on the path item: the
+  # reads prefill the reference dataflow, the writes the sandbox agency, so the
+  # console never aims a write at real data.
   /structure/{artefactType}/{agencyID}/{resourceID}/{version}:
-    parameters:
-      - $ref: '#/components/parameters/ArtefactType'
-      - $ref: '#/components/parameters/AgencyID'
-      - $ref: '#/components/parameters/ResourceID'
-      - $ref: '#/components/parameters/Version'
     get:
       tags: [Structure]
       operationId: getStructures
@@ -301,6 +353,10 @@ paths:
         of each returned artefact, `references` controls which *other* artefacts
         are returned at all.
       parameters:
+        - $ref: '#/components/parameters/ArtefactType'
+        - $ref: '#/components/parameters/AgencyID'
+        - $ref: '#/components/parameters/ResourceID'
+        - $ref: '#/components/parameters/Version'
         - $ref: '#/components/parameters/Detail'
         - $ref: '#/components/parameters/References'
       responses:
@@ -318,6 +374,80 @@ paths:
           $ref: '#/components/responses/UnexpectedError'
       x-implementation-status: partial
       x-sdmx-deviation: [D-04, D-26, D-31]
+    put:
+      tags: [Structure maintenance]
+      operationId: replaceStructure
+      summary: "BLOCKED AT THE GATEWAY — replace one artefact; returns 403."
+      description: |
+        SDMX-REST v2.0.0 replaces the identified artefact in full with the one
+        in the body, and answers `200` with a `SubmitStructureResponse`.
+
+        **On this host the request never reaches the service** (`D-63`): the
+        Cloudflare WAF answers every `PUT` under `/structure` itself, with `403`
+        and an HTML page. Only an anonymous `PUT` was sent (2026-11-09), but the
+        `DELETE` beside it was blocked whatever the credentials. No token
+        requirement could be observed, so `security` is empty: that records
+        the gateway, not the service's rules.
+
+        The path starts filled with an absent codelist in the sandbox agency
+        `PYXCORE_TEST`, the only agency the probes write to.
+      parameters:
+        - $ref: '#/components/parameters/WriteArtefactType'
+        - $ref: '#/components/parameters/WriteAgencyID'
+        - $ref: '#/components/parameters/WriteResourceID'
+        - $ref: '#/components/parameters/WriteVersion'
+      security: []
+      requestBody:
+        required: true
+        description: |
+          An SDMX-JSON 2.0.0 structure message: the format the probes sent.
+          Whether the service accepts it is unverified (`D-62`, `D-63`).
+        content:
+          application/vnd.sdmx.structure+json; version=2.0.0:
+            schema:
+              type: object
+              description: |
+                An SDMX-JSON 2.0.0 structure message, as the normative schema
+                vendored in `schemas/sdmx-json-structure-schema-2.0.0.json`
+                defines it.
+      responses:
+        '403':
+          $ref: '#/components/responses/GatewayBlocked'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: not-implemented
+      x-sdmx-deviation: [D-63]
+    delete:
+      tags: [Structure maintenance]
+      operationId: deleteStructure
+      summary: "BLOCKED AT THE GATEWAY — delete one artefact; returns 403."
+      description: |
+        SDMX-REST v2.0.0 deletes the identified artefact, and answers `200`
+        with a `SubmitStructureResponse`.
+
+        **On this host the request never reaches the service** (`D-63`): the
+        Cloudflare WAF answers every `DELETE` under `/structure` itself, with
+        `403` and an HTML page — without credentials, with a bare `Bearer`,
+        with the `Token` scheme, with a wrong token and with the valid one
+        (2026-11-09). The credentials make no difference, so no token
+        requirement could be observed, and `security` is empty: that records
+        the gateway, not the service's rules.
+
+        The path starts filled with an absent codelist in the sandbox agency
+        `PYXCORE_TEST`, the only agency the probes write to.
+      parameters:
+        - $ref: '#/components/parameters/WriteArtefactType'
+        - $ref: '#/components/parameters/WriteAgencyID'
+        - $ref: '#/components/parameters/WriteResourceID'
+        - $ref: '#/components/parameters/WriteVersion'
+      security: []
+      responses:
+        '403':
+          $ref: '#/components/responses/GatewayBlocked'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: not-implemented
+      x-sdmx-deviation: [D-63]
 
   /structure/{artefactType}/{agencyID}/{resourceID}/{version}/{itemID}:
     parameters:
@@ -354,6 +484,85 @@ paths:
           $ref: '#/components/responses/UnexpectedError'
       x-implementation-status: partial
       x-sdmx-deviation: [D-05]
+
+  # ------------------------------------------------- structure maintenance ---
+  /structure:
+    post:
+      tags: [Structure maintenance]
+      operationId: submitStructures
+      summary: Submit structural metadata artefacts — no success observed.
+      description: |
+        SDMX-REST v2.0.0 takes one or more maintainable artefacts here, of any
+        type, and answers `201` (`207` for a partial success) with a
+        `SubmitStructureResponse` message. **No success has been observed.**
+
+        As probed on 2026-11-09:
+
+        - without credentials the service answers `401`, whatever the body,
+          with no `WWW-Authenticate` challenge (`D-64`);
+        - with any `Authorization: Bearer …` header — the valid token, a wrong
+          one, or none after the word `Bearer` — it answers `500`,
+          `Internal Server Error` (`D-62`).
+
+        Those are the only responses documented. What the service returns on
+        success or for an invalid body, and which formats it accepts, are
+        unverified.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        description: |
+          An SDMX-JSON 2.0.0 structure message: the format the probes sent.
+          Whether the service accepts it is unverified (`D-62`): no
+          authenticated request has succeeded.
+
+          **The example creates `PYXCORE_TEST:PROBE_CL_AUTH(1.0.0-draft)`**, a
+          two-code codelist in the sandbox agency, if the service ever accepts
+          it. Edit it before executing anything you mean to keep.
+        content:
+          application/vnd.sdmx.structure+json; version=2.0.0:
+            schema:
+              type: object
+              description: |
+                An SDMX-JSON 2.0.0 structure message, as the normative schema
+                vendored in `schemas/sdmx-json-structure-schema-2.0.0.json`
+                defines it.
+            example:
+              meta:
+                schema: https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json
+                id: PROBE_SUBMIT_AUTH
+                test: true
+                prepared: "2026-11-06T00:00:00Z"
+                contentLanguages: [en]
+                sender:
+                  id: PYXCORE_TEST
+              data:
+                codelists:
+                  - id: PROBE_CL_AUTH
+                    agencyID: PYXCORE_TEST
+                    version: 1.0.0-draft
+                    name: "py-xcore write probe: codelist for the auth matrix"
+                    names:
+                      en: "py-xcore write probe: codelist for the auth matrix"
+                    isPartial: false
+                    codes:
+                      - id: A
+                        name: Alpha
+                        names:
+                          en: Alpha
+                      - id: B
+                        name: Beta
+                        names:
+                          en: Beta
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/BearerFailure'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+      x-implementation-status: partial
+      x-sdmx-deviation: [D-62, D-64]
 
   # ---------------------------------------------------------- availability ---
   /availability/{context}/{agencyID}/{resourceID}/{version}:
@@ -1300,6 +1509,59 @@ components:
         default: exact
         examples: [available]
 
+    # ------------------------------------------- structure maintenance (path) ---
+    # The same path segments as ArtefactType, AgencyID, ResourceID and Version,
+    # for the write operations. Their examples name an absent codelist in the
+    # sandbox agency, so an untouched "Execute" can never target real data.
+    WriteArtefactType:
+      name: artefactType
+      in: path
+      required: true
+      description: |
+        The type of the one artefact to replace or delete. The example is
+        `codelist`: write examples use the sandbox agency `PYXCORE_TEST`, so
+        the console never targets real data.
+      schema:
+        type: string
+      example: codelist
+    WriteAgencyID:
+      name: agencyID
+      in: path
+      required: true
+      description: |
+        The maintenance agency of the one artefact to replace or delete: one
+        agency, with no wildcard or union. The example is the sandbox agency
+        `PYXCORE_TEST`, the only agency the probes write to, so the console
+        never targets real data.
+      schema:
+        type: string
+        pattern: '^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z][A-Za-z0-9_-]*)*$'
+      example: PYXCORE_TEST
+    WriteResourceID:
+      name: resourceID
+      in: path
+      required: true
+      description: |
+        The id of the one artefact to replace or delete. The example,
+        `PROBE_AUTH_ABSENT`, is a codelist that never exists in the sandbox
+        agency, so the console never targets real data.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_@$-]+$'
+      example: PROBE_AUTH_ABSENT
+    WriteVersion:
+      name: version
+      in: path
+      required: true
+      description: |
+        The exact version of the one artefact to replace or delete: no wildcard
+        or range, and a SemVer pre-release tag is allowed. The example,
+        `1.0.0-draft`, is the version the probes use in the sandbox agency.
+      schema:
+        type: string
+        pattern: '^[0-9]+\.[0-9]+(\.[0-9]+(-[0-9A-Za-z.-]+)?)?$'
+      example: 1.0.0-draft
+
   # =============================================================== responses ===
   responses:
 
@@ -1525,6 +1787,84 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+
+    Unauthorized:
+      description: |
+        A write without credentials, or with credentials in a scheme other than
+        `Bearer`: the literal 26-byte body below, whatever the request body.
+
+        **No `WWW-Authenticate` challenge is sent** (`D-64`), so the response
+        does not say which scheme to use. It is `Bearer` (`bearerAuth`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unauthorized:
+              summary: The only 401 body observed
+              value:
+                message: Unauthorized
+            captured:
+              summary: The same body, as captured on 2026-11-09
+              externalValue: ./examples/publish/write-unauthorized-response.json
+
+    BearerFailure:
+      description: |
+        **Every request with an `Authorization: Bearer …` header that reaches
+        the service gets this** (`D-62`) — the valid token, a wrong one, or the
+        bare word `Bearer` — on reads and writes alike. (A bearer `DELETE` gets
+        the gateway's `403` first, `D-63`.) The body is the 21-byte plain-text
+        string below, not JSON.
+
+        A valid token fails exactly like a wrong one, so whether a token is
+        valid cannot be observed, and as of 2026-11-09 no authenticated request
+        has succeeded.
+      content:
+        text/plain:
+          schema:
+            type: string
+          examples:
+            bearerFailure:
+              summary: The only body observed
+              value: Internal Server Error
+            captured:
+              summary: The same body, as captured on 2026-11-09
+              externalValue: ./examples/publish/bearer-failure-response.txt
+
+    GatewayBlocked:
+      description: |
+        **Not from the service.** The Cloudflare WAF in front of it answers
+        every `PUT`, `PATCH` and `DELETE` under `/structure` itself (`D-63`) —
+        a `DELETE` whatever the credentials — with:
+
+        - status `403`;
+        - `Content-Type: text/html; charset=UTF-8` and `Server: cloudflare`,
+          with no `X-Powered-By` or `ETag`;
+        - a 25 KB page titled "Request Blocked by WAF", which says "Your request
+          was automatically blocked because it matched a pattern we use to
+          protect against security threats."
+
+        The page itself is not reproduced here, because it embeds the
+        requester's IP address. The same edge blocks some wildcard reads the
+        same way (`D-55`). No SDMX client can parse the body: branch on the
+        status and the `Content-Type`.
+      content:
+        text/html:
+          schema:
+            type: string
+
+  # ======================================================== security schemes ===
+  securitySchemes:
+
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        A static token issued by the xcore team, sent as
+        `Authorization: Bearer <token>`. **Every request carrying it that
+        reaches the service fails with `500`** (`D-62`), reads and writes alike
+        and whatever the token, so as of 2026-11-09 its validity cannot be
+        observed. Never send it on a read.
 
   # ================================================================= schemas ===
   schemas:

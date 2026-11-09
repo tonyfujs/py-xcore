@@ -46,16 +46,19 @@ _WRITES_LIVE_WARNING = (
 )
 
 #: Stated on every published page regardless of environment. The QA instance
-#: holds one dataflow annotated ``NonProductionDataflow=true``; without this,
-#: a reader has no way to tell a verified claim from an unverified one.
+#: holds test data (MILLED_RICE was annotated ``NonProductionDataflow=true``
+#: when first probed); without this, a reader has no way to tell a verified
+#: claim from an unverified one.
 _EVIDENCE_CAVEAT = (
-    "This description is **as-built** — reconstructed from read-only probe "
-    "requests against the QA instance, which is the only instance it was ever "
-    "verified against. That instance holds a single dataflow, "
-    "`TN1:MILLED_RICE(1.0)`, annotated `NonProductionDataflow=true`, so "
-    "anything depending on multiple artefacts existing is unverified. Re-check "
-    "against the service you are targeting before reporting any of this as a "
-    "product defect."
+    "This description is **as-built** — reconstructed from probe requests "
+    "against the QA instance, the only instance it was ever verified against. "
+    "The probes are read-only, except for a few writes (2026-11-09) confined "
+    "to the sandbox agency `PYXCORE_TEST`, which created nothing. The QA data "
+    "is test data: `TN1:MILLED_RICE(1.0)` was annotated "
+    "`NonProductionDataflow=true` when first probed, and the two `WB.DEC` "
+    "dataflows are test loads, so anything that depends on production data is "
+    "unverified. Re-check against the service you are targeting before "
+    "reporting any of this as a product defect."
 )
 
 

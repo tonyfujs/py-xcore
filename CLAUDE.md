@@ -44,6 +44,8 @@ commands, and update the `Makefile` rather than inventing new invocations.
 - `make openapi` — validate `docs/api/openapi.yaml` (offline; part of `check`)
 - `make contract` — replay every documented request against the live QA service
   (needs network; deliberately **not** part of `check`; never runs `writes` tests)
+- `make contract-write` — replay the write contract against QA, inside the
+  sandbox agency only (needs `XCORE_TOKEN` in your shell; not part of `check`)
 - `make api-probe` — run every probe in `docs/api/probes.yaml` against QA through
   curl and write the developer issue report to `docs/testing/reports/` (needs
   network; not part of `check`)
@@ -105,7 +107,7 @@ tests/
 docs/api/           — as-built description of the upstream xcore SDMX API,
                       and the Posit Connect site that publishes it
 ├── openapi.yaml    — OpenAPI 3.1, what the service actually does
-├── DEVIATIONS.md   — 58 numbered deviations from SDMX 3.0, with evidence
+├── DEVIATIONS.md   — 61 numbered deviations from SDMX 3.0, with evidence
 ├── examples/       — response payloads captured verbatim from the QA service
 ├── schemas/        — vendored normative SDMX-JSON 2.0.0 schemas (the baseline)
 ├── index.qmd       — Swagger UI console; deviations.qmd renders the register

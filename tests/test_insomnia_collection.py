@@ -103,15 +103,25 @@ class TestProbeCoverage:
         )
 
 
-def _all_groups(manifest: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
+def _all_groups(
+    manifest: dict[str, Any], *, scaffolding: bool = True
+) -> list[tuple[str, list[dict[str, Any]]]]:
     """Every request-bearing group: baseline, probes, controls, observations.
 
     A group's list holds its setup and teardown too: the report keys evidence
     by ``(group, name)``, so scaffolding names must not collide with requests'.
+    Pass ``scaffolding=False`` for the requests alone, the only entries that
+    are evidence and so the only ones that carry an observed and a standard block.
     """
     groups = [("baseline", list(manifest.get("baseline") or []))]
     for section in ("probes", "controls", "observations"):
-        groups += [(str(g["id"]), group_requests(g)) for g in manifest[section]]
+        groups += [
+            (
+                str(g["id"]),
+                group_requests(g) if scaffolding else list(g.get("requests") or []),
+            )
+            for g in manifest[section]
+        ]
     return groups
 
 
@@ -121,7 +131,8 @@ class TestManifestStructure:
     def test_every_request_has_both_blocks(self, manifest: dict[str, Any]) -> None:
         problems = [
             problem
-            for group, requests in _all_groups(manifest)
+            # Scaffolding is not evidence: scaffold_problems forbids a block on it.
+            for group, requests in _all_groups(manifest, scaffolding=False)
             for request in requests
             for lane in ("observed", "standard")
             for problem in block_problems(

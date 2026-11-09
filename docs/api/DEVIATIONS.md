@@ -40,6 +40,14 @@ what this register says (`observed:`) and against what SDMX requires
 [`docs/testing/reports/`](../testing/reports/); the issue report for the service
 developers is generated from it.
 
+**The write side, 2026-11-09.** Two `make api-probe-writes` runs (08:36 and
+10:12 UTC, 25 and 27 requests) sent the first writes and the first requests
+carrying a token, every write aimed at the sandbox agency `PYXCORE_TEST`. They
+found `D-62`, `D-63` and `D-64`, and created nothing. Their results are
+`xcore-api-results-2026-11-09-writes-run1.json` and
+`xcore-api-results-2026-11-09-writes.json` in the same folder; the token appears
+in neither, and the `CF-RAY` ids quoted below come from them.
+
 **Entry ids are stable, not ordered.** A `D-nn` id is assigned once and never
 reused, so entries appear in the section where they belong rather than in numeric
 order, and a relocated or withdrawn entry leaves its number retired. Do not read a
@@ -70,16 +78,18 @@ matters.
 | Severity | Count | Entries |
 |---|---|---|
 | **data-loss** | 7 | D-08, D-11, D-12, D-13, D-14, D-24, D-54 |
-| **breaking** | 23 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52, D-53, D-55, D-56, D-57, D-60, D-61 |
+| **breaking** | 25 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52, D-53, D-55, D-56, D-57, D-60, D-61, D-62, D-63 |
 | **unimplemented** | 6 | D-01, D-02, D-03, D-15, D-17, D-30 |
-| **cosmetic** | 22 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, D-58, D-59 |
+| **cosmetic** | 23 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, D-58, D-59, D-64 |
 
-58 entries. **Fix these seven first** — they are the only ones that corrupt
+61 entries. **Fix these seven first** — they are the only ones that corrupt
 results silently: `D-54` (a multi-dataflow query truncates every data set to the
 first dataflow's size), `D-11`, `D-12` (parameters that fail open to discarding
 data), `D-13` (a typo'd dimension broadens the query to everything), `D-14`
 (`offset` alone returns nothing), `D-08` (over-long keys silently truncated),
-`D-24` (index instability across pages).
+`D-24` (index instability across pages). On the write side, `D-62` and `D-63`
+together stop every write: no authenticated request succeeds, and only `POST`
+reaches the service.
 
 `D-20` was withdrawn on 2026-10-19 — see [What is *not* a
 deviation](#what-is-not-a-deviation).
@@ -618,7 +628,59 @@ GET /structure/dataflow/TN1/MILLED_RICE/1.0?format=xml
 {"message":"Cannot read properties of undefined (reading 'structure')"}
 ```
 Two defects: a leaked Node `TypeError` from a partially wired XML path, and an
-`application/xml` Content-Type on a JSON body. The only `500` observed.
+`application/xml` Content-Type on a JSON body. The only `500` observed on a
+request without credentials; any bearer token turns every request that
+reaches the service into one (`D-62`).
+
+### D-62 — any bearer `Authorization` header makes the service answer `500`, on reads and writes · breaking
+**HTTP:** a resource server that takes bearer tokens "MUST support" them in the
+`Authorization` header ([RFC 6750 §2.1](https://www.rfc-editor.org/rfc/rfc6750#section-2.1)).
+An invalid token is answered `401` with
+`WWW-Authenticate: Bearer error="invalid_token"`, and a malformed header
+`400 invalid_request` ([RFC 6750 §3.1](https://www.rfc-editor.org/rfc/rfc6750#section-3.1)).
+A `500` means the server met "an unexpected condition"
+([RFC 9110 §15.6.1](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.1)).
+**Observed** (2026-11-09, the two writes runs): every request with an
+`Authorization: Bearer …` header that reached the service, whatever followed
+the word, got `500`, `Content-Type: text/plain; charset=utf-8` and the 21-byte
+body `Internal Server Error`, on reads and writes alike. (The bearer-carrying
+`DELETE`s never reached it: the gateway answered them first, `D-63`.)
+```
+POST /structure                        Bearer <valid token>        -> 500  a57c09ea693fd6a7-IAD
+POST /structure                        Bearer pyxcore-probe-invalid-0000000000000000
+                                                                   -> 500  a57c0a117aca6fa1-IAD
+POST /structure                        Bearer   (no token)         -> 500  a57c0a0478b437c5-IAD
+GET  /data/dataflow/TN1/MILLED_RICE/1.0  Bearer <valid token>      -> 500  a57b7dd9e81735e8-FRA, a57c0a267a172f18-IAD
+GET  /data/dataflow/TN1/MILLED_RICE/1.0  Bearer pyxcore-probe-invalid-0000000000000000
+                                                                   -> 500  a57b7deaaeebd2a8-FRA, a57c0a394bff7f56-IAD
+GET  /structure/dataflow               Bearer <valid token>        -> 500  a57b7de4fba64d54-FRA, a57c0a330a331972-IAD
+
+The same requests without the header:
+GET  /data/dataflow/TN1/MILLED_RICE/1.0                            -> 200, 97 observations
+GET  /structure/dataflow                                           -> 200, three dataflows
+POST /structure                                                    -> 401 (D-64)
+```
+`GET /structure/dataflow` with the invalid token, which neither run sent,
+answered `500` as well when the live guard
+`TestDocumentedDeviations::test_a_bearer_header_on_a_read_returns_500` first ran
+(2026-11-09). The `500` carries `X-Powered-By: Express` and an `ETag`, so it
+comes from the application, not the Cloudflare edge. The body is captured
+verbatim in
+[`examples/publish/bearer-failure-response.txt`](./examples/publish/bearer-failure-response.txt).
+
+**Consequence:** a valid token fails exactly like a wrong one, so whether the
+token is valid cannot be observed, and no authenticated request has ever
+succeeded. Every write that needs a token is unusable. Clients that attach their
+token to every request — a session-wide header is the usual pattern — get only
+errors, reads included. **Fix:** answer an unknown token with `401` and a
+malformed header with `400`, and let a valid token through, on every route. The
+likely cause is token handling that throws (a missing key or setting, say) and
+an exception that reaches Express's error handler.
+
+Probe `D-62` sends only the deliberately invalid token, so `make api-probe`
+reproduces it without one; the valid-token requests are `OBS-AUTH-01` and the
+writes with a malformed or wrong token `OBS-AUTH-02` in `probes.yaml`, sent only
+by `make api-probe-writes`.
 
 ### D-34 — `431` instead of `414` for an over-long URI · cosmetic
 Zero-byte body, no `Content-Type`. Node's header-size limit rather than an
@@ -681,6 +743,81 @@ SQL-injection rule reacting to `*` and `/` sequences is the likely cause — and
 is outside the Node application: the body is Cloudflare's, and `Server:
 cloudflare` and `CF-RAY` identify the edge. The fix is a WAF exemption for the
 SDMX path grammar.
+
+### D-63 — the gateway WAF blocks `PUT`, `PATCH` and `DELETE` under `/structure` with an HTML `403` · breaking
+**SDMX 3.0:** SDMX-REST v2.0.0 replaces an artefact with `PUT` and deletes one
+with `DELETE`, both on `/structure/{artefactType}/{agencyID}/{resourceID}/{version}`
+([`doc/maintenance.md`](https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/maintenance.md)).
+Refusing a write without credentials is the service's job, with `401`
+([RFC 9110 §15.5.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2)).
+**Observed** (2026-11-09, every request): the Cloudflare edge answers every
+`PUT`, `PATCH` and `DELETE` sent to a sandbox codelist itself, with `403`,
+`Content-Type: text/html` and the same 25 KB page titled "Request Blocked by
+WAF" as `D-55`. For `DELETE`, the credentials make no difference.
+```
+DELETE /structure/codelist/PYXCORE_TEST/PROBE_AUTH_ABSENT/1.0.0-draft
+  no Authorization                                 -> 403 (WAF)  a57b7db2ecb8dcc2-FRA, a57c09fe0c9f73eb-IAD
+  Authorization: Bearer   (no token)               -> 403 (WAF)  a57b7dc62a078ed3-FRA
+  Authorization: Token pyxcore-probe-not-a-bearer  -> 403 (WAF)  a57b7dcacab43826-FRA
+  Authorization: Bearer pyxcore-probe-invalid-0000000000000000
+                                                   -> 403 (WAF)  a57b7dcf9f1d39eb-FRA
+  Authorization: Bearer <valid token>              -> 403 (WAF)  a57b7dbcfda5d2db-FRA
+PUT    same path, anonymous, id-less codelist      -> 403 (WAF)  a57c09f13fd0d6f7-IAD
+PATCH  same path, anonymous, id-less codelist      -> 403 (WAF)  a57c09f788ab2d09-IAD
+POST   /structure, anonymous, same body            -> 401 from the service (D-64)
+```
+Every one of these responses is `403` with `Content-Type: text/html;
+charset=UTF-8` and `Server: cloudflare`, and none carries `X-Powered-By` or
+`ETag`: the Node application never sees the request. The page is titled
+"Request Blocked by WAF" and says "Your request was automatically blocked
+because it matched a pattern we use to protect against security threats." It
+is not reproduced here, because it embeds the requester's IP address. The run-1
+teardown, `DELETE …/PYXCORE_TEST/PROBE_CL_AUTH/1.0.0-draft` with the valid
+token, was blocked the same way (`a57b7dc19da0dcb2-FRA`); nothing had been
+created to delete.
+
+`PATCH` is not SDMX-REST v2.0.0 surface — `OPTIONS` advertises it only as the
+Express `cors` default (`D-45`) — so it is recorded here and not described in
+`openapi.yaml`. `PUT` and `DELETE` are, as `replaceStructure` and
+`deleteStructure`, with this `403` as their only observed response.
+
+**Impact:** only `POST` reaches the service. No artefact can be replaced or
+deleted through this host, so structure maintenance cannot be tested beyond
+`POST`, and a client cannot clean up after itself. The body is not an SDMX
+error. **Fix:** for the infrastructure team, as for `D-55`, the related gateway
+entry: exempt `PUT` and `DELETE` under `/disseminate/sdmx/structure/` from the
+managed WAF rule (the `CF-RAY` ids identify the events), and let the service
+authenticate them.
+
+### D-64 — the `401` for an unauthenticated write carries no `WWW-Authenticate` challenge · cosmetic
+**HTTP:** "The server generating a 401 response MUST send a WWW-Authenticate
+header field containing at least one challenge applicable to the target
+resource" ([RFC 9110 §15.5.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2)).
+For bearer tokens that is `WWW-Authenticate: Bearer realm="…"`
+([RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750#section-3)).
+**Observed** (2026-11-09):
+```
+POST /structure
+Content-Type: application/vnd.sdmx.structure+json; version=2.0.0
+(no Authorization)
+
+401  Content-Type: application/json; charset=utf-8     (no WWW-Authenticate)
+{"message":"Unauthorized"}
+```
+`a57b7db7cfaed25e-FRA` (run 1, with a valid codelist as the body) and
+`a57c09e3efcf2084-IAD` (run 2, with the id-less codelist): the body makes no
+difference. Credentials in another scheme, `Authorization: Token
+pyxcore-probe-not-a-bearer`, get the byte-identical response
+(`a57c0a0b3b8e057a-IAD`) — the right status for an unsupported scheme, with the
+same missing challenge. The `401` carries `X-Powered-By: Express`: it comes from
+the application. Captured verbatim in
+[`examples/publish/write-unauthorized-response.json`](./examples/publish/write-unauthorized-response.json).
+
+**Impact:** harmless once the scheme is known — it is `Bearer`, and
+`openapi.yaml` says so — but a generic HTTP client cannot discover it, and one
+that answers challenges does nothing. **Fix:** send
+`WWW-Authenticate: Bearer realm="xcore"` with every `401`, adding
+`error="invalid_token"` when a token was presented (see `D-62`).
 
 ### D-25 — `/data` never returns an SDMX media type · breaking
 **SDMX 3.0:** `application/vnd.sdmx.data+json;version=2.0.0`.
@@ -1030,6 +1167,7 @@ not, against the SDMX 3.0 baseline.
 | Paging, packaging and format parity | Pages reassemble the unpaged result exactly (MILLED_RICE and LABOR); flat and series packaging, and CSV and JSON, carry the same observations and values; availability `obs_count` matches `/data` (`API-INTEG-01`, `-03`, `-04`, `-07`). |
 | `references` on `/structure` | Fully correct: `parentsandsiblings ⊃ parents`, `descendants ⊃ children`, `all = parentsandsiblings ∪ descendants`. |
 | CORS | Correct end to end: `Access-Control-Allow-Origin: *`, and preflights are answered. |
+| Writes without credentials | **Refused** (2026-11-09): an anonymous `POST /structure`, and one carrying credentials in another scheme (`Authorization: Token …`), get `401` whatever the body (`API-AUTH-02`). No write was ever accepted, with or without a token. The defects are around it: the `401` names no scheme (`D-64`), and any bearer token gets `500` instead (`D-62`). |
 | gzip | Correct on `/data`, `/availability` and the wildcard `/structure/*/*/*/*`. **Not** on single-type `/structure` responses (the ones labelled with the SDMX media type) since the Cloudflare edge appeared: with `Accept-Encoding: gzip` the body comes back uncompressed (brotli works). A performance problem, not a conformance one — the issue report lists it as `OBS-01`. |
 
 The SDMX 3.0 `/data` parameter set is exactly
@@ -1043,15 +1181,34 @@ taken from the URL template in `sdmx-rest` v2.0.0 `doc/data.md`. Anything else o
 ## Unverified surface
 
 **Structure maintenance verbs.** SDMX 3.0 defines `POST`, `PUT` and `DELETE` on
-`/structure`. **They were never probed** — the exercise was deliberately read-only,
-so no write request was ever sent. They are therefore absent from `openapi.yaml`
-rather than documented as missing: describing an endpoint that was never exercised
-would be fabrication.
+`/structure`. **Write paths have now been reached** (2026-11-09, slice 1 of the
+write probes, inside the sandbox agency `PYXCORE_TEST`): an anonymous
+`POST /structure` reaches the service and is refused with `401` (`D-64`), any
+bearer token makes the service answer `500` (`D-62`), and `PUT`, `PATCH` and
+`DELETE` never get past the gateway (`D-63`). `openapi.yaml` documents
+`submitStructures`, `replaceStructure` and `deleteStructure` with exactly those
+responses.
+
+What remains unverified is everything past authentication. Blocked by `D-62`
+and `D-63`:
+
+- any successful write, and what the service returns for one;
+- which request formats `POST /structure` accepts — the probes sent SDMX-JSON
+  2.0.0 only;
+- every structure-maintenance outcome: create, replace, partial update, delete,
+  item delete, missing references, versioning rules and resource-type mismatch;
+- whether `PUT` and `DELETE` need a token at all — the gateway refuses them
+  first, so `replaceStructure` and `deleteStructure` declare no security
+  requirement.
+
+Not sent yet: `POST /structure/{artefactType}`, `DELETE` of an item, and
+anything on a data write path, which was not looked for.
 
 `OPTIONS` advertises `PUT/PATCH/POST/DELETE`, but that is the Express `cors`
 default and is not evidence of write support (`D-45`).
 
-Probing them requires explicit authorization to write to the QA instance.
+Probing further needs `D-62` fixed by the xcore team and `D-63` by whoever runs
+the gateway.
 
 **Other gaps.** Most were consequences of the single-dataflow fixture; the two
 WB.DEC dataflows (2026-10) settled `*` across agencies (it unions — and truncates,

@@ -22,6 +22,10 @@ REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 API_DIR: Path = REPO_ROOT / "docs" / "api"
 SPEC_PATH: Path = API_DIR / "openapi.yaml"
 EXAMPLES_DIR: Path = API_DIR / "examples"
+
+#: Request bodies the write probes send, one per fixture (see ``probes.yaml``),
+#: and the write-side responses captured verbatim, named ``*-response.*``.
+PUBLISH_DIR: Path = EXAMPLES_DIR / "publish"
 SCHEMAS_DIR: Path = API_DIR / "schemas"
 DEVIATIONS_PATH: Path = API_DIR / "DEVIATIONS.md"
 
@@ -57,6 +61,7 @@ EXAMPLE_SCHEMA_MAP: dict[str, str] = {
     "error-notfound.json": "Error",
     "error-vocabulary.json": "Error",
     "error-notimplemented.json": "Error",
+    "publish/write-unauthorized-response.json": "Error",
 }
 
 #: Captured payload -> the normative SDMX-JSON 2.0.0 schema it must satisfy.
@@ -96,6 +101,20 @@ UNCITED_BY_DESIGN: frozenset[str] = frozenset({"D-44", "D-45", "D-48"})
 #: Severity labels the register's legend defines. Any other value on an entry
 #: heading is a typo, and the summary table would silently omit it.
 SEVERITIES: tuple[str, ...] = ("data-loss", "breaking", "unimplemented", "cosmetic")
+
+#: Lower-case HTTP methods an OpenAPI path item can hold.
+HTTP_METHODS: tuple[str, ...] = (
+    "get", "put", "post", "delete", "options", "head", "patch", "trace",
+)  # fmt: skip
+
+#: OpenAPI's lower-case names for the methods that change state. Distinct from
+#: scripts/_sandbox.py's upper-case WRITE_METHODS, which reads HTTP requests.
+OAS_WRITE_METHODS: tuple[str, ...] = ("post", "put", "patch", "delete")
+
+#: Tags every write operation carries one of (spec §3.3).
+MAINTENANCE_TAGS: frozenset[str] = frozenset(
+    {"Structure maintenance", "Data maintenance"}
+)
 
 
 def deviation_entries() -> dict[str, str]:
@@ -139,6 +158,16 @@ def load_spec() -> dict[str, Any]:
     with SPEC_PATH.open(encoding="utf-8") as handle:
         parsed: dict[str, Any] = yaml.safe_load(handle)
     return parsed
+
+
+def operations(spec: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
+    """Return ``(path, method, operation)`` for every operation in the spec."""
+    return [
+        (path, method, operation)
+        for path, item in spec["paths"].items()
+        for method, operation in item.items()
+        if method in HTTP_METHODS
+    ]
 
 
 def load_example(name: str) -> Any:

@@ -130,6 +130,13 @@ report:
       text: >-
         The Cloudflare WAF answers some valid SDMX wildcard URLs itself, with an
         HTML `403`. This is an infrastructure fix, not an application one.
+    - title: Publishing
+      ids: [D-62, D-63, D-64]
+      text: >-
+        No authenticated request has ever succeeded: any bearer token, valid or
+        not, makes the service answer `500`, and the gateway blocks `PUT`,
+        `PATCH` and `DELETE` before they reach it. Until D-62 and D-63 are
+        fixed, structure maintenance can be neither used nor tested.
   changes: >-
     Since the deviation register was last verified (2026-09): QA gained two
     WB.DEC dataflows, which exposed eight new defects (D-54 to D-61), turned
@@ -140,12 +147,14 @@ report:
     claims were withdrawn after checking the normative text — D-20 (`400` for an
     unknown resource is what SDMX specifies) and the `+` half of D-04 (no
     artefact on QA is final). No previously registered defect has been fixed.
+    On 2026-11-09 the first write probes, confined to the sandbox agency
+    `PYXCORE_TEST`, found three more (D-62 to D-64) and created nothing.
   asks:
-    - Authorisation to probe the structure maintenance verbs (`POST`/`PUT`/`DELETE` on `/structure`) on QA; they have never been tested.
+    - A fix for D-62 (any bearer token is answered `500`) and a WAF exemption for `PUT` and `DELETE` under `/structure` (D-63), so that structure maintenance can be tested in the sandbox agency `PYXCORE_TEST`.
     - A QA dataflow with revised observations (two or more disseminations), so `includeHistory` and `updatedAfter` revisions can be tested.
     - A dataflow with a series-level attribute, so `attributes=series` can be tested.
     - Access to a production or production-like instance — the QA data is test data, so D-53 and D-60 may be seed-data artefacts.
-    - Cloudflare firewall events for the `CF-RAY` ids quoted under D-55.
+    - Cloudflare firewall events for the `CF-RAY` ids quoted under D-55 and D-63.
 
 environment:
   base_url: https://idpms-qa.worldbank.org/disseminate/sdmx
@@ -1756,6 +1765,56 @@ probes:
       transformationscheme, userdefinedoperatorscheme, customtypescheme,
       namepersonalisationscheme, vtlmappingscheme. (metadataproviderscheme and
       reportingtaxonomymap were not sent.)
+  - id: D-62
+    report:
+      summary: >-
+        Every request with an `Authorization: Bearer …` header that reaches the
+        service is answered `500`, `text/plain`, `Internal Server Error`, on
+        reads and writes alike and whatever the token: the valid one issued by
+        the xcore team, a wrong one, or the bare word `Bearer`. (A bearer
+        `DELETE` is stopped by the gateway first, D-63.) Without the header the
+        same reads return `200` and a write `401`. A valid token fails exactly
+        like a wrong one, so its validity cannot be observed, and no
+        authenticated request has ever succeeded (2026-11-09).
+      requires: >-
+        A resource server that takes bearer tokens "MUST support" them in the
+        `Authorization` header (RFC 6750 §2.1). An invalid token is answered
+        `401` with `WWW-Authenticate: Bearer error="invalid_token"`, and a
+        malformed header `400 invalid_request` (RFC 6750 §3.1). A `500` means
+        the server met an unexpected condition (RFC 9110 §15.6.1).
+      refs:
+        - https://www.rfc-editor.org/rfc/rfc6750#section-2.1
+        - https://www.rfc-editor.org/rfc/rfc6750#section-3.1
+        - https://www.rfc-editor.org/rfc/rfc9110#section-15.6.1
+      impact: >-
+        The write API is unusable: no authenticated write can succeed. Clients
+        that attach their token to every request — a session-wide header is the
+        usual pattern — get only errors, reads included.
+      fix: >-
+        Answer an unknown token with `401` and a malformed header with `400`,
+        and let a valid token through, on every route. The responses carry
+        `X-Powered-By: Express`, so the `500` comes from the application, not
+        the edge: token handling probably throws (a missing key or setting, say)
+        and the exception reaches Express's error handler. The `CF-RAY` ids in
+        the register identify the requests.
+    requests:
+      - name: deviation — a bearer header on a data read is 500
+        path: /data/dataflow/{flow}
+        headers: {Authorization: Bearer pyxcore-probe-invalid-0000000000000000}
+        expect: 500 text/plain "Internal Server Error"; without the header this read is 200
+        observed: {status: 500, content_type: text/plain}
+        standard: {basis: recommended, rule: "an invalid token SHOULD be answered 401 invalid_token (RFC 6750 §3.1)", status: 401}
+      - name: deviation — a bearer header on a structure read is 500
+        path: /structure/dataflow
+        headers: {Authorization: Bearer pyxcore-probe-invalid-0000000000000000}
+        expect: 500 (only the status was recorded, by the live contract test); without the header this read is 200
+        observed: {status: 500}
+        standard: {basis: recommended, rule: "an invalid token SHOULD be answered 401 invalid_token (RFC 6750 §3.1)", status: 401}
+    note: |
+      Only the deliberately invalid token is sent here, so `make api-probe`
+      reproduces this for anyone, without a token. The requests with the valid
+      token are OBS-AUTH-01, and the writes with a malformed or wrong one
+      OBS-AUTH-02; only `make api-probe-writes` sends those.
 
   # ------------------------------------------------------------------
   # Section E — media types and HTTP
@@ -2094,6 +2153,92 @@ probes:
       obvious (a managed SQL-injection rule matching `*` and `/` sequences is
       the likely cause). It is NOT the Node application: the body is
       Cloudflare's HTML page, and Server/CF-RAY headers identify the edge.
+  - id: D-63
+    report:
+      summary: >-
+        The Cloudflare WAF in front of the service answers every `PUT`, `PATCH`
+        and `DELETE` under `/structure` itself, with `403` and the same 25 KB
+        HTML page "Request Blocked by WAF" as D-55 (2026-11-09). A `DELETE` was
+        blocked whatever the credentials: none, a bare `Bearer`, another
+        scheme, a wrong token or the valid one. Only `POST` reaches the service.
+      requires: >-
+        SDMX-REST v2.0.0 replaces an artefact with `PUT` and deletes one with
+        `DELETE`, both on
+        `/structure/{artefactType}/{agencyID}/{resourceID}/{version}`. A write
+        without credentials is the service's to refuse, with `401`. An HTML
+        page is not an SDMX error.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/maintenance.md
+        - https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2
+      impact: >-
+        No artefact can be replaced or deleted through this host, so structure
+        maintenance cannot be used or tested beyond `POST`, and a client cannot
+        clean up after itself. The body is not an SDMX error.
+      fix: >-
+        For the infrastructure team, as for D-55: exempt `PUT` and `DELETE`
+        under `/disseminate/sdmx/structure/` from the managed WAF rule (the
+        `CF-RAY` ids in the register identify the events), and let the service
+        authenticate them.
+    requests:
+      - name: deviation — DELETE without a token is blocked by the gateway
+        path: /structure/codelist/{sandbox}/PROBE_AUTH_ABSENT/1.0.0-draft
+        method: DELETE
+        expect: 403 text/html "Request Blocked by WAF", from the gateway
+        observed: {status: 403, content_type: text/html, message_matches: "Request Blocked by WAF"}
+        standard: {basis: normative, rule: "a write without credentials is refused with 401", status: 401}
+      - name: deviation — PUT without a token is blocked by the gateway
+        path: /structure/codelist/{sandbox}/PROBE_AUTH_ABSENT/1.0.0-draft
+        method: PUT
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: 403 text/html "Request Blocked by WAF", from the gateway
+        observed: {status: 403, content_type: text/html, message_matches: "Request Blocked by WAF"}
+        standard: {basis: normative, rule: "a write without credentials is refused with 401", status: 401}
+      - name: deviation — PATCH without a token is blocked by the gateway
+        path: /structure/codelist/{sandbox}/PROBE_AUTH_ABSENT/1.0.0-draft
+        method: PATCH
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: 403 text/html "Request Blocked by WAF", from the gateway
+        observed: {status: 403, content_type: text/html, message_matches: "Request Blocked by WAF"}
+        standard: {basis: normative, rule: "a write without credentials is refused with 401", status: 401}
+    note: |
+      Every request here is anonymous and sends the id-less codelist, so
+      nothing can be stored even once the gateway lets them through. The
+      DELETE was also blocked with a bare `Bearer`, the `Token` scheme, a wrong
+      token and the valid token (2026-11-09, run 1); only the anonymous one is
+      kept, because the credentials made no difference. PATCH is not SDMX-REST
+      v2.0.0 surface and is not described in openapi.yaml.
+  - id: D-64
+    report:
+      summary: >-
+        An anonymous `POST /structure` is refused with `401` and
+        `{"message":"Unauthorized"}`, but without a `WWW-Authenticate` header,
+        so the response does not say which scheme to use. Credentials in
+        another scheme (`Authorization: Token …`) get the same response.
+      requires: >-
+        "The server generating a 401 response MUST send a WWW-Authenticate
+        header field containing at least one challenge applicable to the target
+        resource" (RFC 9110 §15.5.2). For bearer tokens the challenge is
+        `Bearer realm="…"` (RFC 6750 §3).
+      refs:
+        - https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2
+        - https://www.rfc-editor.org/rfc/rfc6750#section-3
+      impact: >-
+        Harmless once the scheme is known (it is `Bearer`), but a generic HTTP
+        client cannot discover it, and one that answers challenges does nothing.
+      fix: >-
+        Send `WWW-Authenticate: Bearer realm="xcore"` with every `401`, adding
+        `error="invalid_token"` when a token was presented (see D-62).
+    requests:
+      - name: deviation — a write without a token gets 401 with no challenge
+        path: /structure
+        method: POST
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: '401 {"message":"Unauthorized"}, with no WWW-Authenticate'
+        observed: {status: 401, header: {WWW-Authenticate: absent}}
+        standard: {basis: normative, rule: "a 401 carries a WWW-Authenticate challenge (RFC 9110 §15.5.2)", status: 401, header: {WWW-Authenticate: present}}
 
   # ------------------------------------------------------------------
   # Section F — payload
@@ -2798,6 +2943,30 @@ controls:
         expect: 200, one dataflow
         observed: {status: 200, json_path: [{path: data.dataflows, length: 1}]}
         standard: {basis: normative, rule: "~ resolves the latest version", json_path: [{path: data.dataflows, length: 1}]}
+  # ------------------------------------------------------------ write surface ---
+  # docs/testing/api-test-plan.md §5 K. Each control here is a hypothesis about
+  # the write side: `standard` states what SDMX-REST v2.0.0 or HTTP requires, and
+  # `observed` starts equal to it until a writes run tests it. What a run showed
+  # to regress now lives in `probes:` (slice 1, 2026-11-09: D-62, D-63, D-64),
+  # with the evidence that needs a token under `observations:` (OBS-AUTH-*);
+  # what held stays here. Every write targets {sandbox}; scripts/_sandbox.py
+  # refuses anything else.
+  - id: API-AUTH-02
+    title: Credentials in another scheme are refused with 401
+    requests:
+      - name: control — an unknown scheme is 401
+        path: /structure
+        method: POST
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Authorization: Token pyxcore-probe-not-a-bearer, Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: '401'
+        observed: {status: 401}
+        standard: {basis: normative, rule: "credentials in an unsupported scheme are 401 (RFC 9110 §11.6.1)", status: 401}
+      - name: control — nothing exists under the sandbox
+        path: /structure/codelist/{sandbox}/*/*
+        expect: 404 — no write has stored anything under the sandbox agency
+        observed: {status: 404}
+        standard: {basis: none}
 
 # ----------------------------------------------------------------------
 # Other observations. Real problems that are not SDMX (or HTTP-semantics)
@@ -2849,6 +3018,69 @@ observations:
         expect: 'X-Powered-By: Express'
         observed: {status: 200, header: {X-Powered-By: Express}}
         standard: {basis: recommended, rule: "no framework banner", header: {X-Powered-By: absent}}
+  # OBS-AUTH-*: the evidence for D-62 that probe D-62 cannot hold. A group that
+  # needs a token is skipped as a whole by `make api-probe`, so the requests
+  # carrying the valid token (OBS-AUTH-01) and the writes (OBS-AUTH-02) live
+  # here, and probe D-62 stays reproducible without one. Only
+  # `make api-probe-writes` sends them; every write sends the id-less codelist
+  # to {sandbox}, so nothing can be stored.
+  - id: OBS-AUTH-01
+    title: With a valid token every request fails (D-62)
+    summary: >-
+      With the valid token issued by the xcore team, a data read, a structure
+      read and a submit all answer `500`, `text/plain`, `Internal Server Error`
+      (2026-11-09), exactly as with a wrong token (D-62). Without the token the
+      reads return `200` and the submit `401`. No authenticated request has
+      ever succeeded, so whether the token is valid cannot be observed.
+    fix: See D-62.
+    requests:
+      - name: deviation — a data read with the valid token is 500
+        path: /data/dataflow/{flow}
+        auth: bearer
+        expect: 500 text/plain "Internal Server Error"; without the token, 200 with 97 observations
+        observed: {status: 500, content_type: text/plain}
+        standard: {basis: recommended, rule: "a valid token does not change what a read returns", status: 200, observations: 97}
+      - name: deviation — a structure read with the valid token is 500
+        path: /structure/dataflow
+        auth: bearer
+        expect: 500 text/plain "Internal Server Error"; without the token, 200 with three dataflows
+        observed: {status: 500, content_type: text/plain}
+        standard: {basis: recommended, rule: "a valid token does not change what a read returns", status: 200, json_path: [{path: data.dataflows, length: 3}]}
+      - name: deviation — a submit with the valid token is 500
+        path: /structure
+        method: POST
+        auth: bearer
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: 500 text/plain "Internal Server Error", where the id-less codelist should be refused as malformed
+        observed: {status: 500, content_type: text/plain}
+        standard: {basis: normative, rule: "an authenticated submit with an invalid body is refused as malformed, not as unauthorised", status: [400, 422]}
+  - id: OBS-AUTH-02
+    title: A malformed or wrong bearer token on a write is 500, not 401 (D-62)
+    summary: >-
+      `POST /structure` with `Authorization: Bearer` and no token, or with a
+      wrong token, answers `500`, `text/plain`, `Internal Server Error`
+      (2026-11-09): the first should be `400 invalid_request` or `401`, the
+      second `401 invalid_token` with a challenge (D-62). Neither needs the
+      token, but both are writes, so only `make api-probe-writes` sends them.
+    fix: See D-62.
+    requests:
+      - name: deviation — "Bearer" with no token is 500
+        path: /structure
+        method: POST
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Authorization: Bearer, Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: 500 text/plain "Internal Server Error"
+        observed: {status: 500, content_type: text/plain}
+        standard: {basis: normative, rule: "a malformed bearer header is 400 invalid_request or 401 (RFC 6750 §3.1)", status: [400, 401]}
+      - name: deviation — a wrong bearer token is 500
+        path: /structure
+        method: POST
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Authorization: Bearer pyxcore-probe-invalid-0000000000000000, Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: 500 text/plain "Internal Server Error"
+        observed: {status: 500, content_type: text/plain}
+        standard: {basis: normative, rule: "an invalid token is 401 invalid_token (RFC 6750 §3.1)", status: 401, header: {WWW-Authenticate: present}}
 
 # ----------------------------------------------------------------------
 # Multi-request invariants (scripts/_probe_invariants.py). Each compares

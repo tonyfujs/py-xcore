@@ -31,16 +31,16 @@
       "checksum": "c0479ff484dacd51dc5ba0461b16b9bf"
     },
     "DEVIATIONS.md": {
-      "checksum": "2a189e3418a6b35248b4d5c1d22fbc74"
+      "checksum": "56ab96ee4ce6addf91c55c9a1833fd25"
     },
     "README.md": {
-      "checksum": "9f1a9d0efaa4fb54e0c27464341f92e1"
+      "checksum": "b17e615274479aab07a0262a357bba08"
     },
     "_manifest.py": {
       "checksum": "8844f4eb5c303ca669234db388e88331"
     },
     "_profile.py": {
-      "checksum": "a6c898a42a986a5eb86572db945b54e7"
+      "checksum": "79f2e9bbb6bf2b329ec75f714183c21b"
     },
     "_quarto.yml": {
       "checksum": "a91f5450b61967295cd490e01dcf87b8"
@@ -103,16 +103,16 @@
       "checksum": "036cdb642e6aad9d32eaef53e6b13b9a"
     },
     "insomnia/py-xcore-deviations.insomnia_v4.json": {
-      "checksum": "dd8629943aacebf4ed0d6ecead3b0d31"
+      "checksum": "8c437189089c4b27e5b9f0a2b0d523da"
     },
     "openapi.yaml": {
-      "checksum": "89eb627aa9ab5c9121f54964972afe52"
+      "checksum": "170ea3acf31dfd592b6fe1554ad92c99"
     },
     "postman/py-xcore-deviations.postman_collection.json": {
-      "checksum": "584598db52d06da98fb1116d49a49021"
+      "checksum": "1350e859c1f33b2f5f810ff050c976ce"
     },
     "probes.yaml": {
-      "checksum": "2ab01e5be78c8677a3273c31c3a960a2"
+      "checksum": "bdf063cadbaff66ba63351393b64abbe"
     },
     "schemas/PROVENANCE.md": {
       "checksum": "5a55b822b5d28b80e27b91c88a0fd7bf"
@@ -125,6 +125,15 @@
     },
     "viewer/index.html": {
       "checksum": "753e8d9d18602feda1fe441ca6597a90"
+    },
+    "examples/publish/bearer-failure-response.txt": {
+      "checksum": "dc941514bc281bac9ea561aa9433c0fc"
+    },
+    "examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json": {
+      "checksum": "dc0b0359633e2afceefd1f11578f83f9"
+    },
+    "examples/publish/write-unauthorized-response.json": {
+      "checksum": "6beba43f75111faeb2f4f15e3063e515"
     }
   }
 }

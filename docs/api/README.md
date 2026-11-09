@@ -9,6 +9,7 @@ endpoint. This directory is that documentation, reconstructed by probing.
 | [`openapi.yaml`](./openapi.yaml) | OpenAPI 3.1 description of what the service **actually does** |
 | [`DEVIATIONS.md`](./DEVIATIONS.md) | Numbered deviations from SDMX 3.0, with evidence and severity |
 | [`examples/`](./examples/) | Response payloads captured verbatim from the live service |
+| [`examples/publish/`](./examples/publish/) | Request bodies the write probes send, and write-side responses captured verbatim (`*-response.*`) |
 | [`schemas/`](./schemas/) | Vendored normative SDMX-JSON **2.0.0** schemas — the baseline |
 | `index.qmd`, `deviations.qmd`, `_quarto.yml` | The published site — see *Published documentation* |
 | `_profile.py`, `_render.py` | What the published pages are built from |
@@ -92,8 +93,9 @@ vendors the Swagger UI bundle instead. That repository must work for readers who
 cannot reach a CDN; this one is published where they can. It is a decision, not
 drift.
 
-**"Try it out" is off by default.** All 15 operations are anonymous `GET`s, so
-executing them is harmless. The QA service does send
+**"Try it out" is off by default.** The 15 `GET`s are anonymous, so executing
+them is harmless; the one `POST`, one `PUT` and one `DELETE` (structure
+maintenance) have their own switch, below. The QA service does send
 `Access-Control-Allow-Origin: *` and answers CORS preflights (verified
 2026-10-19), but another instance may not — and without that header every
 request from the published page fails with an opaque *Failed to fetch*. Check
@@ -116,9 +118,10 @@ POST, PUT and DELETE get an Execute button, and every page's banner says that
 the page changes data. QA's CORS preflight allows them (verified 2026-11-06).
 But the browser has none of the sandbox guard, so set this only on a QA content
 item whose readers hold write tokens. The token typed into Authorize is never
-persisted.
+persisted. Every write's example targets the sandbox agency `PYXCORE_TEST`, so
+an untouched Execute never aims at real data (`TestTryItOut` checks it).
 
-**Every operation runs as it loads.** Press "Try it out", then "Execute", with
+**Every `GET` runs as it loads.** Press "Try it out", then "Execute", with
 no field typed in, and you get a working response: data, structures or
 availability for `TN1:MILLED_RICE(1.0)`, or the documented status where the
 operation is unimplemented. That works only because each path parameter's sample
@@ -181,10 +184,11 @@ documented because the service answers the path. Three work:
 | `/metadata` | normative shapes unroutable; a vendor shape aliases `/availability` |
 | `/registration` | unrouted, `400` |
 
-**Structure maintenance verbs (`POST`/`PUT`/`DELETE`) are deliberately absent.**
-The probing was read-only, so they were never exercised, and documenting an
-untested endpoint would be fabrication. See "Unverified surface" in
-`DEVIATIONS.md`.
+**Structure maintenance** was probed on 2026-11-09: `POST /structure`,
+and `PUT` and `DELETE` on an artefact, are documented with exactly the responses
+observed. None has succeeded: any bearer token makes the service answer `500`
+(`D-62`), and the gateway blocks `PUT` and `DELETE` (`D-63`). What was not
+exercised is not documented — see "Unverified surface" in `DEVIATIONS.md`.
 
 ## How schema depth was chosen
 

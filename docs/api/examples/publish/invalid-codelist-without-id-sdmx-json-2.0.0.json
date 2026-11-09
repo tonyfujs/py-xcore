@@ -1,0 +1,17 @@
+{
+  "meta": {
+    "schema": "https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json",
+    "id": "PROBE_SUBMIT_INVALID",
+    "test": true,
+    "prepared": "2026-11-09T00:00:00Z",
+    "contentLanguages": ["en"],
+    "sender": {"id": "{sandbox}"}
+  },
+  "data": {
+    "codelists": [
+      {
+        "agencyID": "{sandbox}"
+      }
+    ]
+  }
+}
