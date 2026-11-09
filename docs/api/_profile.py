@@ -11,7 +11,7 @@ can be tested without rendering the site. See ``index.qmd`` for the caller.
 
 import copy
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 #: Page the published register lands on, relative to the console page.
@@ -37,17 +37,28 @@ _CITATION = re.compile(r"(?<!\[)`(D-\d{2})`(?!\])")
 #: rewrite to these is the second guard on the extension lists above.
 _PROSE_KEYS = frozenset({"description", "summary"})
 
+#: Added to the banner when the page can execute writes: unlike the probe
+#: tooling, a browser has no sandbox guard in front of the service.
+_WRITES_LIVE_WARNING = (
+    "**Write operations on this page are live.** With a token in Authorize, "
+    "Execute on a POST, PUT or DELETE changes data on this environment. The "
+    "page has none of the sandbox guard the probe tooling applies."
+)
+
 #: Stated on every published page regardless of environment. The QA instance
-#: holds one dataflow annotated ``NonProductionDataflow=true``; without this,
-#: a reader has no way to tell a verified claim from an unverified one.
+#: holds test data (MILLED_RICE was annotated ``NonProductionDataflow=true``
+#: when first probed); without this, a reader has no way to tell a verified
+#: claim from an unverified one.
 _EVIDENCE_CAVEAT = (
-    "This description is **as-built** — reconstructed from read-only probe "
-    "requests against the QA instance, which is the only instance it was ever "
-    "verified against. That instance holds a single dataflow, "
-    "`TN1:MILLED_RICE(1.0)`, annotated `NonProductionDataflow=true`, so "
-    "anything depending on multiple artefacts existing is unverified. Re-check "
-    "against the service you are targeting before reporting any of this as a "
-    "product defect."
+    "This description is **as-built** — reconstructed from probe requests "
+    "against the QA instance, the only instance it was ever verified against. "
+    "The probes are read-only, except for a few writes (2026-11-09) confined "
+    "to the sandbox agency `PYXCORE_TEST`, which created nothing. The QA data "
+    "is test data: `TN1:MILLED_RICE(1.0)` was annotated "
+    "`NonProductionDataflow=true` when first probed, and the two `WB.DEC` "
+    "dataflows are test loads, so anything that depends on production data is "
+    "unverified. Re-check against the service you are targeting before "
+    "reporting any of this as a product defect."
 )
 
 
@@ -115,7 +126,29 @@ def effective_base_url(spec: dict[str, Any], base_url: str | None) -> str:
     return declared
 
 
-def environment_banner(base_url: str, label: str | None) -> str:
+def try_it_out_switches(environ: Mapping[str, str]) -> tuple[bool, bool]:
+    """Return whether the page may execute reads, and writes, from Connect's variables.
+
+    Writes need both ``XCORE_TRY_IT_OUT`` and ``XCORE_TRY_IT_OUT_WRITES``:
+    a page whose reads are off never sends a write (spec §5.3).
+
+    Args:
+        environ: The process environment, or any mapping standing in for it.
+
+    Returns:
+        ``(reads, writes)``.
+    """
+
+    def on(name: str) -> bool:
+        return environ.get(name, "").strip().lower() == "true"
+
+    reads = on("XCORE_TRY_IT_OUT")
+    return reads, reads and on("XCORE_TRY_IT_OUT_WRITES")
+
+
+def environment_banner(
+    base_url: str, label: str | None, *, writes_live: bool = False
+) -> str:
     """Return the markdown blockquote that heads every published page.
 
     Shared by the console and the register rather than belonging to either:
@@ -128,17 +161,19 @@ def environment_banner(base_url: str, label: str | None) -> str:
             ``effective_base_url``.
         label: Value of ``XCORE_ENV_LABEL``, e.g. ``"QA"``. When ``None`` the
             environment is simply not named.
+        writes_live: Whether the page can execute write operations, from
+            ``try_it_out_switches``. When true the banner says so, so a reader
+            of either page knows that Execute changes data.
 
     Returns:
         A markdown blockquote, suitable both for ``info.description`` and for
         printing at the top of a page.
     """
     where = f"the **{label}** environment" if label else "this environment"
-    lines = [
-        f"This documentation describes {where}: `{base_url}`.",
-        "",
-        _EVIDENCE_CAVEAT,
-    ]
+    lines = [f"This documentation describes {where}: `{base_url}`.", ""]
+    if writes_live:
+        lines += [_WRITES_LIVE_WARNING, ""]
+    lines.append(_EVIDENCE_CAVEAT)
     return "\n".join(f"> {line}".rstrip() for line in lines)
 
 
@@ -147,6 +182,7 @@ def profile(
     *,
     base_url: str | None,
     label: str | None,
+    writes_live: bool = False,
 ) -> dict[str, Any]:
     """Return a copy of ``spec`` prepared for one published environment.
 
@@ -156,6 +192,9 @@ def profile(
             declared in the description is kept, and the banner names it.
         label: Value of ``XCORE_ENV_LABEL``, e.g. ``"QA"``. When ``None`` the
             title and banner simply omit it.
+        writes_live: Whether the page can execute write operations. Passed to
+            ``environment_banner``, so the console carries the same warning as
+            the register page.
 
     Returns:
         A new description with the server, title, banner and register links
@@ -191,6 +230,7 @@ def profile(
     _rewrite_prose(profiled, link_citations)
 
     info["description"] = (
-        f"{environment_banner(effective_url, label)}\n\n{info['description']}"
+        f"{environment_banner(effective_url, label, writes_live=writes_live)}"
+        f"\n\n{info['description']}"
     )
     return profiled

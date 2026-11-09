@@ -11,6 +11,7 @@ from _profile import (
     environment_banner,
     link_citations,
     profile,
+    try_it_out_switches,
 )
 from tests.fixtures.fxtr_openapi import QA_BASE_URL
 
@@ -111,6 +112,40 @@ class TestEnvironmentBanner:
         standalone = environment_banner(effective_base_url(spec, None), "QA")
         profiled = profile(spec, base_url=None, label="QA")
         assert profiled["info"]["description"].startswith(standalone)
+
+
+class TestTryItOutSwitches:
+    @pytest.mark.parametrize(
+        ("environ", "expected"),
+        [
+            ({}, (False, False)),
+            ({"XCORE_TRY_IT_OUT": "true"}, (True, False)),
+            ({"XCORE_TRY_IT_OUT": " TRUE "}, (True, False)),
+            ({"XCORE_TRY_IT_OUT": "yes"}, (False, False)),
+            ({"XCORE_TRY_IT_OUT_WRITES": "true"}, (False, False)),
+            (
+                {"XCORE_TRY_IT_OUT": "true", "XCORE_TRY_IT_OUT_WRITES": "true"},
+                (True, True),
+            ),
+        ],
+    )
+    def test_switches(
+        self, environ: dict[str, str], expected: tuple[bool, bool]
+    ) -> None:
+        assert try_it_out_switches(environ) == expected
+
+
+class TestWritesLiveBanner:
+    def test_the_banner_warns_when_writes_are_live(self) -> None:
+        banner = environment_banner("https://x", "QA", writes_live=True)
+        assert "changes data" in banner
+
+    def test_the_banner_is_silent_about_writes_by_default(self) -> None:
+        assert "changes data" not in environment_banner("https://x", "QA")
+
+    def test_profile_passes_the_warning_to_the_console(self) -> None:
+        profiled = profile(minimal_spec(), base_url=None, label="QA", writes_live=True)
+        assert "changes data" in profiled["info"]["description"]
 
 
 class TestProfileServers:

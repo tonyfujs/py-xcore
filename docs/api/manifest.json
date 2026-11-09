@@ -24,26 +24,29 @@
     }
   },
   "files": {
+    "requirements.txt": {
+      "checksum": "5884a53ebd31ce7dc5aef15bd9c797b9"
+    },
     ".python-version": {
       "checksum": "c0479ff484dacd51dc5ba0461b16b9bf"
     },
     "DEVIATIONS.md": {
-      "checksum": "a1855672d1840d5d0f68f033e7de5e19"
+      "checksum": "56ab96ee4ce6addf91c55c9a1833fd25"
     },
     "README.md": {
-      "checksum": "9c82abbcdc866978b39c793ea658de03"
+      "checksum": "b17e615274479aab07a0262a357bba08"
     },
     "_manifest.py": {
-      "checksum": "6892f9159dcc712c46f0e4714dd250ed"
+      "checksum": "8844f4eb5c303ca669234db388e88331"
     },
     "_profile.py": {
-      "checksum": "807b8125b4b990b4c1efb2610a19e2bc"
+      "checksum": "79f2e9bbb6bf2b329ec75f714183c21b"
     },
     "_quarto.yml": {
       "checksum": "a91f5450b61967295cd490e01dcf87b8"
     },
     "_render.py": {
-      "checksum": "85d153a00fc808213f22c6279f1ee7a9"
+      "checksum": "050b9b0b4eb6939e4df9373f60042982"
     },
     "_sri.py": {
       "checksum": "d591660cc8bcc0277451460b1d6ec12a"
@@ -52,7 +55,7 @@
       "checksum": "1d01bd2a66606cc62bc5fd40334b1ca3"
     },
     "deviations.qmd": {
-      "checksum": "9dd2f45cdcd2399aff3eaa0dadedca3b"
+      "checksum": "23d27c34405bcf40c88fa75b3f5920f0"
     },
     "examples/availability-empty.json": {
       "checksum": "ec5579434a3371ea5a5db65b3c61c1a2"
@@ -97,19 +100,19 @@
       "checksum": "c0f3a15f8cdeb9730056889653bb0dc4"
     },
     "index.qmd": {
-      "checksum": "1156043530acc7a19f44b283b5348c12"
+      "checksum": "036cdb642e6aad9d32eaef53e6b13b9a"
     },
     "insomnia/py-xcore-deviations.insomnia_v4.json": {
-      "checksum": "99c791ba0ddb75b86493a94d89c03c17"
+      "checksum": "8c437189089c4b27e5b9f0a2b0d523da"
     },
     "openapi.yaml": {
-      "checksum": "2555a0364986c70e9a36c130984f5ed9"
+      "checksum": "170ea3acf31dfd592b6fe1554ad92c99"
+    },
+    "postman/py-xcore-deviations.postman_collection.json": {
+      "checksum": "1350e859c1f33b2f5f810ff050c976ce"
     },
     "probes.yaml": {
-      "checksum": "b00165bdbb2ba8999a161e646147e306"
-    },
-    "requirements.txt": {
-      "checksum": "5884a53ebd31ce7dc5aef15bd9c797b9"
+      "checksum": "bdf063cadbaff66ba63351393b64abbe"
     },
     "schemas/PROVENANCE.md": {
       "checksum": "5a55b822b5d28b80e27b91c88a0fd7bf"
@@ -121,7 +124,16 @@
       "checksum": "0b60b20fd10e8f7e4afcd61a5598a761"
     },
     "viewer/index.html": {
-      "checksum": "cc0a7d0dd1015b9969d1a7265ffa158f"
+      "checksum": "753e8d9d18602feda1fe441ca6597a90"
+    },
+    "examples/publish/bearer-failure-response.txt": {
+      "checksum": "dc941514bc281bac9ea561aa9433c0fc"
+    },
+    "examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json": {
+      "checksum": "dc0b0359633e2afceefd1f11578f83f9"
+    },
+    "examples/publish/write-unauthorized-response.json": {
+      "checksum": "6beba43f75111faeb2f4f15e3063e515"
     }
   }
 }

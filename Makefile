@@ -12,9 +12,10 @@
 # module entry point, so those two keep their console scripts.
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint fmt typecheck test cov openapi contract docs docs-preview \
-        api-site api-site-preview api-manifest api-manifest-check \
-        api-sri api-sri-check \
+.PHONY: help install lint fmt typecheck test cov openapi contract contract-write \
+        docs docs-preview api-site api-site-preview api-manifest api-manifest-check \
+        api-manifest-files api-sri api-sri-check api-docs insomnia postman api-probe \
+        api-probe-writes api-probe-cleanup \
         audit release-dry check
 
 help: ## Show this help
@@ -59,7 +60,12 @@ openapi: ## Validate the OpenAPI description in docs/api (offline)
 # Deliberately NOT part of `check`: it needs the network, and the default test
 # lane is offline by contract (see .claude/rules/testing-conventions.md).
 contract: ## Replay every documented request against the live QA service (needs network)
-	uv run --group spec python -m pytest -m integration -v
+	uv run --group spec python -m pytest -m "integration and not writes" -v
+
+# Not part of `check` either, and never run by `contract`: it sends writes to QA,
+# in the sandbox agency only, and skips unless XCORE_TOKEN is set in your shell.
+contract-write: ## Replay the write contract against QA, in the sandbox agency only (needs XCORE_TOKEN)
+	uv run --group spec python -m pytest -m "integration and writes" -v
 
 # Browse the as-built description and fire requests at the service from it.
 # Swagger UI's dist is fetched on first run and cached under
@@ -77,6 +83,36 @@ api-docs: ## Browse docs/api/openapi.yaml in Swagger UI (fetches assets once)
 # it drifts from this output.
 insomnia: ## Regenerate the Insomnia collection for the deviation register
 	uv run --group spec python scripts/build_insomnia.py
+
+# The same requests and test scripts as a Postman Collection v2.1 file, for
+# whoever uses Postman. Offline; tests/test_postman_collection.py fails if the
+# committed file drifts from this output.
+postman: ## Regenerate the Postman collection for the deviation register
+	uv run --group spec python scripts/build_postman.py
+
+# Replays every request in docs/api/probes.yaml against the live QA service
+# through curl, then renders the developer issue report from the results:
+#   docs/testing/reports/xcore-api-results-<date>.json   (the evidence)
+#   docs/testing/reports/xcore-api-issues-<date>.md      (the report)
+# Needs the network and about four minutes, so it is deliberately NOT part of
+# `check`. Full response bodies land in .probe-evidence/ (gitignored).
+api-probe: ## Probe the live QA service and write the developer issue report (needs network)
+	uv run --group spec python scripts/run_api_probes.py run
+	uv run --group spec python scripts/run_api_probes.py report
+
+# The same run, plus every write and authenticated probe. Needs XCORE_TOKEN in
+# your shell (never in a file here). Writes go only to the sandbox agency in
+# probes.yaml's environment, each probe tears down after itself, and the token
+# is redacted from everything written. Files get a -writes suffix, so a
+# read-only run the same day keeps its own.
+api-probe-writes: ## Probe QA including writes in the sandbox agency (needs XCORE_TOKEN, network)
+	uv run --group spec python scripts/run_api_probes.py run --writes
+	uv run --group spec python scripts/run_api_probes.py report --writes
+
+# Deletes every structure left under the sandbox agency, in reference order --
+# for when a writes run was interrupted before its teardown. Safe to repeat.
+api-probe-cleanup: ## Delete anything write probes left in the sandbox agency (needs XCORE_TOKEN)
+	uv run --group spec python scripts/run_api_probes.py cleanup
 
 # great-docs has no `python -m` entry point (its CLI is a bare click group with
 # no __main__), and neither has quarto, which great-docs shells out to. Both
@@ -113,6 +149,12 @@ api-manifest: ## Regenerate docs/api/manifest.json — required after ANY docs/a
 # behind after a removal. Offline, so it runs on every pull request.
 api-manifest-check: ## Check docs/api/manifest.json is current (offline)
 	uv run python docs/api/_manifest.py
+
+# Reconciles manifest.json's file map with docs/api/ without rsconnect, keeping
+# the deployment metadata rsconnect recorded. Use it where rsconnect records the
+# wrong Python or locale (see CLAUDE.md). Refuses a CRLF working copy.
+api-manifest-files: ## Refresh only docs/api/manifest.json's file map (no rsconnect)
+	uv run python docs/api/_manifest.py --update
 
 # The published console loads Swagger UI from a CDN, pinned by version and
 # verified by a committed subresource-integrity digest. Both targets need

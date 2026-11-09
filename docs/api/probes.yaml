@@ -1,38 +1,188 @@
 # Executable probes for the deviation register.
 #
-# One entry per `### D-nn` heading in DEVIATIONS.md. scripts/build_insomnia.py
-# turns this into docs/api/insomnia/py-xcore-deviations.insomnia_v4.json, and
-# tests/test_insomnia_collection.py fails if an id here and an id there ever
-# disagree.
+# One entry per `### D-nn` heading in DEVIATIONS.md. Three tools read this file,
+# all through scripts/_probe_manifest.py, so they cannot disagree about it:
+#
+#   scripts/build_insomnia.py  -> docs/api/insomnia/py-xcore-deviations.insomnia_v4.json
+#   scripts/build_postman.py   -> docs/api/postman/py-xcore-deviations.postman_collection.json
+#   scripts/run_api_probes.py  -> docs/testing/reports/xcore-api-{results,issues}-<date>.*
+#
+# tests/test_insomnia_collection.py fails if an id here and an id in the register
+# ever disagree, or if a block uses a predicate outside the vocabulary.
 #
 # Titles and severities are deliberately ABSENT: they are read out of
 # DEVIATIONS.md at build time, so they cannot drift from the register.
 #
 # Request keys:
-#   name     required, shown in Insomnia. Prefix "control —" for the request
-#            that behaves correctly, "deviation —" for the one that does not.
-#   path     required, appended to base_url. {flow} and {agency} expand.
-#   query    optional mapping of query parameter -> value.
-#   method   optional, default GET.
-#   headers  optional mapping.
-#   padding  optional {param, length}, to build an over-long URI.
-#   expect   required, the observed result. This is what you check against.
+#   name      required. Prefix "control —" for the request that behaves
+#             correctly, "deviation —" for the one that does not.
+#   path      required, appended to base_url. {flow}, {labor}, ... expand.
+#   query     optional mapping of query parameter -> value, sent VERBATIM (a
+#             value that must arrive encoded, like %2B, is written encoded).
+#   method    optional, default GET. GET, HEAD, OPTIONS, and the writes POST,
+#             PUT, PATCH, DELETE. A write is sent only by `make
+#             api-probe-writes`, with XCORE_TOKEN, and only when every agency
+#             it names is {sandbox} (scripts/_sandbox.py refuses anything else).
+#   body      optional; a file in docs/api/examples/publish/, sent as the body.
+#             {name} placeholders inside it expand like the path's. It needs
+#             a Content-Type in `headers`; the runner refuses to start without
+#             one. Printed commands read the committed file, so {sandbox} must
+#             be replaced by hand there.
+#   auth      optional; `bearer` sends Authorization: Bearer <XCORE_TOKEN>,
+#             shown as `Bearer ***` everywhere it is printed or committed.
+#   headers   optional mapping.
+#   padding   optional {param, length}, to build an over-long URI.
+#   fresh     optional; never serve this request from the runner's cache.
+#   expect    required, one human-readable line: the observed result.
+#   observed  required. What the service does TODAY (the drift lane): if this
+#             stops holding, the register is stale.
+#   standard  required. What SDMX (or HTTP) requires (the conformance lane):
+#             `basis` is normative | extension | recommended | none, `rule` is
+#             the assertion's name in Insomnia/Postman. A control's standard
+#             holds today; a deviation's fails, and is the definition of done.
 #
-# Probe keys: `id`, optional `requests`, optional `note`. A probe with no
-# requests is one whose evidence cannot be a single call; its note says what to
-# do instead.
+# Predicates (scripts/_probe_manifest.py has both implementations):
+#   status, content_type ("absent" allowed), body_empty, json_valid,
+#   message_matches (regex), observations / series / datasets (int or
+#   {min, max}), observations_per_dataset, observation_attributes, measures,
+#   data_shape (structures | structure), action, header ({name: absent |
+#   present | ~regex | substring}), json_path ([{path, equals | exists |
+#   length | contains}]), csv_distinct ({column: n}).
 #
-# WARNING: every generated request sets settingEncodeUrl=false. The service
-# validates path segments BEFORE percent-decoding (D-04), so letting Insomnia
-# encode `*`, `,` or `[` would silently change what is being tested.
+# Probe keys: `id`, `report` (what the developer report says: summary,
+# requires, refs, impact, fix), `requests`, optional `note`, and optional
+# `setup` / `teardown`: request lists run before and after `requests`
+# (teardown always, even after a failure). Each entry needs `name`, `path`,
+# `method` and the expected `status` (one, or a list), takes `body`, `auth`
+# and `headers`, and carries no observed/standard block -- it is scaffolding,
+# not evidence. A probe that needs a token is reported "skipped (needs token)"
+# by `make api-probe`.
+# Sandbox fixtures must be self-contained: the guard refuses any write whose
+# body references an agency other than {sandbox} (e.g. `SDMX:CL_FREQ`). The
+# runner checks these rules before it sends anything, and refuses to start if
+# one is broken.
+#
+# WARNING: every generated request disables URL encoding. The service
+# validates path segments BEFORE percent-decoding (D-04), so letting a client
+# encode `*`, `,` or `[` silently changes what is being tested.
+
+# The framing of the developer report (scripts/_probe_report.py). Everything
+# per-issue comes from each probe's own `report:` block; this is only what
+# spans issues.
+report:
+  title: xcore SDMX API — issue report
+  audience: the xcore service team
+  intro: >-
+    This report lists every defect found in the xcore SDMX dissemination service
+    (QA instance), measured against SDMX 3.0 — SDMX-REST v2.0.0 and SDMX-JSON
+    2.0.0 — and, where the standard is silent or post-dates the service, against
+    HTTP and SDMX-REST 2.2. Each issue has the exact curl commands that
+    reproduce it, the result this run observed, the rule it breaks with a link
+    to the standard, its impact and a suggested fix. The same requests are in
+    the Insomnia and Postman collections, where each one carries a test of what
+    SDMX requires: a deviation's test fails today and passes once it is fixed.
+  balance: >-
+    The core of the service works. Well-formed single-dataflow queries return
+    the right data: pages reassemble the unpaged result exactly, CSV and JSON
+    carry the same values, flat and time-series packaging agree, `c[...]`
+    filters return exactly the rows they select, and availability counts match
+    the data. The problems are at the edges — but seven of them return wrong or
+    incomplete data with a `200`, which no client can detect.
+  themes:
+    - title: Silent data loss — fix first
+      ids: [D-54, D-11, D-12, D-13, D-14, D-08, D-24]
+      text: >-
+        These answer a well-formed `200` with wrong or incomplete data. D-54 is
+        new and the most severe: any query spanning several dataflows truncates
+        every data set to the size of the first dataflow.
+    - title: The error model
+      ids: [D-21, D-33, D-28, D-22, D-19, D-31, D-34]
+      text: >-
+        No error response is an SDMX-JSON error message (`errors[]` with a
+        numeric `code`); some bodies are not JSON at all, some are empty, and
+        status codes are used inconsistently (`406` for bad parameters, `501`
+        for bad enum values, `206` for empty results). A single error-handling
+        middleware that always emits `{"errors":[{"code":…,"title":…}]}` with the
+        right status would close most of this group.
+    - title: Request parsing and validation
+      ids: [D-04, D-23, D-13, D-08, D-09, D-11, D-12, D-14, D-18, D-29, D-56, D-50, D-15]
+      text: >-
+        Path segments are matched before percent-decoding, `+` in the query is
+        form-decoded to a space, and unknown values — components, parameters,
+        attribute keywords, key parts, union members — are ignored or treated
+        as "none" instead of being rejected. Validating every input against the
+        DSD and the parameter vocabularies, and answering `400` otherwise, fixes
+        the class.
+    - title: Media types and HTTP semantics
+      ids: [D-25, D-26, D-27, D-46, D-47, D-44, D-45, D-37]
+      text: >-
+        `Content-Type` is set by whichever handler runs, not by negotiation;
+        `HEAD` and `OPTIONS` are not routed through the `GET` handlers; and
+        caching validators change on every request.
+    - title: Payload conformance
+      ids: [D-18, D-49, D-52, D-60, D-61, D-58, D-59, D-40, D-42, D-32, D-36, D-38, D-39, D-41, D-43, D-53]
+      text: >-
+        Five kinds of response fail SDMX-JSON 2.0.0 schema validation outright
+        (D-18, D-49, D-52, D-60, D-61). The rest pass only because 2.0.0 leaves
+        objects open, and will fail SDMX-JSON 2.1 validation.
+    - title: Gateway
+      ids: [D-55]
+      text: >-
+        The Cloudflare WAF answers some valid SDMX wildcard URLs itself, with an
+        HTML `403`. This is an infrastructure fix, not an application one.
+    - title: Publishing
+      ids: [D-62, D-63, D-64]
+      text: >-
+        No authenticated request has ever succeeded: any bearer token, valid or
+        not, makes the service answer `500`, and the gateway blocks `PUT`,
+        `PATCH` and `DELETE` before they reach it. Until D-62 and D-63 are
+        fixed, structure maintenance can be neither used nor tested.
+  changes: >-
+    Since the deviation register was last verified (2026-09): QA gained two
+    WB.DEC dataflows, which exposed eight new defects (D-54 to D-61), turned
+    D-11's weak evidence into a proof, and showed D-05, D-08 and D-13 recur on
+    the new data. A Cloudflare edge now fronts the service: it blocks some
+    wildcard queries (D-55), changed the URL-length limit (D-34, now about
+    7 900 characters) and stopped gzip on `/structure` (OBS-01). Two earlier
+    claims were withdrawn after checking the normative text — D-20 (`400` for an
+    unknown resource is what SDMX specifies) and the `+` half of D-04 (no
+    artefact on QA is final). No previously registered defect has been fixed.
+    On 2026-11-09 the first write probes, confined to the sandbox agency
+    `PYXCORE_TEST`, found three more (D-62 to D-64) and created nothing.
+  asks:
+    - A fix for D-62 (any bearer token is answered `500`) and a WAF exemption for `PUT` and `DELETE` under `/structure` (D-63), so that structure maintenance can be tested in the sandbox agency `PYXCORE_TEST`.
+    - A QA dataflow with revised observations (two or more disseminations), so `includeHistory` and `updatedAfter` revisions can be tested.
+    - A dataflow with a series-level attribute, so `attributes=series` can be tested.
+    - Access to a production or production-like instance — the QA data is test data, so D-53 and D-60 may be seed-data artefacts.
+    - Cloudflare firewall events for the `CF-RAY` ids quoted under D-55 and D-63.
 
 environment:
   base_url: https://idpms-qa.worldbank.org/disseminate/sdmx
   agency: TN1
   flow: TN1/MILLED_RICE/1.0
+  # Added to QA after the register was first written (re-probed 2026-10-19).
+  # ~11.8 k observations: small enough to fetch whole.
+  labor: WB.DEC/DF_WDI_LABOR/1.0
+  # ~3.08 M observations. NEVER query it without a key, a c[...] filter or a
+  # limit -- scripts/run_api_probes.py refuses to, and so should you.
+  population: WB.DEC/DF_WDI_POPULATION/1.0
+  # The agency write probes create, change and delete artefacts under. Every
+  # write must name it and nothing else, and it may never be TN1, WB.DEC or
+  # SDMX. `make api-probe-cleanup` deletes anything left under it.
+  sandbox: PYXCORE_TEST
 
-# The 13 cases from tests/test_openapi_contract.py::LIVE_CASES. Run these first:
-# if they fail you cannot reach the service, and nothing below means anything.
+# API-GATE-01. The first request of every run: if it does not return 200 with
+# this text in the body, the service is unreachable from here (off the World
+# Bank network every path returns 404) and nothing else is meaningful.
+gate:
+  name: gate — the service is reachable
+  path: /structure/dataflow/{flow}
+  contains: MILLED_RICE
+  expect: 200, a body containing MILLED_RICE
+
+# The 13 cases from tests/test_openapi_contract.py::LIVE_CASES. Run these first.
+# `observed` is the documented as-built behaviour, so a baseline failure is a
+# regression to report, not a register update.
 baseline:
   - name: data-flat
     path: /data/dataflow/{flow}
@@ -42,86 +192,181 @@ baseline:
       dimensionAtObservation: AllDimensions
       limit: "100"
     expect: 200 or 206, application/json, 97 observations
+    observed: {status: [200, 206], content_type: application/json, observations: 97}
+    standard: {basis: none}
   - name: data-series
     path: /data/dataflow/{flow}
     query:
       dimensionAtObservation: TIME_PERIOD
     expect: 200 or 206, application/json, 26 series
+    observed: {status: [200, 206], content_type: application/json, series: 26}
+    standard: {basis: none}
   - name: data-empty
     path: /data/dataflow/{flow}/BOGUSCODE.TONES.A
     expect: 200 or 206, application/json, 0 observations
+    observed: {status: [200, 206], content_type: application/json, observations: 0}
+    standard: {basis: none}
   - name: data-csv
     path: /data/dataflow/{flow}
     query:
       format: csv
-    expect: 200, application/vnd.sdmx.data+csv, 10302 bytes
+    expect: 200, application/vnd.sdmx.data+csv, 97 rows
+    observed: {status: 200, content_type: application/vnd.sdmx.data+csv, observations: 97}
+    standard: {basis: none}
   - name: structure-dataflow
     path: /structure/dataflow/{flow}
     expect: 200, application/vnd.sdmx.structure+json
+    observed: {status: 200, content_type: application/vnd.sdmx.structure+json}
+    standard: {basis: none}
   - name: structure-datastructure
     path: /structure/datastructure/{flow}
     expect: 200, application/vnd.sdmx.structure+json
+    observed: {status: 200, content_type: application/vnd.sdmx.structure+json}
+    standard: {basis: none}
   - name: structure-references-all
     path: /structure/dataflow/{flow}
     query:
       references: all
     expect: 200, application/vnd.sdmx.structure+json, ~90 KB
+    observed: {status: 200, content_type: application/vnd.sdmx.structure+json}
+    standard: {basis: none}
   - name: availability
     path: /availability/dataflow/{flow}
     expect: 200, application/json, data.dataConstraints[]
+    observed: {status: 200, content_type: application/json, json_path: [{path: data.dataConstraints, length: 1}]}
+    standard: {basis: none}
   - name: availability-by-component
     path: /availability/dataflow/{flow}/*.*.*/REF_AREA
-    expect: 200, application/json, 26 REF_AREA values
+    expect: 200, application/json, 26 REF_AREA values (blocked by the WAF since 2026-10 — D-55)
+    observed: {status: 200, content_type: application/json}
+    standard: {basis: none}
   - name: metadata-alias
     path: /metadata/dataflow/{flow}
     expect: 200, application/json, identical to the availability response
+    observed: {status: 200, content_type: application/json}
+    standard: {basis: none}
   - name: schema-501
     path: /schema/dataflow/{flow}
     expect: 501, application/json
+    observed: {status: 501, content_type: application/json}
+    standard: {basis: none}
   - name: not-found
     path: /data/dataflow/{agency}/NOPE/1.0
     expect: 404, application/json
+    observed: {status: 404, content_type: application/json}
+    standard: {basis: none}
   - name: registration-400
     path: /registration/id/1
     expect: 400, application/json
+    observed: {status: 400, content_type: application/json}
+    standard: {basis: none}
 
 probes:
   # ------------------------------------------------------------------
   # Section A — unimplemented surface
   # ------------------------------------------------------------------
   - id: D-01
+    report:
+      summary: >-
+        Every `/schema` request returns `501 {"message":"schema query not yet
+        implemented!"}`. No validation rules for a dataflow, DSD or provision
+        agreement can be obtained from the service.
+      requires: >-
+        SDMX-REST defines `/schema/{context}/{agencyID}/{resourceID}/{version}`
+        to return the schema (the validation rules) that apply in a context.
+        `501` is the sanctioned answer for an interface that is not yet
+        implemented, so this is a gap in coverage rather than a violation.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/schema.md
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+      impact: >-
+        Clients cannot validate data against the service's own constraints
+        before submission or after retrieval.
+      fix: Implement `/schema` for the `dataflow` context at least.
     requests:
       - name: deviation — /schema is not implemented
         path: /schema/dataflow/{flow}
         expect: '501 {"message":"schema query not yet implemented!"}'
+        observed: {status: 501, message_matches: "schema query not yet implemented"}
+        standard: {basis: recommended, rule: "/schema returns the schema for the context", status: 200}
     note: |
       An honest 501, unlike D-22 which uses 501 for a plain bad enum value.
       No validation rules are obtainable by any route.
 
   - id: D-02
+    report:
+      summary: >-
+        `/metadata/dataflow/{agency}/{id}/{version}` — a path shape SDMX does not
+        define — returns `200` with a data **constraint** that is identical to
+        the `/availability` answer (once the per-request `meta` block is
+        removed). It never returns reference metadata.
+      requires: >-
+        The `/metadata` resource returns reference metadata (`metadataSets`)
+        through three path shapes: `/metadata/metadataset/…`,
+        `/metadata/metadataflow/…` and `/metadata/structure/…`. A query that
+        does not comply with the REST API is a `400`.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/metadata.md
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+      impact: >-
+        A client asking for metadata receives a well-formed `200` that answers a
+        different question. Nothing in the response signals the substitution.
+      fix: >-
+        Remove the alias (answer `400`), and route `/metadata/structure/…` and
+        `/metadata/metadataflow/…` to a reference-metadata implementation, or
+        `501` until one exists (see D-03).
     requests:
       - name: control — /availability
         path: /availability/dataflow/{flow}
         expect: 200, data.dataConstraints[]
+        observed: {status: 200, json_path: [{path: data.dataConstraints, length: 1}]}
+        standard: {basis: normative, rule: "/availability returns a data constraint", status: 200, json_path: [{path: data.dataConstraints, length: 1}]}
       - name: deviation — /metadata returns the same thing
         path: /metadata/dataflow/{flow}
-        expect: 200, data.dataConstraints[] — byte-identical after removing meta
+        expect: 200, data.dataConstraints[] — identical to /availability after removing meta
+        observed: {status: 200, json_path: [{path: data.dataConstraints, length: 1}]}
+        standard: {basis: normative, rule: "a non-standard /metadata path is rejected, not answered with a constraint", status: [400, 404]}
     note: |
       Compare the two `data` blocks: they are identical. /metadata is an
       undocumented alias of /availability, so reference metadata
       (data.metadataSets) is not obtainable by any route.
 
   - id: D-03
+    report:
+      summary: >-
+        The three standard `/metadata` path shapes all return `501` with the
+        message `'context' param must be one or many of ['datastructure',
+        'dataflow', 'provisionagreement', '*']` — the router reads the second
+        path segment as a data `{context}`, so the message describes a
+        different resource.
+      requires: >-
+        `/metadata/metadataset/{providerID}/{metadatasetID}/{version}`,
+        `/metadata/metadataflow/{flowAgencyID}/{flowID}/{flowVersion}/{providerRef}`
+        and `/metadata/structure/{artefactType}/{agencyID}/{resourceID}/{version}`.
+        `501` is acceptable for an unimplemented interface, but not with an
+        error that misdescribes the request.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/metadata.md
+      impact: No reference metadata is obtainable; the error misleads whoever debugs it.
+      fix: >-
+        Route the three shapes. Until reference metadata exists, answer `501`
+        with a message that says so.
     requests:
       - name: deviation — /metadata/structure/... is unroutable
         path: /metadata/structure/dataflow/{flow}
         expect: "501 — segment 2 is parsed as {context}"
+        observed: {status: 501, message_matches: "'context' param must be"}
+        standard: {basis: recommended, rule: "/metadata/structure/... is routed (200, 204 or 404)", status: [200, 204, 404]}
       - name: deviation — /metadata/metadataflow/... is unroutable
         path: /metadata/metadataflow/{agency}/MILLED_RICE/1.0/TN1
         expect: 501
+        observed: {status: 501, message_matches: "'context' param must be"}
+        standard: {basis: recommended, rule: "/metadata/metadataflow/... is routed (200, 204 or 404)", status: [200, 204, 404]}
       - name: deviation — /metadata/metadataset/... is unroutable
         path: /metadata/metadataset/TN1/MILLED_RICE/1.0
         expect: 501
+        observed: {status: 501, message_matches: "'context' param must be"}
+        standard: {basis: recommended, rule: "/metadata/metadataset/... is routed (200, 204 or 404)", status: [200, 204, 404]}
     note: |
       All three normative /metadata shapes collide with the vendor alias in
       D-02, which claims segment 2 as {context}.
@@ -130,431 +375,783 @@ probes:
   # Section B — path and grammar
   # ------------------------------------------------------------------
   - id: D-04
+    report:
+      summary: >-
+        The version and key path segments are validated **before**
+        percent-decoding. `%2B` in the version is rejected as `Invalid SemVer
+        Range: %2B`; `%2A.%2A.%2A` and `ASIKHM001%2CASIKHM002.TONES.A` in the key
+        return `200` with **zero** observations, where the raw `*.*.*` and
+        `ASIKHM001,ASIKHM002.TONES.A` return 97 and 7. A stored legacy version
+        `1.0` is not found as `1.0.0`.
+      requires: >-
+        RFC 3986 lets a server treat a percent-encoded reserved character
+        (`*`, `,`, `+` are sub-delimiters) differently from the raw one, so this
+        is **not** a standards violation. It is an interoperability hazard:
+        widely used SDMX clients (pysdmx's `RestService`) percent-encode these
+        characters unconditionally. Note that `+` (latest **stable**) returning
+        `404` is correct today — every artefact on QA reports `isFinal: false`.
+      refs:
+        - https://www.rfc-editor.org/rfc/rfc3986#section-2.2
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/structures.md
+      impact: >-
+        A client that encodes the path gets an empty dataset with a `200`, which
+        is indistinguishable from "no data". The SemVer wording in the version
+        errors exposes an implementation detail, not SDMX syntax.
+      fix: >-
+        Percent-decode path segments before parsing them (Express already
+        decodes `req.params`; the raw `req.path` appears to be parsed instead).
+        Optionally treat `X.Y` and `X.Y.0` as the same legacy version.
     requests:
       - name: control — version 1.0
         path: /data/dataflow/{agency}/MILLED_RICE/1.0
-        expect: 200
-      - name: control — version * resolves latest
+        expect: 200, 97 observations
+        observed: {status: 200, observations: 97}
+        standard: {basis: normative, rule: "an explicit version resolves", status: 200, observations: 97}
+      - name: control — version * resolves every version
         path: /data/dataflow/{agency}/MILLED_RICE/*
-        expect: 200
+        expect: 200, 97 observations
+        observed: {status: 200, observations: 97}
+        standard: {basis: normative, rule: "the * version wildcard resolves", status: 200, observations: 97}
+      - name: control — version ~ resolves the latest of any status
+        path: /data/dataflow/{agency}/MILLED_RICE/~
+        expect: 200, 97 observations
+        observed: {status: 200, observations: 97}
+        standard: {basis: normative, rule: "the ~ version operator resolves", status: 200, observations: 97}
+      - name: control — version + finds no stable version, correctly
+        path: /structure/dataflow/{agency}/MILLED_RICE/+
+        expect: 404 — correct, because the only version reports isFinal false
+        observed: {status: 404}
+        standard: {basis: normative, rule: "+ (latest stable) finds nothing when no version is final", status: [404, 204]}
       - name: deviation — version 1.0.0 is not normalised to 1.0
         path: /data/dataflow/{agency}/MILLED_RICE/1.0.0
-        expect: 404
-      - name: deviation — version + (SDMX "latest stable") resolves to nothing
-        path: /data/dataflow/{agency}/MILLED_RICE/+
-        expect: 404
-      - name: deviation — version ~1.0.0 is rejected as a SemVer range
-        path: /data/dataflow/{agency}/MILLED_RICE/~1.0.0
-        expect: '400 {"message":"Invalid SemVer Range: ~1.0.0"}'
+        expect: '404'
+        observed: {status: 404}
+        standard: {basis: recommended, rule: "the legacy version 1.0 is also found as 1.0.0", status: 200}
       - name: deviation — %2B is validated before decoding, and echoed encoded
         path: /data/dataflow/{agency}/MILLED_RICE/%2B
         expect: '400 {"message":"Invalid SemVer Range: %2B"}'
+        observed: {status: 400, message_matches: "Invalid SemVer Range: %2B"}
+        standard: {basis: recommended, rule: "an encoded + is decoded and treated as the + operator", status: [404, 204]}
       - name: control — raw key *.*.* returns everything
         path: /data/dataflow/{flow}/*.*.*
         expect: 200, 97 observations
+        observed: {status: 200, observations: 97}
+        standard: {basis: normative, rule: "a wildcarded key returns every series", status: 200, observations: 97}
       - name: deviation — encoded key %2A.%2A.%2A silently returns nothing
         path: /data/dataflow/{flow}/%2A.%2A.%2A
         expect: 200, 0 observations — no error, just no data
+        observed: {status: 200, observations: 0}
+        standard: {basis: recommended, rule: "an encoded key is decoded before matching", observations: 97}
       - name: control — raw comma union
         path: /data/dataflow/{flow}/ASIKHM001,ASIKHM002.TONES.A
         expect: 200, 7 observations
+        observed: {status: 200, observations: 7}
+        standard: {basis: normative, rule: "a comma OR in the key selects both codes", status: 200, observations: 7}
       - name: deviation — encoded comma union returns nothing
         path: /data/dataflow/{flow}/ASIKHM001%2CASIKHM002.TONES.A
         expect: 200, 0 observations
+        observed: {status: 200, observations: 0}
+        standard: {basis: recommended, rule: "an encoded comma in the key is decoded before matching", observations: 7}
     note: |
       Never percent-encode any path segment. The version segment is treated as
       a SemVer range and the key segment is matched before decoding — and the
       key failure is SILENT, returning 200 with zero rows.
 
-      pysdmx's RestService percent-encodes unconditionally, which is why
-      py_xcore does not delegate URL building to it.
+      `+` returning 404 is CORRECT on QA today: every dataflow reports
+      isFinal false, so no "latest stable" version exists. An earlier revision
+      of the register counted it as a deviation.
 
   - id: D-05
+    report:
+      summary: >-
+        An item query resolves only top-level items. `/structure/codelist/SDMX/CL_OCCUPATION/1.0/OC1`
+        returns the code, but its child `OC11` and grandchild `OC1111` return
+        `404`, although the full codelist lists them. A comma list `OC1,OC11`
+        returns `200` with `OC1` only — the child is dropped silently. Same on
+        `TN1:CL_PROVINCES` (`ASIKHM` resolves, `ASIKHM001` does not).
+      requires: >-
+        `/structure/{itemSchemeType}/{agencyID}/{resourceID}/{version}/{itemID}`
+        returns the item(s) with that id, wherever they sit in a hierarchy; ids
+        may be comma-separated.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/structures.md
+      impact: >-
+        Item lookup is unusable on any hierarchical codelist: 609 of the 619
+        codes of `CL_OCCUPATION` and 25 of the 26 of `CL_PROVINCES` are children.
+      fix: Match `itemID` against every item of the scheme, not only those without a parent.
     requests:
       - name: control — the codelist proves both codes exist
-        path: /structure/codelist/SDMX/CL1/1.0.0
+        path: /structure/codelist/SDMX/CL_OCCUPATION/1.0
         query:
           detail: full
-        expect: 200, contains code A (no parent) and code B (parent = A)
-      - name: control — parentless item resolves
-        path: /structure/codelist/SDMX/CL1/1.0.0/A
-        expect: 200
-      - name: deviation — child item does not resolve
-        path: /structure/codelist/SDMX/CL1/1.0.0/B
-        expect: 404, although the codelist above proves B exists
+        expect: 200, contains OC1 (no parent) and OC11 (parent OC1)
+        observed: {status: 200, json_path: [{path: "data.codelists[0].codes[0].id", equals: OC1}]}
+        standard: {basis: normative, rule: "the codelist resolves with every code", status: 200, json_path: [{path: "data.codelists[0].codes[0].id", equals: OC1}]}
+      - name: control — a top-level item resolves
+        path: /structure/codelist/SDMX/CL_OCCUPATION/1.0/OC1
+        expect: 200, one code
+        observed: {status: 200, json_path: [{path: "data.codelists[0].codes", length: 1}]}
+        standard: {basis: normative, rule: "a top-level item resolves", status: 200, json_path: [{path: "data.codelists[0].codes", length: 1}]}
+      - name: deviation — a child item does not resolve
+        path: /structure/codelist/SDMX/CL_OCCUPATION/1.0/OC11
+        expect: 404, although the codelist above proves OC11 exists
+        observed: {status: 404}
+        standard: {basis: normative, rule: "a child item resolves by id", status: 200, json_path: [{path: "data.codelists[0].codes[0].id", equals: OC11}]}
+      - name: deviation — a grandchild item does not resolve
+        path: /structure/codelist/SDMX/CL_OCCUPATION/1.0/OC1111
+        expect: '404'
+        observed: {status: 404}
+        standard: {basis: normative, rule: "a grandchild item resolves by id", status: 200}
+      - name: deviation — a comma list silently drops the child
+        path: /structure/codelist/SDMX/CL_OCCUPATION/1.0/OC1,OC11
+        expect: 200 with only OC1
+        observed: {status: 200, json_path: [{path: "data.codelists[0].codes", length: 1}]}
+        standard: {basis: normative, rule: "a comma list of items returns all of them", json_path: [{path: "data.codelists[0].codes", length: 2}]}
+      - name: deviation — the same on TN1:CL_PROVINCES
+        path: /structure/codelist/TN1/CL_PROVINCES/1.0/ASIKHM001
+        expect: 404, although ASIKHM001 (parent ASIKHM) exists
+        observed: {status: 404}
+        standard: {basis: normative, rule: "a child province resolves by id", status: 200}
     note: |
-      Only parentless items resolve by id. 25 of the 26 codes in CL_PROVINCES
-      are children, so item-level lookup is unusable — fetch the scheme and
-      filter client-side.
+      Only parentless items resolve by id. Fetch the scheme and filter
+      client-side. SDMX:CL1(1.0.0), which tests/test_openapi_contract.py
+      uses, shows the same: code A resolves, its child B is a 404.
 
-      SDMX:CL1(1.0.0) was present at capture time; if it has gone, the same
-      shape reproduces on any hierarchical codelist.
+  - id: D-08
+    report:
+      summary: >-
+        A key with **more** parts than the DSD has dimensions is accepted, and
+        the surplus parts are discarded. `ASIKHM005.TONES.A.2014` returns all
+        four years of the series; on the 10-dimension LABOR flow,
+        `AFG.EMP.F._Z._Z._Z.A.ME_ILO.PT_EMP_W.A.2010` returns all 21 years, and a
+        14-part key is accepted too. All with `200`.
+      requires: >-
+        The key is "the combination of dimension values" of the DSD; trailing
+        parts may be **omitted** (an omitted value is a wildcard). The standard
+        says nothing about surplus parts, so rejecting them is a
+        recommendation — but silently ignoring them cannot be right.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md
+      impact: >-
+        Appending a year — the natural mistake, since `TIME_PERIOD` is the next
+        DSD position — returns the unfiltered series looking exactly like a
+        successful filtered query.
+      fix: Answer `400` naming the expected number of key parts.
+    requests:
+      - name: control — a 2-part key wildcards FREQ, as mandated
+        path: /data/dataflow/{flow}/ASIKHM005.TONES
+        expect: 200, 4 observations
+        observed: {status: 200, observations: 4}
+        standard: {basis: normative, rule: "omitted trailing key parts are wildcards", status: 200, observations: 4}
+      - name: deviation — a 4th key part is silently discarded
+        path: /data/dataflow/{flow}/ASIKHM005.TONES.A.2014
+        expect: 200, 4 observations — the whole series, not just 2014
+        observed: {status: 200, observations: 4}
+        standard: {basis: recommended, rule: "a key with more parts than dimensions is rejected", status: 400}
+      - name: control — the full LABOR series has 21 years
+        path: /data/dataflow/{labor}/AFG.EMP.F._Z._Z._Z.A.ME_ILO.PT_EMP_W.A
+        expect: 200, 21 observations
+        observed: {status: 200, observations: 21}
+        standard: {basis: normative, rule: "a complete key returns its series", status: 200, observations: 21}
+      - name: deviation — an 11th part on LABOR is discarded too
+        path: /data/dataflow/{labor}/AFG.EMP.F._Z._Z._Z.A.ME_ILO.PT_EMP_W.A.2010
+        expect: 200, 21 observations, not 1
+        observed: {status: 200, observations: 21}
+        standard: {basis: recommended, rule: "an 11-part key on a 10-dimension DSD is rejected", status: 400}
+    note: |
+      The trailing 2014 is dropped without a word, so an unfiltered series
+      comes back looking like a successful single-year filter. TIME_PERIOD is
+      not in the key. Filter time with c[TIME_PERIOD] instead.
 
+  - id: D-09
+    report:
+      summary: >-
+        A comma union of agencies or dataflow ids that contains an unresolvable
+        member answers for the members that resolve and drops the rest without
+        a word: `TN1,ECB` (no `ECB` exists) returns the full TN1 data with `200`;
+        `DF_WDI_LABOR,DF_NOPE` likewise. Only when **no** member resolves is the
+        answer `404`.
+      requires: >-
+        SDMX allows several values per path segment, separated by `,`. It does
+        not say what to do when some do not resolve; reporting it is a
+        recommendation.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md
+      impact: A typo in one member of a multi-agency or multi-dataflow query is invisible.
+      fix: >-
+        Answer `404` naming the unresolved member, or include the unresolved
+        members in the response (e.g. an annotation or a `Warning` header).
+    requests:
+      - name: deviation — an unresolvable agency is dropped
+        path: /data/dataflow/TN1,ECB/MILLED_RICE/1.0
+        expect: 200, the full TN1 dataset — no ECB agency exists
+        observed: {status: 200, observations: 97}
+        standard: {basis: recommended, rule: "an unresolvable union member is reported, not dropped", status: [400, 404]}
+      - name: deviation — an unresolvable dataflow is dropped
+        path: /data/dataflow/WB.DEC/DF_WDI_LABOR,DF_NOPE/1.0
+        query:
+          limit: "1"
+        expect: 200, one LABOR observation — DF_NOPE does not exist
+        observed: {status: 200, datasets: 1}
+        standard: {basis: recommended, rule: "an unresolvable dataflow in a union is reported, not dropped", status: [400, 404]}
+      - name: control — 404 only when NO member resolves
+        path: /data/dataflow/BOGUSAG,ALSOBOGUS/MILLED_RICE/1.0
+        expect: '404'
+        observed: {status: 404}
+        standard: {basis: normative, rule: "a union with no resolvable member is not found", status: [404, 204]}
+    note: |
+      A union that half-resolves succeeds silently, so a typo in one agency of
+      a multi-agency query is invisible.
+
+  - id: D-50
+    report:
+      summary: >-
+        `/data` and `/structure` accept a path whose trailing segments are
+        omitted; `/availability` refuses it with `501` and a message that lists
+        `*` as an accepted context — while D-15 shows `*` is refused when sent.
+      requires: >-
+        "Default values do not need to be supplied if they are the last element
+        in the path", and every availability path parameter defaults to `*`.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/availability.md
+      impact: Generic clients that build the shortest valid URL fail on one resource only.
+      fix: Default omitted availability segments to `*` (or to `dataflow` for the context).
+    requests:
+      - name: control — /data accepts the omission
+        path: /data/dataflow/{agency}
+        expect: 200, the whole MILLED_RICE dataset (id and version omitted)
+        observed: {status: 200, observations: 97}
+        standard: {basis: normative, rule: "/data accepts omitted trailing segments", status: 200, observations: 97}
+      - name: control — /structure accepts the omission
+        path: /structure
+        expect: 200, every structure (about 1.3 MB)
+        observed: {status: 200, json_path: [{path: data.dataflows, length: 3}]}
+        standard: {basis: normative, rule: "/structure accepts omitted trailing segments", status: 200}
+      - name: deviation — /availability alone refuses it
+        path: /availability
+        expect: '501'
+        observed: {status: 501, message_matches: "'context' param must be one or many of"}
+        standard: {basis: normative, rule: "/availability accepts omitted trailing segments", status: 200}
+    note: |
+      Doubly wrong: omitting trailing segments is legal SDMX, and the error
+      message advertises `*` as a valid context while D-15 shows it is refused
+      when actually supplied. (Bare GET /data is no longer sent: with three
+      dataflows on QA it would try to stream all ~3.1 M observations.)
+
+  - id: D-54
+    report:
+      summary: >-
+        When one `/data` query spans several dataflows, **every data set is
+        silently truncated to the total observation count of the first
+        dataflow**, with a `200`. `/data/dataflow/*/*?c[REF_AREA]=ASIKHM005,ABW`
+        returns MILLED_RICE (4 rows), LABOR (3) and POPULATION cut to **97** —
+        MILLED_RICE's total — although POPULATION alone has 11 615 matching
+        rows. With LABOR first, the cap becomes LABOR's total, 11 805:
+        `/data/dataflow/WB.DEC/*?c[REF_AREA]=ABW,AFG` returns POPULATION with
+        11 805 of its 23 230 rows. Nothing in the response says so.
+      requires: >-
+        A data query returns all matching data. SDMX-REST 2.2 makes it explicit
+        — "If no limit is set, all matching observations … must be returned" —
+        and v2.0.0 defines `413` for a result larger than the service is willing
+        to produce. Silent truncation is neither.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.2.0/doc/data.md
+      impact: >-
+        Any cross-dataflow query (agency `*`, flow `*`, or a comma union) loses
+        data with no signal. The amount lost depends on which flow the server
+        happens to list first — it changes when dataflows are added.
+      fix: >-
+        Apply no per-data-set cap when no `limit` is given (the cap looks like a
+        range computed from the first dataflow's `obs_count` and reused for all
+        of them). If the result must be bounded, answer `413`.
+    requests:
+      - name: deviation — agency * caps POPULATION at MILLED_RICE's 97
+        path: /data/dataflow/*/*
+        query:
+          "c[REF_AREA]": ASIKHM005,ABW
+        expect: 200, data sets of 4, 3 and 97 observations — POPULATION alone has 11 615
+        observed: {status: 200, observations_per_dataset: [4, 3, 97]}
+        standard: {basis: normative, rule: "every data set of a multi-dataflow query is complete", observations_per_dataset: [4, 3, 11615]}
+      - name: deviation — agency WB.DEC caps POPULATION at LABOR's 11 805
+        path: /data/dataflow/WB.DEC/*
+        query:
+          "c[REF_AREA]": ABW,AFG
+        expect: 200, data sets of 53 and 11 805 observations — POPULATION alone has 23 230
+        observed: {status: 200, observations_per_dataset: [53, 11805]}
+        standard: {basis: normative, rule: "every data set of a multi-dataflow query is complete", observations_per_dataset: [53, 23230]}
+      - name: control — POPULATION alone is complete
+        path: /data/dataflow/{population}
+        query:
+          "c[REF_AREA]": ABW,AFG
+        expect: 200, 23 230 observations
+        observed: {status: 200, observations: 23230}
+        standard: {basis: normative, rule: "a single-dataflow query is complete", status: 200, observations: 23230}
+      - name: control — LABOR alone
+        path: /data/dataflow/{labor}
+        query:
+          "c[REF_AREA]": ABW,AFG
+        expect: 200, 53 observations
+        observed: {status: 200, observations: 53}
+        standard: {basis: normative, rule: "a single-dataflow query is complete", status: 200, observations: 53}
+    note: |
+      The cap is the TOTAL observation count of whichever dataflow the server
+      lists first (97 for MILLED_RICE, 11 805 for LABOR), applied to every
+      data set — not the first data set's filtered count, and not a fixed
+      number. Each filter here keeps the population flow to a few thousand
+      rows, so the probe stays cheap if the defect is fixed.
+
+  # ------------------------------------------------------------------
+  # Section C — query parameters
+  # ------------------------------------------------------------------
   - id: D-06
+    report:
+      summary: >-
+        Sending `dimensionAtObservation=AllDimensions` explicitly — which only
+        restates the flat default (D-51) — switches the server to another code
+        path: `sort` starts working, the `Content-Range` total is populated,
+        `limit=0` changes from `200` to `206`, and dimension values come in
+        storage order instead of sorted order.
+      requires: >-
+        A parameter set to its effective default must not change the response.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md
+      impact: Responses differ for requests that mean the same thing.
+      fix: Normalise the parameter (absent ≡ `AllDimensions` today) before choosing the handler.
     requests:
       - name: deviation — sort alone is refused
         path: /data/dataflow/{flow}
         query:
           sort: REF_AREA
-        expect: 406
+        expect: '406'
+        observed: {status: 406}
+        standard: {basis: extension, rule: "sort works without restating the default packaging", status: 200}
       - name: control — sort works once AllDimensions is set
         path: /data/dataflow/{flow}
         query:
           sort: REF_AREA
           dimensionAtObservation: AllDimensions
         expect: 200, sorted ascending
+        observed: {status: 200, observations: 97}
+        standard: {basis: extension, rule: "sort is honoured", status: 200, observations: 97}
       - name: deviation — limit=0 alone
         path: /data/dataflow/{flow}
         query:
           limit: "0"
         expect: 200, Content-Range total "undefined"
+        observed: {status: 200, header: {Content-Range: undefined}}
+        standard: {basis: recommended, rule: "limit=0 behaves the same with or without the default packaging restated", status: 206}
       - name: deviation — limit=0 with AllDimensions
         path: /data/dataflow/{flow}
         query:
           limit: "0"
           dimensionAtObservation: AllDimensions
         expect: 206, Content-Range total 97
+        observed: {status: 206, header: {Content-Range: /97}}
+        standard: {basis: recommended, rule: "limit=0 behaves the same with or without the default packaging restated", status: 200}
     note: |
       dimensionAtObservation=AllDimensions has four undocumented side effects:
       it enables sort, populates the Content-Range total, changes the status
       code for limit=0, and switches dimension values from sorted order to
       storage order.
 
-  - id: D-08
-    requests:
-      - name: control — a 3-part key wildcards FREQ, as mandated
-        path: /data/dataflow/{flow}/ASIKHM005.TONES
-        expect: 200, 4 observations
-      - name: deviation — a 4th key part is silently discarded
-        path: /data/dataflow/{flow}/ASIKHM005.TONES.A.2014
-        expect: 200, 4 observations — the whole series, not just 2014
-    note: |
-      The trailing 2014 is dropped without a word, so an unfiltered 4-year
-      series comes back looking like a successful single-year filter. The key
-      has three dimensions (REF_AREA.UNIT_MEASURE.FREQ); TIME_PERIOD is not in
-      it. Filter time with c[TIME_PERIOD] instead.
-
-  - id: D-09
-    requests:
-      - name: deviation — an unresolvable union member is dropped
-        path: /data/dataflow/TN1,ECB/MILLED_RICE/1.0
-        expect: 200, the full TN1 dataset — no ECB agency exists
-      - name: control — 404 only when NO member resolves
-        path: /data/dataflow/BOGUSAG,ALSOBOGUS/MILLED_RICE/1.0
-        expect: 404
-    note: |
-      A union that half-resolves succeeds silently, so a typo in one agency of
-      a multi-agency query is invisible.
-
-  # ------------------------------------------------------------------
-  # Section C — query parameters
-  # ------------------------------------------------------------------
   - id: D-11
+    report:
+      summary: >-
+        The `attributes` parameter honours `all`, `dsd` and explicit attribute
+        ids; **every other value strips every attribute**, with a `200` —
+        including the standard values `obs`, `dataset`, `series`, `msd`, and any
+        misspelling. On POPULATION, `attributes=obs` drops `OBS_STATUS` and
+        `DECIMALS`, which the DSD declares at **observation** level — exactly
+        the attributes that value asks for. `attributes=dataset` drops the
+        dataflow-level `EST_METHOD`. `attributes=TYPO` is indistinguishable from
+        `none`.
+      requires: >-
+        `attributes` ∈ `dsd | msd | dataset | series | obs | all | none |
+        {attribute_id}`, default `dsd`. A value outside the vocabulary does not
+        comply with the API (`400`).
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+      impact: >-
+        Observation status and decimals — needed to interpret the values — are
+        lost silently when a client asks for exactly those. A typo loses all
+        attributes with no warning.
+      fix: >-
+        Implement each vocabulary value by attachment level (from the DSD's
+        `attributeRelationship`), and answer `400` for anything that is neither
+        a vocabulary value nor an attribute id of the DSD.
     requests:
       - name: control — attributes=all
         path: /data/dataflow/{flow}
         query:
           attributes: all
         expect: 'attributes.observation = ["SOURCE"], observation arrays length 2'
+        observed: {status: 200, observation_attributes: [SOURCE]}
+        standard: {basis: normative, rule: "attributes=all returns every attribute", observation_attributes: [SOURCE]}
       - name: control — attributes=dsd (the SDMX default)
         path: /data/dataflow/{flow}
         query:
           attributes: dsd
-        expect: 'attributes.observation = ["SOURCE"], length 2'
-      - name: deviation — attributes=obs strips the attribute
-        path: /data/dataflow/{flow}
+        expect: 'attributes.observation = ["SOURCE"]'
+        observed: {status: 200, observation_attributes: [SOURCE]}
+        standard: {basis: normative, rule: "attributes=dsd returns every DSD attribute", observation_attributes: [SOURCE]}
+      - name: control — an attribute id selects that attribute
+        path: /data/dataflow/{population}/ABW.POP.F
         query:
+          lastNObservations: "1"
+          attributes: OBS_STATUS,DECIMALS
+        expect: 'attributes.observation = ["OBS_STATUS", "DECIMALS"]'
+        observed: {status: 200, observation_attributes: [OBS_STATUS, DECIMALS]}
+        standard: {basis: normative, rule: "attributes={id,id} returns those attributes", observation_attributes: [OBS_STATUS, DECIMALS]}
+      - name: deviation — attributes=obs strips the observation-level attributes
+        path: /data/dataflow/{population}/ABW.POP.F
+        query:
+          lastNObservations: "1"
           attributes: obs
-        expect: attributes.observation = [], arrays shrink to length 1
-      - name: deviation — attributes=TYPO does exactly the same
+        expect: 'attributes.observation = [] — OBS_STATUS and DECIMALS are declared observation-level'
+        observed: {status: 200, observation_attributes: []}
+        standard: {basis: normative, rule: "attributes=obs returns the observation-level attributes", observation_attributes: [OBS_STATUS, DECIMALS]}
+      - name: deviation — attributes=dataset strips the dataflow-level attribute
+        path: /data/dataflow/{population}/ABW.POP.F
+        query:
+          lastNObservations: "1"
+          attributes: dataset
+        expect: 'no attributes at all — EST_METHOD is declared at dataflow level'
+        observed: {status: 200, observation_attributes: [], json_path: [{path: "data.structures[0].attributes.dataSet", length: 0}]}
+        standard: {basis: normative, rule: "attributes=dataset returns the dataflow-level attribute", json_path: [{path: "data.structures[0].attributes.dataSet[0].id", equals: EST_METHOD}]}
+      - name: deviation — attributes=TYPO strips everything, with a 200
         path: /data/dataflow/{flow}
         query:
           attributes: TYPO
-        expect: attributes.observation = [] — a typo is indistinguishable from "obs"
+        expect: attributes.observation = [] — a typo is indistinguishable from "none"
+        observed: {status: 200, observation_attributes: []}
+        standard: {basis: normative, rule: "an attributes value outside the vocabulary is rejected", status: 400}
     note: |
-      Only `all` and `dsd` include attributes; EVERY other value, including the
-      standard `none`/`msd`/`series`/`obs`, silently strips them. A typo'd
-      value and a valid-but-unsupported value fail the same way, with a 200.
+      Only `all`, `dsd` and explicit attribute ids include attributes; EVERY
+      other value, including the standard `obs`/`dataset`/`series`/`msd`,
+      silently strips them. POPULATION settles what MILLED_RICE could not:
+      `obs` strips attributes that ARE declared observation-level.
 
   - id: D-12
+    report:
+      summary: >-
+        `measures=all` and `measures=OBS_VALUE` include the measure; any other
+        value — `none`, or a misspelling — strips it with a `200`. When the
+        measure is stripped, position 0 of every observation array holds the
+        **first attribute**.
+      requires: >-
+        `measures` ∈ `all | none | {measure_id}`, default `all`. A value outside
+        the vocabulary does not comply with the API (`400`).
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md
+      impact: >-
+        A misspelt value drops every observation value. A positional decoder
+        then reads an attribute (`"MAFF_Agricultural Statistics_2017"`, or an
+        attribute index `0` on POPULATION) as the observation value.
+      fix: Answer `400` for a value that is neither `all`, `none` nor a measure id of the DSD.
     requests:
       - name: control — measures=all
         path: /data/dataflow/{flow}
         query:
           measures: all
-        expect: 'measures.observation = ["OBS_VALUE"], obs[0] = 5541424'
-      - name: deviation — measures=none empties the array but keeps the key
+        expect: 'measures.observation = ["OBS_VALUE"]'
+        observed: {status: 200, measures: [OBS_VALUE]}
+        standard: {basis: normative, rule: "measures=all returns the measure", measures: [OBS_VALUE]}
+      - name: control — a measure id selects it
+        path: /data/dataflow/{flow}
+        query:
+          measures: OBS_VALUE
+        expect: 'measures.observation = ["OBS_VALUE"]'
+        observed: {status: 200, measures: [OBS_VALUE]}
+        standard: {basis: normative, rule: "measures={id} returns that measure", measures: [OBS_VALUE]}
+      - name: control — measures=none empties the array but keeps the key
         path: /data/dataflow/{flow}
         query:
           measures: none
         expect: 'measures.observation = [], obs[0] = "MAFF_Agricultural Statistics_..."'
-      - name: deviation — measures=TYPO behaves identically
+        observed: {status: 200, measures: []}
+        standard: {basis: normative, rule: "measures=none returns no measure", measures: []}
+      - name: deviation — measures=TYPO behaves like none
         path: /data/dataflow/{flow}
         query:
           measures: TYPO
         expect: measures.observation = [], obs[0] is the ATTRIBUTE, not the value
+        observed: {status: 200, measures: []}
+        standard: {basis: normative, rule: "a measures value outside the vocabulary is rejected", status: 400}
     note: |
-      Only `all` includes the measure. When stripped, position 0 of every
-      observation array holds the first ATTRIBUTE — so a positional decoder
-      silently reads "MAFF_Agricultural Statistics_2017" as the observation
-      value.
+      When stripped, position 0 of every observation array holds the first
+      ATTRIBUTE — so a positional decoder silently reads
+      "MAFF_Agricultural Statistics_2017" as the observation value.
 
       The `observation` key stays and empties rather than disappearing, and
       SDMX-JSON gives an ABSENT measures key a different meaning (implicit
       OBS_VALUE at position 0). A falsiness test conflates the two.
 
   - id: D-13
+    report:
+      summary: >-
+        A `c[...]` filter on a component the DSD does not have is **ignored**:
+        `c[NOSUCHDIM]=X` returns all 97 observations with `200`, on `/data` and
+        on `/availability` alike. Separately, the time dimension accepts only
+        `ge`/`gt`/`le`/`lt`: an operator-less value (`c[TIME_PERIOD]=2017`),
+        `eq:` and `ne:` are refused with `400` — and on `/data` those `400`
+        bodies are not valid JSON (D-21).
+      requires: >-
+        `c` filters data by component value; the operators are `eq`, `ne`, `lt`,
+        `le`, `gt`, `ge`, `co`, `nc`, `sw`, `ew`, and `eq` "is the default if no
+        operator is specified". A filter on a non-existent component is a
+        semantic error (`422` or `400`), never "no filter".
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/availability.md
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+      impact: >-
+        A typo in a component id turns a narrow query into "everything", still
+        with `200` — the most dangerous behaviour on the service. Standard
+        single-year filters (`c[TIME_PERIOD]=2017`) fail.
+      fix: >-
+        Validate `c[...]` component ids against the DSD (answer `400`/`422`),
+        and accept all ten operators — including an implicit `eq` — on the time
+        dimension.
     requests:
       - name: control — a real dimension filters
         path: /data/dataflow/{flow}
         query:
           "c[REF_AREA]": ASIKHM001
         expect: 200, 3 observations
+        observed: {status: 200, observations: 3}
+        standard: {basis: normative, rule: "c[DIM]=code filters", status: 200, observations: 3}
       - name: deviation — an unknown dimension broadens to everything
         path: /data/dataflow/{flow}
         query:
           "c[NOSUCHDIM]": X
         expect: 200, 97 observations — the full unfiltered set
+        observed: {status: 200, observations: 97}
+        standard: {basis: normative, rule: "a filter on an unknown component is rejected", status: [400, 422]}
+      - name: deviation — the same on /availability
+        path: /availability/dataflow/{flow}
+        query:
+          "c[NOSUCHDIM]": X
+        expect: 200, obs_count "97" — identical to the unfiltered answer
+        observed: {status: 200, json_path: [{path: "data.dataConstraints[0].annotations[0].title", equals: "97"}]}
+        standard: {basis: normative, rule: "an availability filter on an unknown component is rejected", status: [400, 422]}
       - name: deviation — bare time operand is refused
         path: /data/dataflow/{flow}
         query:
           "c[TIME_PERIOD]": "2017"
         expect: 400, and the body is malformed JSON (see D-21)
+        observed: {status: 400, json_valid: false, message_matches: "operator is required"}
+        standard: {basis: normative, rule: "an operator-less value means eq", status: 200, observations: 26}
       - name: "deviation — eq: is refused on a time dimension"
         path: /data/dataflow/{flow}
         query:
           "c[TIME_PERIOD]": "eq:2017"
         expect: '400 { message: wrong operator: eq is not accepted }'
+        observed: {status: 400, message_matches: "eq is not accepted"}
+        standard: {basis: normative, rule: "eq: is accepted on the time dimension", status: 200, observations: 26}
+      - name: "deviation — ne: is refused on a time dimension"
+        path: /data/dataflow/{flow}
+        query:
+          "c[TIME_PERIOD]": "ne:2015"
+        expect: '400, malformed JSON body'
+        observed: {status: 400, json_valid: false}
+        standard: {basis: normative, rule: "ne: is accepted on the time dimension", status: 200, observations: 71}
       - name: "control — ge: is accepted"
         path: /data/dataflow/{flow}
         query:
           "c[TIME_PERIOD]": "ge:2016"
         expect: 200, 46 observations
+        observed: {status: 200, observations: 46}
+        standard: {basis: normative, rule: "ge: filters time", status: 200, observations: 46}
     note: |
       A typo'd component name does not 400 — it drops the filter and returns
-      everything. This is the most dangerous parameter on the service: the
-      result looks like a successful query with suspiciously many rows.
+      everything, on /data and on /availability alike. This is the most
+      dangerous parameter on the service.
 
-      The operand grammar also differs by component type. Coded dimensions take
-      bare values with `,` for OR; the time dimension REQUIRES an operator and
-      rejects `eq`.
+      The operand grammar also differs by component type. Coded dimensions
+      accept all ten operators and bare values (verified); the time dimension
+      REQUIRES a range operator and rejects eq and ne.
 
   - id: D-14
+    report:
+      summary: >-
+        `offset` without `limit` returns **nothing** (`offset=5` → `206`, 0
+        rows; `offset=0` → `200`, 0 rows). Invalid `limit` values succeed:
+        `limit=-1` returns exactly one row, `limit=abc` and `limit=0` return
+        none. All with a `2xx`.
+      requires: >-
+        `limit`/`offset` arrive in SDMX-REST 2.2 (after the v2.0.0 baseline):
+        `offset` is "the number of observations … to skip" (default 0) and
+        `limit` a positive integer; "if no limit is set, all matching
+        observations … must be returned".
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.2.0/doc/data.md
+      impact: >-
+        `offset` alone — the obvious way to skip a page — reads as "no data".
+        An unvalidated client value (`limit=abc`) looks like an empty dataflow.
+      fix: >-
+        Apply `offset` independently of `limit`, and answer `400` for a `limit`
+        or `offset` that is not a non-negative integer.
     requests:
       - name: deviation — offset without limit returns nothing
         path: /data/dataflow/{flow}
         query:
           offset: "5"
         expect: 206, 0 observations
+        observed: {status: 206, observations: 0}
+        standard: {basis: extension, rule: "offset=5 skips 5 and returns the remaining 92", observations: 92}
       - name: deviation — offset=0 also returns nothing
         path: /data/dataflow/{flow}
         query:
           offset: "0"
         expect: 200, 0 observations
+        observed: {status: 200, observations: 0}
+        standard: {basis: extension, rule: "offset=0 returns everything", observations: 97}
       - name: control — offset with limit paginates correctly
         path: /data/dataflow/{flow}
         query:
           limit: "5"
           offset: "5"
-        expect: 206, 5 observations — note DEVIATIONS.md:319 claims 200 here
+        expect: 206, 5 observations (re-probed 2026-10-19; the register used to say 200)
+        observed: {status: 206, observations: 5}
+        standard: {basis: extension, rule: "limit with offset returns one page", observations: 5}
       - name: deviation — limit=-1 returns exactly one row
         path: /data/dataflow/{flow}
         query:
           limit: "-1"
         expect: 200, 1 observation
+        observed: {status: 200, observations: 1}
+        standard: {basis: extension, rule: "a negative limit is rejected", status: 400}
       - name: deviation — a non-numeric limit returns nothing
         path: /data/dataflow/{flow}
         query:
           limit: abc
         expect: 200, 0 observations
+        observed: {status: 200, observations: 0}
+        standard: {basis: extension, rule: "a non-numeric limit is rejected", status: 400}
       - name: deviation — limit=0 returns nothing
         path: /data/dataflow/{flow}
         query:
           limit: "0"
         expect: 200, 0 observations
+        observed: {status: 200, observations: 0}
+        standard: {basis: extension, rule: "limit must be a positive integer", status: 400}
     note: |
       offset is inert unless limit is also present, and every degenerate value
       succeeds with a 2xx instead of erroring. Always send limit with offset.
 
-      Verified live 2026-09-09: limit=5&offset=5 returns 206, not the 200 the
-      register records at DEVIATIONS.md:319. Every offset-bearing request
-      observed returns 206; limit alone (limit=2, limit=5, limit=100) returns
-      200 even when genuinely truncating. Either the register is stale or the
-      service changed — worth a re-probe. It does not affect the deviation
-      itself, only the status recorded for the control.
-
       limit also prunes data.structures[].dimensions[].values[] to the page,
       which is what makes D-24 fatal.
 
-  - id: D-15
+  - id: D-57
+    report:
+      summary: >-
+        On a query spanning several dataflows, `limit` is applied **per data
+        set**: `/data/dataflow/WB.DEC?limit=1` returns two observations, one per
+        dataflow. With the context wildcarded — bare `/data?limit=1` — the
+        request is refused: `400 {"message":"Cannot use range data requests
+        with many contexts"}`.
+      requires: >-
+        SDMX-REST 2.2: `limit` is "the maximum number of observations (or series
+        keys) to be returned" — for the response, not per data set.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.2.0/doc/data.md
+      impact: >-
+        A client paging a multi-dataflow query receives up to `limit × N` rows
+        and cannot tell where the next page starts; cross-context queries cannot
+        be paged at all, and unpaged they hit D-54.
+      fix: Count `limit`/`offset` across the whole response, and support it for every context.
     requests:
-      - name: deviation — /availability supports only dataflow
-        path: /availability/datastructure/{flow}
-        expect: '501 {"message":"''context'' param must be ''dataflow'' other values not yet supported"}'
-      - name: deviation — omitting the context advertises three more values
-        path: /availability
-        expect: "501 listing ['datastructure','dataflow','provisionagreement','*']"
+      - name: deviation — limit=1 returns one row per dataflow
+        path: /data/dataflow/WB.DEC
+        query:
+          limit: "1"
+        expect: 200, two observations (one per WB.DEC dataflow)
+        observed: {status: 200, observations_per_dataset: [1, 1]}
+        standard: {basis: extension, rule: "limit bounds the whole response", observations: 1}
+      - name: deviation — limit is refused on a wildcarded context
+        path: /data
+        query:
+          limit: "1"
+        expect: '400 {"message":"Cannot use range data requests with many contexts"}'
+        observed: {status: 400, message_matches: "Cannot use range data requests with many contexts"}
+        standard: {basis: extension, rule: "limit works on a query of any context", status: [200, 206], observations: 1}
     note: |
-      The two messages contradict each other: the second advertises values the
-      first refuses. Context is also mandatory here, unlike every other
-      resource (see D-50).
-
-  - id: D-16
-    requests:
-      - name: control — CSV without formatVersion
-        path: /data/dataflow/{flow}
-        query:
-          format: csv
-        expect: 200, 10302 bytes
-      - name: deviation — formatVersion is accepted and ignored
-        path: /data/dataflow/{flow}
-        query:
-          format: csv
-          formatVersion: "1.0.0"
-        expect: 200, byte-identical output and the same header row
-    note: |
-      formatVersion never changes anything, at any requested version.
-
-  - id: D-17
-    requests:
-      - name: control — availability baseline
-        path: /availability/dataflow/{flow}
-        expect: 200, obs_count "97", 26 codes, 2014-2017
-      - name: deviation — a future updatedAfter changes nothing
-        path: /availability/dataflow/{flow}
-        query:
-          updatedAfter: "2030-01-01T00:00:00Z"
-        expect: 200, identical to the baseline after stripping meta
-      - name: deviation — but the format is still validated
-        path: /availability/dataflow/{flow}
-        query:
-          updatedAfter: bogus
-        expect: '406 {"message":"Invalid date ''bogus'' for updatedAfter"}'
-    note: |
-      Format-validated and then discarded, which is the worst combination: the
-      parameter looks supported. It works correctly on /data.
-
-  - id: D-18
-    requests:
-      - name: control — a real component
-        path: /availability/dataflow/{flow}/*.*.*/REF_AREA
-        expect: 200, 26 values
-      - name: deviation — an unknown component reports empty, not an error
-        path: /availability/dataflow/{flow}/*.*.*/NOSUCHCOMPONENT
-        expect: '200 "keyValues": []'
-    note: |
-      Indistinguishable from a component that genuinely has no values, so a
-      typo reads as "no data available".
-
-  - id: D-19
-    requests:
-      - name: deviation — a genuinely truncated page is 200, not 206
-        path: /data/dataflow/{flow}
-        query:
-          limit: "2"
-        expect: 200, 2 of 97 rows — truncation without a 206
-      - name: deviation — a degenerate empty result is 206
-        path: /data/dataflow/{flow}
-        query:
-          offset: "5"
-        expect: 206, 0 rows
-      - name: deviation — empty is 200, never 204
-        path: /data/dataflow/{flow}/BOGUSCODE.TONES.A
-        expect: 200, 0 observations
-    note: |
-      206 does not mean truncation and 200 does not mean completeness, so the
-      status code carries no pagination information at all.
-
-      Content-Range is unparseable — observed literals include
-      "values undefined-NaN/undefined", "values 0-969/97", "values 0--1/97"
-      and "values 90-99/97" for 7 rows. Derive counts from the payload.
-
-  - id: D-20
-    requests:
-      - name: deviation — unknown resource type is 400, not 404
-        path: /nosuchresource/dataflow/{flow}
-        expect: '400 {"message":"resource \"nosuchresource\" is not an artefact name"}'
-    note: |
-      The server never looks past segment 1, so it cannot distinguish an
-      unknown resource type from an unknown artefact.
-
-  - id: D-21
-    requests:
-      - name: deviation — a 406 body that is NOT valid JSON
-        path: /data/dataflow/{flow}
-        query:
-          dimensionAtObservation: NOPE
-        expect: '406, Content-Type application/json, body { message: Unknown dimension at observation "NOPE" param! } — json.loads raises'
-      - name: control — same status, well-formed body
-        path: /data/dataflow/{flow}
-        query:
-          updatedAfter: bogus
-        expect: 406, valid JSON — the shape cannot be predicted from the status
-      - name: deviation — zero-byte body under CSV negotiation
-        path: /data/dataflow/{flow}
-        query:
-          format: csv
-          dimensionAtObservation: NOPE
-        expect: 406, 0 bytes, no Content-Type
-      - name: deviation — zero-byte 400 under CSV negotiation
-        path: /data/dataflow/{flow}
-        query:
-          format: csv
-          "c[TIME_PERIOD]": "ge:abc"
-        expect: 400, 0 bytes
-    note: |
-      The single most important entry for a client author. Error bodies come in
-      three shapes — valid JSON, unquoted pseudo-JSON, and zero bytes — and the
-      shape cannot be predicted from the status code.
-
-      The malformed shape is byte-confirmed: 7b 20 6d 65 73 73 61 67 65 3a 20
-      ("{ message: "). The value itself contains raw double quotes, so naive
-      re-quoting will not salvage it. Never assume an error body parses.
-
-  - id: D-22
-    requests:
-      - name: deviation — 501 for a plain bad enum value
-        path: /data/nosuchcontext/{flow}
-        expect: "501 listing the valid context values"
-    note: |
-      A 400-class problem answered with 501, which collides with the legitimate
-      501 from /schema (D-01). "Not implemented" cannot be trusted to mean it.
+      Combined with D-54, a cross-dataflow query can neither be paged nor
+      fetched whole.
 
   - id: D-23
+    report:
+      summary: >-
+        The query string is form-decoded, so a raw `+` arrives as a space. This
+        breaks the SDMX `AND` joiner inside `c[...]` (`ge:2015+le:2016` → `400
+        Wrong start date format: 2015 le:2016`) and multi-component `sort`
+        (`REF_AREA+TIME_PERIOD` → `406 Unknown component ID REF_AREA
+        TIME_PERIOD`). `sort` also requires an explicit
+        `dimensionAtObservation=AllDimensions` (`406` otherwise).
+      requires: >-
+        The `+` is the AND joiner in `c` (v2.0.0) and the component separator in
+        `sort` (v2.2). RFC 3986 gives `+` no special meaning in a query; mapping
+        it to a space is an HTML-form convention.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.2.0/doc/data.md
+        - https://www.rfc-editor.org/rfc/rfc3986#section-3.4
+      impact: >-
+        Standard time ranges and multi-key sorts fail unless the client knows to
+        send `%2B`. A raw `+` in `updatedAfter` (`+00:00`) also fails.
+      fix: >-
+        Parse the query string without form-decoding `+` (e.g. a custom
+        `query parser` in Express), and accept `sort` without an explicit
+        packaging.
     requests:
       - name: deviation — sort alone
         path: /data/dataflow/{flow}
         query:
           sort: REF_AREA
         expect: '406 { message: sort query param is not supported to extract series! }'
+        observed: {status: 406, message_matches: "sort query param is not supported"}
+        standard: {basis: extension, rule: "sort works with the default packaging", status: 200}
       - name: control — sort with AllDimensions
         path: /data/dataflow/{flow}
         query:
           sort: REF_AREA
           dimensionAtObservation: AllDimensions
         expect: 200, ascending
+        observed: {status: 200}
+        standard: {basis: extension, rule: "sort=REF_AREA is honoured", status: 200}
       - name: control — descending
         path: /data/dataflow/{flow}
         query:
           sort: "REF_AREA:desc"
           dimensionAtObservation: AllDimensions
         expect: 200, descending
+        observed: {status: 200}
+        standard: {basis: extension, rule: "sort=REF_AREA:desc is honoured", status: 200}
       - name: deviation — a second sort component is refused
         path: /data/dataflow/{flow}
         query:
           sort: "REF_AREA+TIME_PERIOD:desc"
           dimensionAtObservation: AllDimensions
         expect: '406 { message: Unknown component ID REF_AREA TIME_PERIOD in sort param } — the + became a space'
+        observed: {status: 406, message_matches: "Unknown component ID REF_AREA TIME_PERIOD"}
+        standard: {basis: extension, rule: "a + separated multi-component sort is honoured", status: 200}
       - name: deviation — a raw + in an AND joiner is form-decoded to a space
         path: /data/dataflow/{flow}
         query:
           "c[TIME_PERIOD]": "ge:2015+le:2016"
         expect: '400 { message: Wrong start date format: 2015 le:2016 }'
+        observed: {status: 400, message_matches: "Wrong start date format: 2015 le:2016"}
+        standard: {basis: normative, rule: "+ is the AND joiner inside c[...]", status: 200, observations: 46}
       - name: control — the same filter with %2B works
         path: /data/dataflow/{flow}
         query:
           "c[TIME_PERIOD]": "ge:2015%2Ble:2016"
         expect: 200, 46 observations (2015-2016 inclusive)
+        observed: {status: 200, observations: 46}
+        standard: {basis: normative, rule: "an encoded + joins two time conditions", status: 200, observations: 46}
     note: |
       sort takes exactly one component and needs an explicit
       dimensionAtObservation.
@@ -563,82 +1160,380 @@ probes:
       query string. Send `+` as %2B in every query value — this also bites
       updatedAfter, where a raw +00:00 offset becomes a space and 406s.
 
-  - id: D-24
+  - id: D-15
+    report:
+      summary: >-
+        `/availability` supports only the `dataflow` context:
+        `/availability/datastructure/…` returns `501 'context' param must be
+        'dataflow' other values not yet supported`, while the error for a
+        missing context lists `datastructure`, `provisionagreement` and `*` as
+        acceptable.
+      requires: >-
+        The availability context is one of `datastructure`, `dataflow`,
+        `provisionagreement` (default `*`). `501` is acceptable for an
+        unimplemented context, but the two messages contradict each other.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/availability.md
+      impact: Clients working by DSD or provision agreement cannot use availability.
+      fix: Implement the other contexts, or make the two error messages agree.
     requests:
-      - name: compare 1 of 3 — limit=100
-        path: /data/dataflow/{flow}
-        query:
-          limit: "100"
-        expect: "REF_AREA values[0:5] = ASIKHM005, ASIKHM016, ASIKHM010, ASIKHM011, ASIKHM021"
-      - name: compare 2 of 3 — no parameters
-        path: /data/dataflow/{flow}
-        expect: "REF_AREA values[0:5] = ASIKHM, ASIKHM001, ASIKHM002, ASIKHM003, ASIKHM004"
-      - name: compare 3 of 3 — limit=5
-        path: /data/dataflow/{flow}
-        query:
-          limit: "5"
-        expect: "REF_AREA values[0:5] = ASIKHM005, ASIKHM010, ASIKHM011, ASIKHM016, ASIKHM021; TIME_PERIOD only 2014"
+      - name: deviation — /availability supports only dataflow
+        path: /availability/datastructure/{flow}
+        expect: '501 {"message":"''context'' param must be ''dataflow'' other values not yet supported"}'
+        observed: {status: 501, message_matches: "must be 'dataflow' other values not yet supported"}
+        standard: {basis: recommended, rule: "availability by datastructure is implemented", status: 200}
+      - name: deviation — omitting the context advertises three more values
+        path: /availability
+        expect: "501 listing ['datastructure','dataflow','provisionagreement','*']"
+        observed: {status: 501, message_matches: "'datastructure', 'dataflow', 'provisionagreement', '\\*'"}
+        standard: {basis: normative, rule: "availability with every segment omitted defaults to *", status: 200}
     note: |
-      Run all three and compare data.structures[0].dimensions.observation[]
-      value ORDER. Observation keys are positional indices into those lists,
-      and the lists are ordered differently per query — so the key "0:0:0:0"
-      decodes to 5541424 in one response and 198984 in another.
+      The two messages contradict each other: the second advertises values the
+      first refuses. Context is also mandatory here, unlike every other
+      resource (see D-50).
 
-      Combined with limit pruning the value lists (D-14), two pages cannot be
-      merged by index. Never cache a code-to-index map across queries.
+  - id: D-16
+    report:
+      summary: >-
+        `formatVersion` is accepted and ignored: `format=csv&formatVersion=1.0.0`
+        returns byte-for-byte the same CSV as `format=csv`.
+      requires: >-
+        `format`/`formatVersion` are a documented but non-normative SDMX
+        extension, so this is an extension defect.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/extend.md
+      impact: A client asking for an older CSV version gets the current one without notice.
+      fix: Honour `formatVersion`, or answer `406` for versions not offered.
+    requests:
+      - name: control — CSV without formatVersion
+        path: /data/dataflow/{flow}
+        query:
+          format: csv
+        expect: 200, 97 rows
+        observed: {status: 200, observations: 97}
+        standard: {basis: extension, rule: "format=csv returns SDMX-CSV", status: 200, content_type: application/vnd.sdmx.data+csv}
+      - name: deviation — formatVersion is accepted and ignored
+        path: /data/dataflow/{flow}
+        query:
+          format: csv
+          formatVersion: "1.0.0"
+        expect: 200, byte-identical output and the same header row
+        observed: {status: 200, message_matches: "^STRUCTURE,STRUCTURE_ID,ACTION,"}
+        standard: {basis: extension, rule: "formatVersion=1.0.0 yields SDMX-CSV 1.0 (no STRUCTURE columns) or 406", status: 406}
+    note: |
+      formatVersion never changes anything, at any requested version.
+
+  - id: D-17
+    report:
+      summary: >-
+        `/availability?updatedAfter=` is validated (a bad date gets `406`) and
+        then **ignored**: a cut-off in the future (2030) returns the full
+        availability — `obs_count "97"`, all 26 codes, 2014–2017.
+      requires: >-
+        With `updatedAfter`, availability "should only include the dimension
+        values for the data that have changed since that point in time".
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/availability.md
+      impact: Incremental availability checks always report everything as changed.
+      fix: Apply the same `updatedAfter` filter `/data` already applies correctly.
+    requests:
+      - name: control — availability baseline
+        path: /availability/dataflow/{flow}
+        expect: 200, obs_count "97", 26 codes, 2014-2017
+        observed: {status: 200, json_path: [{path: "data.dataConstraints[0].annotations[0].title", equals: "97"}]}
+        standard: {basis: normative, rule: "availability reports 97 observations", status: 200, json_path: [{path: "data.dataConstraints[0].annotations[0].title", equals: "97"}]}
+      - name: deviation — a future updatedAfter changes nothing
+        path: /availability/dataflow/{flow}
+        query:
+          updatedAfter: "2030-01-01T00:00:00Z"
+        expect: 200, obs_count "97" — identical to the baseline after stripping meta
+        observed: {status: 200, json_path: [{path: "data.dataConstraints[0].annotations[0].title", equals: "97"}]}
+        standard: {basis: normative, rule: "nothing changed after 2030, so nothing is reported", json_path: [{path: "data.dataConstraints[0].annotations[0].title", equals: "0"}]}
+      - name: control — the format is validated
+        path: /availability/dataflow/{flow}
+        query:
+          updatedAfter: bogus
+        expect: '406 {"message":"Invalid date ''bogus'' for updatedAfter"}'
+        observed: {status: 406, json_valid: true}
+        standard: {basis: normative, rule: "a malformed updatedAfter is rejected", status: [400, 406]}
+    note: |
+      Format-validated and then discarded, which is the worst combination: the
+      parameter looks supported. It works correctly on /data.
+
+  - id: D-18
+    report:
+      summary: >-
+        Asking `/availability` for a component the DSD does not have returns
+        `200` with an empty constraint — the same answer as a real component
+        with no values — and that answer (`"keyValues": []`) itself violates
+        SDMX-JSON 2.0.0 (`minItems: 1`).
+      requires: >-
+        `componentId` is "the id of the Dimension for which to obtain
+        availability information". A request that is syntactically correct but
+        semantically invalid should get `422` (or `400`).
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/availability.md
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+      impact: A typo in a component id reads as "no data available".
+      fix: Validate `componentId` against the DSD and answer `400`/`422`.
+    requests:
+      - name: control — a real component
+        path: /availability/dataflow/{flow}/*/REF_AREA
+        expect: 200, 26 REF_AREA values
+        observed: {status: 200, json_path: [{path: "data.dataConstraints[0].cubeRegions[0].keyValues[0].values", length: 26}]}
+        standard: {basis: normative, rule: "availability for one component lists its values", status: 200}
+      - name: deviation — an unknown component reports empty, not an error
+        path: /availability/dataflow/{flow}/*/NOSUCHCOMPONENT
+        expect: '200 "keyValues": []'
+        observed: {status: 200, schema_valid: false, json_path: [{path: "data.dataConstraints[0].cubeRegions[0].keyValues", length: 0}]}
+        standard: {basis: recommended, rule: "an unknown componentId is rejected", status: [400, 404, 422]}
+    note: |
+      Indistinguishable from a component that genuinely has no values. The
+      key is `*` rather than `*.*.*` because the gateway blocks the latter
+      (D-55).
+
+  - id: D-30
+    report:
+      summary: >-
+        `/availability?references=` accepts only `none`; every other value gets
+        `400 references query parameter only supports values 'none'!`.
+      requires: >-
+        Availability `references` takes `codelist`, `datastructure`,
+        `conceptscheme`, `dataflow`, `dataproviderscheme`, `none`, `all`.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/availability.md
+      impact: >-
+        Resolving available codes to labels always needs a second `/structure`
+        round trip.
+      fix: Implement `references` (at least `codelist` and `all`).
+    requests:
+      - name: control — references=none
+        path: /availability/dataflow/{flow}
+        query:
+          references: none
+        expect: '200'
+        observed: {status: 200}
+        standard: {basis: normative, rule: "references=none is accepted", status: 200}
+      - name: deviation — every other value is refused
+        path: /availability/dataflow/{flow}
+        query:
+          references: all
+        expect: '400 {"message":"references query parameter only supports values ''none''!"}'
+        observed: {status: 400, message_matches: "only supports values 'none'"}
+        standard: {basis: recommended, rule: "references=all returns the referenced structures", status: 200}
+    note: |
+      SDMX defines seven values. The consequence is a mandatory second
+      /structure round trip whenever you need labels for availability results.
 
   - id: D-29
+    report:
+      summary: >-
+        Of the `format=` extension values only `csv` is implemented; `xml` and
+        `jsondata` silently fall back to JSON with `200`. Unknown query
+        parameters are ignored.
+      requires: >-
+        `format=` is a documented non-normative extension; an unsupported format
+        should not be answered with a different one silently.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/extend.md
+      impact: A client asking for XML parses JSON, or fails.
+      fix: Answer `406` (or `400`) for `format` values that are not implemented.
     requests:
       - name: control — format=csv is implemented
         path: /data/dataflow/{flow}
         query:
           format: csv
         expect: 200, application/vnd.sdmx.data+csv, Content-Disposition attachment
+        observed: {status: 200, content_type: application/vnd.sdmx.data+csv, header: {Content-Disposition: attachment}}
+        standard: {basis: extension, rule: "format=csv returns SDMX-CSV", status: 200, content_type: application/vnd.sdmx.data+csv}
       - name: deviation — format=xml silently falls back to JSON
         path: /data/dataflow/{flow}
         query:
           format: xml
         expect: 200, application/json — no error, no warning
+        observed: {status: 200, content_type: application/json}
+        standard: {basis: extension, rule: "an unimplemented format is refused", status: [400, 406]}
       - name: deviation — format=jsondata also falls back
         path: /data/dataflow/{flow}
         query:
           format: jsondata
         expect: 200, application/json
+        observed: {status: 200, content_type: application/json}
+        standard: {basis: extension, rule: "format=jsondata is labelled as SDMX-JSON data or refused", content_type: application/vnd.sdmx.data+json}
       - name: deviation — an entirely unknown parameter is ignored
         path: /data/dataflow/{flow}
         query:
           thisParameterDoesNotExist: "1"
         expect: 200, 97 observations
+        observed: {status: 200, observations: 97}
+        standard: {basis: recommended, rule: "an unknown query parameter is reported", status: 400}
     note: |
       Only csv is implemented. Unknown parameters are ignored rather than
       rejected, so a misspelled parameter name never announces itself.
 
-  - id: D-30
-    requests:
-      - name: control — references=none
-        path: /availability/dataflow/{flow}
-        query:
-          references: none
-        expect: 200
-      - name: deviation — every other value is refused
-        path: /availability/dataflow/{flow}
-        query:
-          references: all
-        expect: '400 {"message":"references query parameter only supports values ''none''!"}'
-    note: |
-      SDMX defines eight values. The consequence is a mandatory second
-      /structure round trip whenever you need labels for availability results.
-
   # ------------------------------------------------------------------
   # Section D — status codes and the error model
   # ------------------------------------------------------------------
+  - id: D-19
+    report:
+      summary: >-
+        An empty result is `200` (never `204`), and `206 Partial Content` is
+        sent on responses to requests that carry no `Range` header — inverted
+        from its meaning: `limit=2` (2 of 97 rows) is `200`, `offset=5` (no rows
+        at all) is `206`. `Content-Range` carries literal JavaScript values
+        (`values undefined-NaN/undefined`, `values 0--1/97`).
+      requires: >-
+        "If the result from the query is empty, the web service should return"
+        `204`. HTTP: `206` answers a range request; `Content-Range` describes the
+        range sent.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+        - https://www.rfc-editor.org/rfc/rfc9110#section-15.3.7
+        - https://www.rfc-editor.org/rfc/rfc9110#section-14.4
+      impact: Status codes and `Content-Range` carry no reliable paging information.
+      fix: >-
+        Send `204` for an empty result, never `206` without a `Range` request,
+        and drop (or correct) `Content-Range`.
+    requests:
+      - name: deviation — a genuinely truncated page is 200
+        path: /data/dataflow/{flow}
+        query:
+          limit: "2"
+        expect: 200, 2 of 97 rows
+        observed: {status: 200, observations: 2}
+        standard: {basis: none}
+      - name: deviation — a degenerate empty result is 206
+        path: /data/dataflow/{flow}
+        query:
+          offset: "5"
+        expect: 206, 0 rows
+        observed: {status: 206, observations: 0}
+        standard: {basis: normative, rule: "206 is only sent in answer to a Range request", status: [200, 204]}
+      - name: deviation — empty is 200, never 204
+        path: /data/dataflow/{flow}/BOGUSCODE.TONES.A
+        expect: 200, 0 observations
+        observed: {status: 200, observations: 0}
+        standard: {basis: recommended, rule: "an empty result is 204", status: 204}
+    note: |
+      206 does not mean truncation and 200 does not mean completeness, so the
+      status code carries no pagination information at all. Derive counts from
+      the payload.
+
+  - id: D-21
+    report:
+      summary: >-
+        Error bodies come in three shapes and the shape cannot be predicted from
+        the status. The `/data` parameter validator emits **invalid JSON** under
+        `Content-Type: application/json` — `{ message: Unknown dimension at
+        observation "NOPE" param! }` (unquoted key, unquoted value with raw
+        quotes inside). Other errors at the same status are valid JSON. Under
+        CSV negotiation the same errors have **zero-byte** bodies with no
+        `Content-Type`.
+      requires: >-
+        SDMX-JSON 2.0.0 defines the error message: a top-level `errors[]` of
+        objects with a required numeric `code`. A body labelled
+        `application/json` must be JSON.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/data_message/2.0.0/sdmx-json-data-schema.json
+        - https://www.rfc-editor.org/rfc/rfc8259
+      impact: >-
+        Any client that parses an error body as JSON crashes on these, masking
+        the real error.
+      fix: >-
+        Serialise errors with `JSON.stringify` (the malformed ones look
+        hand-built), and use the SDMX `errors[]` envelope for every error —
+        including under CSV negotiation.
+    requests:
+      - name: deviation — a 406 body that is NOT valid JSON
+        path: /data/dataflow/{flow}
+        query:
+          dimensionAtObservation: NOPE
+        expect: '406, Content-Type application/json, body { message: Unknown dimension at observation "NOPE" param! } — json.loads raises'
+        observed: {status: 406, content_type: application/json, json_valid: false, message_matches: "^\\{ message: Unknown dimension"}
+        standard: {basis: normative, rule: "an application/json body is valid JSON", json_valid: true}
+      - name: control — same status, well-formed body
+        path: /data/dataflow/{flow}
+        query:
+          updatedAfter: bogus
+        expect: 406, valid JSON — the shape cannot be predicted from the status
+        observed: {status: 406, json_valid: true}
+        standard: {basis: normative, rule: "an application/json body is valid JSON", json_valid: true}
+      - name: deviation — zero-byte body under CSV negotiation
+        path: /data/dataflow/{flow}
+        query:
+          format: csv
+          dimensionAtObservation: NOPE
+        expect: 406, 0 bytes, no Content-Type
+        observed: {status: 406, body_empty: true, content_type: absent}
+        standard: {basis: normative, rule: "an error response carries an error message", body_empty: false}
+      - name: deviation — zero-byte 400 under CSV negotiation
+        path: /data/dataflow/{flow}
+        query:
+          format: csv
+          "c[TIME_PERIOD]": "ge:abc"
+        expect: 400, 0 bytes
+        observed: {status: 400, body_empty: true}
+        standard: {basis: normative, rule: "an error response carries an error message", body_empty: false}
+    note: |
+      The single most important entry for a client author. The malformed shape
+      is byte-confirmed: 7b 20 6d 65 73 73 61 67 65 3a 20 ("{ message: "). The
+      value itself contains raw double quotes, so naive re-quoting will not
+      salvage it. Never assume an error body parses.
+
+  - id: D-22
+    report:
+      summary: >-
+        An invalid data context (`/data/nosuchcontext/…`) gets `501 Not
+        Implemented`. That status means "this interface exists in the standard
+        but is not implemented here" — `/schema` uses it correctly (D-01).
+      requires: "`400`: the query does not comply with the SDMX REST API."
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+      impact: A client cannot use the status to decide whether to stop calling an endpoint.
+      fix: Answer `400` for values outside the context enum.
+    requests:
+      - name: deviation — 501 for a plain bad enum value
+        path: /data/nosuchcontext/{flow}
+        expect: "501 listing the valid context values"
+        observed: {status: 501}
+        standard: {basis: normative, rule: "an invalid context is a 400", status: 400}
+    note: |
+      A 400-class problem answered with 501, which collides with the legitimate
+      501 from /schema (D-01). "Not implemented" cannot be trusted to mean it.
+
   - id: D-28
+    report:
+      summary: >-
+        `406 Not Acceptable` is used for **bad parameter values**
+        (`dimensionAtObservation=NOPE`, `lastNObservations=0`,
+        `updatedAfter=bogus`), while a genuinely unacceptable `Accept` —
+        `application/pdf`, or SDMX-ML `application/vnd.sdmx.data+xml;version=3.0.0`
+        — is answered `200` with JSON.
+      requires: >-
+        `400`: the query does not comply with the API. `406`: "a client asks for
+        a resource representation that the web service does not offer".
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+        - https://www.rfc-editor.org/rfc/rfc9110#section-15.5.7
+      impact: A client cannot tell a bad parameter from a format it should not request.
+      fix: >-
+        Answer `400` for parameter validation failures, and `406` when nothing in
+        `Accept` can be produced.
     requests:
       - name: deviation — 406 for a bad parameter value
         path: /data/dataflow/{flow}
         query:
           dimensionAtObservation: NOPE
         expect: 406 — a parameter problem, not a media-type problem
+        observed: {status: 406}
+        standard: {basis: normative, rule: "a bad parameter value is a 400", status: 400}
+      - name: deviation — 406 for lastNObservations=0
+        path: /data/dataflow/{flow}
+        query:
+          lastNObservations: "0"
+        expect: '406 {"message":"Invalid value 0 for lastNObservations"}'
+        observed: {status: 406, json_valid: true}
+        standard: {basis: normative, rule: "a bad parameter value is a 400", status: 400}
       - name: deviation — an impossible Accept is honoured with 200
         path: /data/dataflow/{flow}
         query:
@@ -646,82 +1541,297 @@ probes:
         headers:
           Accept: application/pdf
         expect: 200, application/json
+        observed: {status: 200, content_type: application/json}
+        standard: {basis: recommended, rule: "an Accept the service cannot satisfy gets 406", status: 406}
+      - name: deviation — SDMX-ML is requested, JSON is served
+        path: /data/dataflow/{flow}
+        query:
+          limit: "1"
+        headers:
+          Accept: application/vnd.sdmx.data+xml;version=3.0.0
+        expect: 200, application/json
+        observed: {status: 200, content_type: application/json}
+        standard: {basis: recommended, rule: "an SDMX-ML request is served SDMX-ML or refused with 406", status: 406}
     note: |
       Exactly inverted from HTTP semantics: 406 means "bad parameter value",
       and a genuinely unacceptable media type returns 200.
 
   - id: D-31
+    report:
+      summary: >-
+        `/structure/…?format=xml` returns `500` with `Content-Type:
+        application/xml` and a JSON body that leaks a Node `TypeError`:
+        `{"message":"Cannot read properties of undefined (reading
+        'structure')"}`.
+      requires: >-
+        A `Content-Type` describes the representation actually sent; a `500` is
+        for failures no other code describes — an unsupported format is `406` or
+        `400`.
+      refs:
+        - https://www.rfc-editor.org/rfc/rfc9110#section-8.3
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+      impact: Clients mis-parse the error; the stack-trace text discloses internals.
+      fix: >-
+        Finish or remove the XML path; refuse unsupported formats with `406`, and
+        never leak exception text.
     requests:
       - name: deviation — /structure?format=xml leaks a Node TypeError
         path: /structure/dataflow/{flow}
         query:
           format: xml
         expect: '500, Content-Type application/xml, JSON body {"message":"Cannot read properties of undefined (reading ''structure'')"}'
+        observed: {status: 500, content_type: application/xml, message_matches: "Cannot read properties of undefined"}
+        standard: {basis: normative, rule: "an unsupported format is refused cleanly, labelled as what it is", status: [200, 400, 406]}
     note: |
-      The only 500 observed across ~285 probes, and the Content-Type
-      contradicts the body. Contrast D-29, where /data?format=xml falls back
-      silently instead.
+      The only 500 observed, and the Content-Type contradicts the body.
+      Contrast D-29, where /data?format=xml falls back silently instead.
 
   - id: D-33
+    report:
+      summary: >-
+        Unknown agency, unknown dataflow, unknown version and the unsupported
+        `asOf` parameter all return the byte-identical 23-byte body
+        `{"message":"Not Found"}`.
+      requires: >-
+        SDMX-JSON error messages carry `errors[]` with a numeric `code` and a
+        human-readable `title`, so a client can tell what failed.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/data_message/2.0.0/sdmx-json-data-schema.json
+      impact: A client cannot report which part of its request was wrong.
+      fix: Return an SDMX-JSON error naming the artefact that was not found (and `400` for `asOf`).
     requests:
       - name: deviation — unknown agency
         path: /data/dataflow/NOSUCHAGENCY/MILLED_RICE/1.0
         expect: '404 {"message":"Not Found"}'
+        observed: {status: 404, message_matches: '^\{"message":"Not Found"\}$'}
+        standard: {basis: normative, rule: "the error uses the SDMX-JSON errors[] envelope", json_path: [{path: errors, exists: true}]}
       - name: deviation — unknown dataflow
         path: /data/dataflow/{agency}/NOPE/1.0
         expect: '404 {"message":"Not Found"} — byte-identical'
+        observed: {status: 404, message_matches: '^\{"message":"Not Found"\}$'}
+        standard: {basis: normative, rule: "the error uses the SDMX-JSON errors[] envelope", json_path: [{path: errors, exists: true}]}
       - name: deviation — unknown version
         path: /data/dataflow/{agency}/MILLED_RICE/9.9
         expect: '404 {"message":"Not Found"} — byte-identical'
+        observed: {status: 404, message_matches: '^\{"message":"Not Found"\}$'}
+        standard: {basis: normative, rule: "the error uses the SDMX-JSON errors[] envelope", json_path: [{path: errors, exists: true}]}
       - name: deviation — asOf produces the same 404
         path: /data/dataflow/{flow}
         query:
           asOf: "2019-01-01T00:00:00Z"
         expect: '404 {"message":"Not Found"} — byte-identical'
+        observed: {status: 404, message_matches: '^\{"message":"Not Found"\}$'}
+        standard: {basis: recommended, rule: "an unsupported parameter is not reported as a missing artefact", status: [200, 400, 501]}
     note: |
       All four return the same 23-byte body, so a client cannot tell a typo'd
       agency from an unsupported parameter. Never send asOf.
 
   - id: D-34
+    report:
+      summary: >-
+        A URI longer than about 7 900 characters gets `431 Request Header Fields
+        Too Large` with an empty body and no `Content-Type` (re-measured
+        2026-10-19: a 7 914-character URL succeeds, 7 954 fails; the boundary
+        moves by a few bytes because the limit applies to the whole header
+        block).
+      requires: "`414` (URI Too Long) is the code for an over-long request target."
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+        - https://www.rfc-editor.org/rfc/rfc9110#section-15.5.15
+      impact: >-
+        Long `c[...]` filters (many codes) fail with a misleading code, and some
+        HTTP clients (httpx) raise a protocol error instead of showing a status.
+      fix: >-
+        Raise Node's `--max-http-header-size` (default 16 KiB; this looks like
+        8 KiB), and answer `414` with an error body above the limit.
     requests:
-      - name: deviation — an over-long URI returns 431, not 414
+      - name: control — a 7 700-character value still succeeds
         path: /data/dataflow/{flow}
         padding:
           param: "c[REF_AREA]"
-          length: 16000
+          length: 7700
+        expect: 200, 0 observations
+        observed: {status: 200}
+        standard: {basis: normative, rule: "a long but reasonable URI is served", status: 200}
+      - name: deviation — an 8 000-character value returns 431, not 414
+        path: /data/dataflow/{flow}
+        padding:
+          param: "c[REF_AREA]"
+          length: 8000
         expect: 431, zero-byte body, no Content-Type
+        observed: {status: 431, body_empty: true}
+        standard: {basis: normative, rule: "an over-long URI is a 414", status: 414}
     note: |
-      Node's request-line limit surfacing as 431 (Request Header Fields Too
-      Large) rather than 414 (URI Too Long).
-
-      Verified live 2026-09-09, narrowing the register's 4 000-16 000 bracket:
-      a 4 000-character value still returns 200, 8 000 already returns 431. So
-      the threshold sits between 4 000 and 8 000.
-
-      Two client notes. httpx raises RemoteProtocolError here rather than
-      surfacing the 431, because the server announces a chunked body and then
-      sends none; curl and Insomnia both show the status. And curl needs -g
-      (--globoff) for any c[...] URL, or it reads the brackets as a glob range.
+      httpx raises RemoteProtocolError here rather than surfacing the 431,
+      because the server announces a chunked body and then sends none; curl and
+      Insomnia both show the status. curl needs -g (--globoff) for any c[...]
+      URL, or it reads the brackets as a glob range.
 
   - id: D-35
+    report:
+      summary: >-
+        Very occasionally a request gets an empty reply (no status line). An
+        identical retry succeeds. Not reproducible on demand: one probe in about
+        285 in 2026-08; the runner counts these on every run.
+      requires: N/A — reliability, not conformance.
+      refs: []
+      impact: Clients without a retry see a transport error.
+      fix: Check the proxy/keep-alive timeouts between the gateway and Node.
     requests:
       - name: retry probe — send this repeatedly
         path: /data/dataflow/{flow}
         query:
           limit: "1"
         expect: 200 normally; very occasionally 0 bytes with no status line
+        observed: {status: 200}
+        standard: {basis: none}
     note: |
-      Not reproducible on demand. One probe in roughly 285 returned an empty
-      response and an identical retry succeeded.
+      Retry once on an empty or short read. py_xcore already does this.
 
-      Retry once on an empty or short read. py_xcore already does this — see
-      src/py_xcore/_transport.py and the retry in
-      tests/test_openapi_contract.py.
+  - id: D-56
+    report:
+      summary: >-
+        `/structure` answers 19 of the 34 SDMX 3.0 artefact types with `400
+        resource "…" is not an artefact name` — among them `dataconstraint`,
+        `metadataflow`, `valuelist` and `structuremap` — while it **accepts**
+        `contentconstraint`, the SDMX 2.1 name. Unsupported types get three
+        different answers: `400` (19 types), `404` (`hierarchy`,
+        `hierarchyassociation`, `dataproviderscheme`, `provisionagreement`) and
+        `501` (`rulesetscheme`).
+      requires: >-
+        The artefact type is one of 34 values including `dataconstraint`
+        (not `contentconstraint`). "All SDMX web services should implement all
+        the standard interfaces, even if their only function is to return"
+        `501`.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/structures.md
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+      impact: >-
+        An SDMX 3.0 client cannot retrieve the service's constraints by their
+        3.0 name, and cannot tell "not implemented" from "no such artefact" from
+        "invalid request".
+      fix: >-
+        Map `dataconstraint` to the stored constraints (and return them under
+        `dataConstraints`, see D-40); answer `404`/`204` for supported types with
+        no artefacts and `501` for unsupported ones — never "not an artefact
+        name" for a standard type.
+    requests:
+      - name: deviation — dataconstraint (SDMX 3.0) is not an artefact name
+        path: /structure/dataconstraint
+        expect: '400 {"message":"resource \"dataconstraint\" is not an artefact name"}'
+        observed: {status: 400, message_matches: "is not an artefact name"}
+        standard: {basis: normative, rule: "dataconstraint returns the data constraints", status: 200, json_path: [{path: data.dataConstraints, exists: true}]}
+      - name: control — contentconstraint (SDMX 2.1) is accepted
+        path: /structure/contentconstraint
+        expect: 200, data.contentConstraints[]
+        observed: {status: 200, json_path: [{path: data.contentConstraints, exists: true}]}
+        standard: {basis: none}
+      - name: deviation — metadataflow is not an artefact name
+        path: /structure/metadataflow
+        expect: '400 ... is not an artefact name'
+        observed: {status: 400, message_matches: "is not an artefact name"}
+        standard: {basis: normative, rule: "a standard artefact type is never 'not an artefact name'", status: [200, 204, 404, 501]}
+      - name: deviation — valuelist is not an artefact name
+        path: /structure/valuelist
+        expect: '400 ... is not an artefact name'
+        observed: {status: 400, message_matches: "is not an artefact name"}
+        standard: {basis: normative, rule: "a standard artefact type is never 'not an artefact name'", status: [200, 204, 404, 501]}
+      - name: deviation — structuremap is not an artefact name
+        path: /structure/structuremap
+        expect: '400 ... is not an artefact name'
+        observed: {status: 400, message_matches: "is not an artefact name"}
+        standard: {basis: normative, rule: "a standard artefact type is never 'not an artefact name'", status: [200, 204, 404, 501]}
+      - name: control — hierarchy is recognised (none exist)
+        path: /structure/hierarchy
+        expect: '404'
+        observed: {status: 404}
+        standard: {basis: normative, rule: "a supported type with no artefacts is not found", status: [204, 404]}
+      - name: control — rulesetscheme is declared not implemented
+        path: /structure/rulesetscheme
+        expect: '501 Structure query for resource "rulesetscheme" not yet implemented!'
+        observed: {status: 501}
+        standard: {basis: normative, rule: "an unimplemented type is a 501", status: 501}
+      - name: control — an invented type is rejected
+        path: /structure/bogustype
+        expect: '400 ... is not an artefact name'
+        observed: {status: 400}
+        standard: {basis: normative, rule: "a type outside the enum is a 400", status: 400}
+    note: |
+      The 19 types answered "not an artefact name" (2026-10-19): valuelist,
+      dataconsumerscheme, organisationunitscheme, metadataflow,
+      reportingtaxonomy, metadataprovisionagreement, structuremap,
+      representationmap, conceptschememap, categoryschememap,
+      organisationschememap, process, dataconstraint, metadataconstraint,
+      transformationscheme, userdefinedoperatorscheme, customtypescheme,
+      namepersonalisationscheme, vtlmappingscheme. (metadataproviderscheme and
+      reportingtaxonomymap were not sent.)
+  - id: D-62
+    report:
+      summary: >-
+        Every request with an `Authorization: Bearer …` header that reaches the
+        service is answered `500`, `text/plain`, `Internal Server Error`, on
+        reads and writes alike and whatever the token: the valid one issued by
+        the xcore team, a wrong one, or the bare word `Bearer`. (A bearer
+        `DELETE` is stopped by the gateway first, D-63.) Without the header the
+        same reads return `200` and a write `401`. A valid token fails exactly
+        like a wrong one, so its validity cannot be observed, and no
+        authenticated request has ever succeeded (2026-11-09).
+      requires: >-
+        A resource server that takes bearer tokens "MUST support" them in the
+        `Authorization` header (RFC 6750 §2.1). An invalid token is answered
+        `401` with `WWW-Authenticate: Bearer error="invalid_token"`, and a
+        malformed header `400 invalid_request` (RFC 6750 §3.1). A `500` means
+        the server met an unexpected condition (RFC 9110 §15.6.1).
+      refs:
+        - https://www.rfc-editor.org/rfc/rfc6750#section-2.1
+        - https://www.rfc-editor.org/rfc/rfc6750#section-3.1
+        - https://www.rfc-editor.org/rfc/rfc9110#section-15.6.1
+      impact: >-
+        The write API is unusable: no authenticated write can succeed. Clients
+        that attach their token to every request — a session-wide header is the
+        usual pattern — get only errors, reads included.
+      fix: >-
+        Answer an unknown token with `401` and a malformed header with `400`,
+        and let a valid token through, on every route. The responses carry
+        `X-Powered-By: Express`, so the `500` comes from the application, not
+        the edge: token handling probably throws (a missing key or setting, say)
+        and the exception reaches Express's error handler. The `CF-RAY` ids in
+        the register identify the requests.
+    requests:
+      - name: deviation — a bearer header on a data read is 500
+        path: /data/dataflow/{flow}
+        headers: {Authorization: Bearer pyxcore-probe-invalid-0000000000000000}
+        expect: 500 text/plain "Internal Server Error"; without the header this read is 200
+        observed: {status: 500, content_type: text/plain}
+        standard: {basis: recommended, rule: "an invalid token SHOULD be answered 401 invalid_token (RFC 6750 §3.1)", status: 401}
+      - name: deviation — a bearer header on a structure read is 500
+        path: /structure/dataflow
+        headers: {Authorization: Bearer pyxcore-probe-invalid-0000000000000000}
+        expect: 500 (only the status was recorded, by the live contract test); without the header this read is 200
+        observed: {status: 500}
+        standard: {basis: recommended, rule: "an invalid token SHOULD be answered 401 invalid_token (RFC 6750 §3.1)", status: 401}
+    note: |
+      Only the deliberately invalid token is sent here, so `make api-probe`
+      reproduces this for anyone, without a token. The requests with the valid
+      token are OBS-AUTH-01, and the writes with a malformed or wrong one
+      OBS-AUTH-02; only `make api-probe-writes` sends those.
 
   # ------------------------------------------------------------------
   # Section E — media types and HTTP
   # ------------------------------------------------------------------
   - id: D-25
+    report:
+      summary: >-
+        `/data` always answers `Content-Type: application/json`, even when
+        `application/vnd.sdmx.data+json;version=2.0.0` is requested explicitly.
+        `/structure` does set its SDMX media type.
+      requires: >-
+        SDMX-JSON data messages are `application/vnd.sdmx.data+json;version=2.0.0`
+        (the default data format of SDMX-REST v2.0.0).
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md
+      impact: Clients that dispatch on media type cannot recognise SDMX data or its version.
+      fix: Set the SDMX media type on `/data` responses (the streaming handler leaves Express's default).
     requests:
       - name: deviation — /data ignores an SDMX Accept
         path: /data/dataflow/{flow}
@@ -730,36 +1840,77 @@ probes:
         headers:
           Accept: application/vnd.sdmx.data+json;version=2.0.0
         expect: 200, Content-Type application/json — not the SDMX type
+        observed: {status: 200, content_type: application/json}
+        standard: {basis: normative, rule: "SDMX-JSON data is labelled with its SDMX media type", content_type: application/vnd.sdmx.data+json}
       - name: control — /structure does set it
         path: /structure/dataflow/{flow}
         expect: 200, application/vnd.sdmx.structure+json;version=2.0.0
+        observed: {status: 200, content_type: application/vnd.sdmx.structure+json}
+        standard: {basis: normative, rule: "SDMX-JSON structure is labelled with its SDMX media type", content_type: application/vnd.sdmx.structure+json}
     note: |
       Content-Type is a property of the handler, not of the request:
       /structure buffers (Content-Length, ETag) while /data streams
       (chunked, no ETag) and Express stamps the default type on the way out.
-      Never dispatch on the response Content-Type for /data.
 
   - id: D-26
+    report:
+      summary: >-
+        Single-type structure queries are labelled
+        `application/vnd.sdmx.structure+json;version=2.0.0`, but the wildcard
+        query `/structure/*/*/*/*` (1.4 MB, every structure) is labelled bare
+        `application/json`.
+      requires: SDMX-JSON structure messages carry their SDMX media type.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/structures.md
+      impact: Media-type dispatch fails on precisely the query that returns everything.
+      fix: Use the same response path (and media type) for wildcard queries.
     requests:
       - name: control — a single-type structure query
         path: /structure/dataflow/{flow}
         expect: application/vnd.sdmx.structure+json;version=2.0.0
+        observed: {status: 200, content_type: application/vnd.sdmx.structure+json}
+        standard: {basis: normative, rule: "structure is labelled with its SDMX media type", content_type: application/vnd.sdmx.structure+json}
       - name: deviation — the wildcard query loses the SDMX type
         path: /structure/*/*/*/*
         expect: bare application/json
+        observed: {status: 200, content_type: application/json}
+        standard: {basis: normative, rule: "a wildcard structure query keeps the SDMX media type", content_type: application/vnd.sdmx.structure+json}
     note: |
       Same resource, same payload family, different Content-Type depending on
       whether the query was wildcarded.
 
   - id: D-27
+    report:
+      summary: "`/availability` always answers bare `application/json`."
+      requires: >-
+        Availability returns a data constraint, i.e. a structure message:
+        `application/vnd.sdmx.structure+json;version=2.0.0`.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/availability.md
+      impact: Media-type dispatch cannot recognise availability answers.
+      fix: Set the structure media type on `/availability` responses.
     requests:
       - name: deviation — /availability never sets an SDMX media type
         path: /availability/dataflow/{flow}
         expect: 200, bare application/json
+        observed: {status: 200, content_type: application/json}
+        standard: {basis: normative, rule: "availability is labelled as an SDMX structure message", content_type: application/vnd.sdmx.structure+json}
     note: |
       Consistent with /data (D-25) and inconsistent with /structure.
 
   - id: D-36
+    report:
+      summary: >-
+        `meta.contentLanguages` echoes the request's `Accept-Language` — even a
+        non-existent language `zz` — while every name in the payload stays
+        English.
+      requires: >-
+        SDMX-JSON defines `meta.contentLanguages` as the languages **used** in the
+        message.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/data_message/2.0.0/sdmx-json-data-schema.json
+      impact: A client trusting the field mislabels English text.
+      fix: Fill `contentLanguages` from the languages actually present in the payload.
     requests:
       - name: deviation — an invalid language is echoed back as content
         path: /data/dataflow/{flow}
@@ -768,69 +1919,136 @@ probes:
         headers:
           Accept-Language: zz
         expect: 'meta.contentLanguages echoes "zz"; names stay {"en":"Milled rice"}'
+        observed: {status: 200, json_path: [{path: meta.contentLanguages, equals: [zz]}, {path: "data.structures[0].names", equals: {en: Milled rice}}]}
+        standard: {basis: normative, rule: "contentLanguages lists the languages actually used", json_path: [{path: meta.contentLanguages, equals: [en]}]}
     note: |
-      SDMX-JSON defines meta.contentLanguages as the languages USED in the
-      message, so echoing the request header is actively misleading. Read the
-      keys of a `names` object instead. Do not send Accept-Language.
+      Read the keys of a `names` object instead. Do not send Accept-Language.
 
   - id: D-37
+    report:
+      summary: >-
+        Conditional requests never succeed: every `/structure` response carries
+        a fresh `ETag` because the hashed body contains a new `meta.id` and a
+        millisecond `meta.prepared`, so `If-None-Match` never matches. `/data`
+        sends no `ETag`; nothing sends `Cache-Control` or `Last-Modified`.
+      requires: >-
+        SDMX-REST lists `304` for "no changes since the version specified by …
+        `If-None-Match`". (A changing ETag for a changing body is correct HTTP;
+        the problem is that the body changes on every request.)
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+        - https://www.rfc-editor.org/rfc/rfc9110#section-8.8.3
+      impact: Every client re-downloads every structure, every time.
+      fix: Compute the ETag over the artefacts (excluding `meta`), and honour `If-None-Match`.
     requests:
       - name: compare — send this twice and diff the ETag
         path: /structure/dataflow/{flow}
+        fresh: true
         expect: 200 with a DIFFERENT ETag each time
-      - name: deviation — If-None-Match never matches
-        path: /structure/dataflow/{flow}
-        headers:
-          If-None-Match: '"paste-the-etag-from-the-previous-response"'
-        expect: 200 with a full body, never 304
+        observed: {status: 200, header: {ETag: present}}
+        standard: {basis: none}
     note: |
-      Express hashes a body that contains a fresh meta.id UUID and a
-      millisecond-precision meta.prepared, so 11 semantically identical
-      requests produced 11 unique ETags. Conditional caching is impossible.
-      /data emits no ETag at all, and nothing emits Cache-Control or
-      Last-Modified. gzip, by contrast, works correctly.
+      The ETag comparison and the If-None-Match round trip are run as the
+      invariant API-HTTP-06 (the second request needs the first one's ETag).
 
   - id: D-44
+    report:
+      summary: >-
+        `HEAD` does not mirror `GET`: `HEAD /data/…` returns `200` with no
+        entity headers at all; `HEAD /structure/…` returns `400` where `GET` is
+        `200`; and `HEAD` on a missing dataflow returns `200` where `GET` is
+        `404`.
+      requires: >-
+        "The HEAD method is identical to GET except that the server MUST NOT
+        send content in the response"; the server SHOULD send the same header
+        fields.
+      refs:
+        - https://www.rfc-editor.org/rfc/rfc9110#section-9.3.2
+      impact: "`HEAD` cannot be used as an existence or freshness check — it reports missing artefacts as present."
+      fix: Route `HEAD` through the `GET` handlers (Express does this unless a route intercepts it).
     requests:
       - name: deviation — HEAD /data returns no entity headers
         method: HEAD
         path: /data/dataflow/{flow}
         expect: 200 with no Content-Type, no Content-Length
+        observed: {status: 200, content_type: absent}
+        standard: {basis: recommended, rule: "HEAD sends the same headers as GET", content_type: application/json}
       - name: deviation — HEAD /structure 400s where GET returns 200
         method: HEAD
         path: /structure/dataflow/{flow}
-        expect: 400
+        expect: '400'
+        observed: {status: 400}
+        standard: {basis: normative, rule: "HEAD answers like GET", status: 200}
       - name: deviation — HEAD on a missing flow returns 200
         method: HEAD
         path: /data/dataflow/{agency}/NOPE/1.0
         expect: 200, although GET on the same URL is 404
+        observed: {status: 200}
+        standard: {basis: normative, rule: "HEAD answers like GET", status: 404}
     note: |
-      Broken three ways. Never use HEAD as an existence check against this
-      service — it reports missing artefacts as present.
+      Never use HEAD as an existence check against this service.
 
   - id: D-45
+    report:
+      summary: >-
+        `OPTIONS` returns `204` with no `Allow` header; the only method list is
+        the CORS default `Access-Control-Allow-Methods:
+        GET,HEAD,PUT,PATCH,POST,DELETE`, which advertises write methods on a
+        read-only service.
+      requires: >-
+        A successful `OPTIONS` response SHOULD describe the supported methods
+        (`Allow`).
+      refs:
+        - https://www.rfc-editor.org/rfc/rfc9110#section-9.3.7
+        - https://www.rfc-editor.org/rfc/rfc9110#section-10.2.1
+      impact: Tooling cannot discover what the service supports.
+      fix: "Send `Allow: GET, HEAD, OPTIONS`, and restrict the CORS methods to the same."
     requests:
       - name: deviation — OPTIONS advertises no Allow header
         method: OPTIONS
         path: /data/dataflow/{flow}
         expect: 204, empty body, no Allow
+        observed: {status: 204, header: {Allow: absent}}
+        standard: {basis: recommended, rule: "OPTIONS lists the allowed methods", header: {Allow: present}}
     note: |
-      The only method list available is the Express cors default
-      (GET,HEAD,PUT,PATCH,POST,DELETE), which advertises writes on a read-only
-      service.
+      The CORS method list is the Express cors default.
 
   - id: D-46
+    report:
+      summary: >-
+        No response varies on `Accept` in its `Vary` header, although `Accept`
+        changes the `/data` body (D-47, and CSV). The only `Vary` values sent are
+        `Accept-Encoding` and `Access-Control-Request-Headers`.
+      requires: >-
+        An origin server SHOULD send `Vary` when the representation it selects
+        depends on request headers.
+      refs:
+        - https://www.rfc-editor.org/rfc/rfc9110#section-12.5.5
+      impact: A shared cache can serve CSV or SDMX-JSON 1.0 to a client that asked for 2.0.
+      fix: "Add `Vary: Accept` to negotiated responses."
     requests:
       - name: "deviation — no Vary: Accept despite content negotiation"
         path: /data/dataflow/{flow}
         query:
           limit: "1"
-        expect: 'response Vary contains only Accept-Encoding / Access-Control-Request-Headers'
+        expect: 'Vary contains only Accept-Encoding'
+        observed: {status: 200, header: {Vary: "~^Accept-Encoding$"}}
+        standard: {basis: recommended, rule: "Vary lists Accept", header: {Vary: "~(^|,)\\s*Accept\\s*(,|$)"}}
     note: |
-      A real shared-cache correctness bug given D-47: the response body varies
-      by Accept while the Content-Type does not, and nothing tells a cache.
+      A real shared-cache correctness bug given D-47.
 
   - id: D-47
+    report:
+      summary: >-
+        `Accept: application/vnd.sdmx.data+json;version=1.0.0` switches `/data`
+        to the SDMX-JSON 1.0 shape (`data.structure`, one object, instead of
+        `data.structures[]`), but the response is still labelled
+        `application/json` — no header reveals which shape was sent.
+      requires: The response `Content-Type` identifies the format version served.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md
+      impact: Clients must sniff `data.structures` vs `data.structure`.
+      fix: Label each shape with its SDMX media type and version.
     requests:
       - name: control — the 2.0.0 payload shape
         path: /data/dataflow/{flow}
@@ -839,6 +2057,8 @@ probes:
         headers:
           Accept: application/vnd.sdmx.data+json;version=2.0.0
         expect: data.structures — an ARRAY
+        observed: {status: 200, data_shape: structures}
+        standard: {basis: normative, rule: "version 2.0.0 is served in the 2.0 shape", data_shape: structures}
       - name: deviation — the 1.0 shape, served with the same Content-Type
         path: /data/dataflow/{flow}
         query:
@@ -846,198 +2066,1167 @@ probes:
         headers:
           Accept: application/vnd.sdmx.data+json;version=1.0.0
         expect: data.structure — a single OBJECT, still labelled application/json
+        observed: {status: 200, data_shape: structure, content_type: application/json}
+        standard: {basis: normative, rule: "the 1.0 shape is labelled version=1.0.0", content_type: "application/vnd.sdmx.data+json;version=1.0.0"}
     note: |
-      The message shape changes and NOTHING in the headers says so. This is one
-      of only two Accept values (out of 22 probed) that change anything; the
-      other is the CSV vendor type. Generic text/csv does not work.
-
       Version-detect structurally: look for data.structures vs data.structure.
 
   - id: D-48
+    report:
+      summary: >-
+        `GET /` returns `400 {"message":"resource \"undefined\" is not an
+        artefact name"}` — the first path segment is read as the JavaScript
+        value `undefined`. There is no service root or discovery document.
+      requires: >-
+        SDMX defines no root document, so this is a robustness defect; the
+        leaked `undefined` shows an unchecked value.
+      refs: []
+      impact: Nothing tells a new client what the service offers.
+      fix: Serve a small root document (links to the resources and docs), or a clean `404`.
     requests:
       - name: deviation — the service root leaks a JS undefined
         path: /
         expect: '400 {"message":"resource \"undefined\" is not an artefact name"}'
+        observed: {status: 400, message_matches: 'resource \\"undefined\\"'}
+        standard: {basis: recommended, rule: "the root does not leak an undefined segment", message_matches: "^(?![\\s\\S]*undefined)"}
     note: |
       No service root document, and the error reveals that segment 1 was read
       as the JavaScript value undefined.
+
+  - id: D-55
+    report:
+      summary: >-
+        The Cloudflare WAF in front of the service blocks some valid SDMX
+        queries with `403` and a 25 KB HTML page titled "Request Blocked by WAF".
+        Blocked (2026-10-19): `/data/dataflow/*/*/*`,
+        `/availability/dataflow/*/*/*`, and every
+        `/availability/dataflow/TN1/MILLED_RICE/1.0/*.*.*/{componentId}` —
+        including the `availability-by-component` request the as-built
+        documentation uses as a known-good example. Equivalent forms pass:
+        `/structure/dataflow/*/*/*`, `/availability/…/1.0/*/REF_AREA`, and the
+        10-part `*.*.*.*.*.*.*.*.*.*/INDICATOR` on LABOR.
+      requires: >-
+        `*` is the SDMX wildcard for any path parameter and for each key part;
+        `/availability/{context}/{agencyID}/{resourceID}/{version}/{key}/{componentId}`
+        is a standard shape. An HTML page is not an SDMX error.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/availability.md
+      impact: >-
+        Standard wildcard queries fail for every client, with a body no SDMX
+        client can parse. The blocking is pattern-based, so it looks random to
+        users.
+      fix: >-
+        For the infrastructure team: find the managed WAF rule matching these
+        URLs (the `CF-RAY` ids in the evidence identify the events) and exempt
+        the SDMX path grammar under `/disseminate/sdmx/`, or tune the rule.
+    requests:
+      - name: deviation — three wildcard segments on /data are blocked
+        path: /data/dataflow/*/*/*
+        query:
+          limit: "1"
+        expect: 403 text/html "Request Blocked by WAF"
+        observed: {status: 403, content_type: text/html, message_matches: "Request Blocked by WAF"}
+        standard: {basis: normative, rule: "a wildcarded data query reaches the service", status: [200, 206], content_type: application/json}
+      - name: deviation — the availability-by-component example is blocked
+        path: /availability/dataflow/{flow}/*.*.*/REF_AREA
+        expect: 403 text/html "Request Blocked by WAF"
+        observed: {status: 403, content_type: text/html, message_matches: "Request Blocked by WAF"}
+        standard: {basis: normative, rule: "availability by key and component reaches the service", status: 200, content_type: application/json}
+      - name: deviation — three wildcard segments on /availability are blocked
+        path: /availability/dataflow/*/*/*
+        expect: 403 text/html "Request Blocked by WAF"
+        observed: {status: 403, content_type: text/html, message_matches: "Request Blocked by WAF"}
+        standard: {basis: normative, rule: "a wildcarded availability query reaches the service", status: 200, content_type: application/json}
+      - name: control — the equivalent single-* key passes
+        path: /availability/dataflow/{flow}/*/REF_AREA
+        expect: 200, application/json
+        observed: {status: 200, content_type: application/json}
+        standard: {basis: normative, rule: "availability by component reaches the service", status: 200, content_type: application/json}
+      - name: control — three wildcard segments on /structure pass
+        path: /structure/dataflow/*/*/*
+        expect: 200, three dataflows
+        observed: {status: 200, json_path: [{path: data.dataflows, length: 3}]}
+        standard: {basis: normative, rule: "a wildcarded structure query reaches the service", status: 200}
+    note: |
+      The block is deterministic for a given URL but the pattern is not
+      obvious (a managed SQL-injection rule matching `*` and `/` sequences is
+      the likely cause). It is NOT the Node application: the body is
+      Cloudflare's HTML page, and Server/CF-RAY headers identify the edge.
+  - id: D-63
+    report:
+      summary: >-
+        The Cloudflare WAF in front of the service answers every `PUT`, `PATCH`
+        and `DELETE` under `/structure` itself, with `403` and the same 25 KB
+        HTML page "Request Blocked by WAF" as D-55 (2026-11-09). A `DELETE` was
+        blocked whatever the credentials: none, a bare `Bearer`, another
+        scheme, a wrong token or the valid one. Only `POST` reaches the service.
+      requires: >-
+        SDMX-REST v2.0.0 replaces an artefact with `PUT` and deletes one with
+        `DELETE`, both on
+        `/structure/{artefactType}/{agencyID}/{resourceID}/{version}`. A write
+        without credentials is the service's to refuse, with `401`. An HTML
+        page is not an SDMX error.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/maintenance.md
+        - https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2
+      impact: >-
+        No artefact can be replaced or deleted through this host, so structure
+        maintenance cannot be used or tested beyond `POST`, and a client cannot
+        clean up after itself. The body is not an SDMX error.
+      fix: >-
+        For the infrastructure team, as for D-55: exempt `PUT` and `DELETE`
+        under `/disseminate/sdmx/structure/` from the managed WAF rule (the
+        `CF-RAY` ids in the register identify the events), and let the service
+        authenticate them.
+    requests:
+      - name: deviation — DELETE without a token is blocked by the gateway
+        path: /structure/codelist/{sandbox}/PROBE_AUTH_ABSENT/1.0.0-draft
+        method: DELETE
+        expect: 403 text/html "Request Blocked by WAF", from the gateway
+        observed: {status: 403, content_type: text/html, message_matches: "Request Blocked by WAF"}
+        standard: {basis: normative, rule: "a write without credentials is refused with 401", status: 401}
+      - name: deviation — PUT without a token is blocked by the gateway
+        path: /structure/codelist/{sandbox}/PROBE_AUTH_ABSENT/1.0.0-draft
+        method: PUT
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: 403 text/html "Request Blocked by WAF", from the gateway
+        observed: {status: 403, content_type: text/html, message_matches: "Request Blocked by WAF"}
+        standard: {basis: normative, rule: "a write without credentials is refused with 401", status: 401}
+      - name: deviation — PATCH without a token is blocked by the gateway
+        path: /structure/codelist/{sandbox}/PROBE_AUTH_ABSENT/1.0.0-draft
+        method: PATCH
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: 403 text/html "Request Blocked by WAF", from the gateway
+        observed: {status: 403, content_type: text/html, message_matches: "Request Blocked by WAF"}
+        standard: {basis: normative, rule: "a write without credentials is refused with 401", status: 401}
+    note: |
+      Every request here is anonymous and sends the id-less codelist, so
+      nothing can be stored even once the gateway lets them through. The
+      DELETE was also blocked with a bare `Bearer`, the `Token` scheme, a wrong
+      token and the valid token (2026-11-09, run 1); only the anonymous one is
+      kept, because the credentials made no difference. PATCH is not SDMX-REST
+      v2.0.0 surface and is not described in openapi.yaml.
+  - id: D-64
+    report:
+      summary: >-
+        An anonymous `POST /structure` is refused with `401` and
+        `{"message":"Unauthorized"}`, but without a `WWW-Authenticate` header,
+        so the response does not say which scheme to use. Credentials in
+        another scheme (`Authorization: Token …`) get the same response.
+      requires: >-
+        "The server generating a 401 response MUST send a WWW-Authenticate
+        header field containing at least one challenge applicable to the target
+        resource" (RFC 9110 §15.5.2). For bearer tokens the challenge is
+        `Bearer realm="…"` (RFC 6750 §3).
+      refs:
+        - https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2
+        - https://www.rfc-editor.org/rfc/rfc6750#section-3
+      impact: >-
+        Harmless once the scheme is known (it is `Bearer`), but a generic HTTP
+        client cannot discover it, and one that answers challenges does nothing.
+      fix: >-
+        Send `WWW-Authenticate: Bearer realm="xcore"` with every `401`, adding
+        `error="invalid_token"` when a token was presented (see D-62).
+    requests:
+      - name: deviation — a write without a token gets 401 with no challenge
+        path: /structure
+        method: POST
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: '401 {"message":"Unauthorized"}, with no WWW-Authenticate'
+        observed: {status: 401, header: {WWW-Authenticate: absent}}
+        standard: {basis: normative, rule: "a 401 carries a WWW-Authenticate challenge (RFC 9110 §15.5.2)", status: 401, header: {WWW-Authenticate: present}}
 
   # ------------------------------------------------------------------
   # Section F — payload
   # ------------------------------------------------------------------
   - id: D-32
+    report:
+      summary: >-
+        Schema self-description is wrong: `/data` declares SDMX-JSON **2.1** in
+        `$schema` and a **2.0.0** schema in `meta.schema` in the same document;
+        `/availability` points `meta.schema` at a **data** schema for a
+        constraint body; and both `raw.githubusercontent.com` URLs are dead
+        (`404`).
+      requires: >-
+        `meta.schema` identifies the schema the message conforms to; the
+        payloads conform to SDMX-JSON 2.0.0.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/data_message/2.0.0/sdmx-json-data-schema.json
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/structure_message/2.0.0/sdmx-json-structure-schema.json
+      impact: No schema declaration on this API can be used to validate or version-detect.
+      fix: >-
+        Declare one live 2.0.0 URL per message type (data vs structure), in both
+        fields, on every endpoint.
     requests:
       - name: deviation — /data declares two schema versions at once
         path: /data/dataflow/{flow}
         query:
           limit: "1"
         expect: '$schema says 2.1, meta.schema points at a 2.0.0 path on master'
+        observed: {status: 200, json_path: [{path: "$schema", contains: "/2.1/"}, {path: meta.schema, contains: "2.0.0"}]}
+        standard: {basis: normative, rule: "the data message declares the 2.0.0 data schema", json_path: [{path: "$schema", contains: "2.0.0"}]}
       - name: deviation — /availability sends a DATA schema for a CONSTRAINT body
         path: /availability/dataflow/{flow}
         expect: 'no $schema; meta.schema points at a data-message schema'
+        observed: {status: 200, json_path: [{path: "$schema", exists: false}, {path: meta.schema, contains: "data"}]}
+        standard: {basis: normative, rule: "a constraint message declares the structure schema", json_path: [{path: meta.schema, contains: "structure"}]}
       - name: control — /structure is at least self-consistent
         path: /structure/dataflow/{flow}
         expect: '$schema and meta.schema agree'
+        observed: {status: 200, json_path: [{path: "$schema", contains: "structure"}, {path: meta.schema, contains: "structure"}]}
+        standard: {basis: none}
     note: |
       Both raw.githubusercontent.com URLs 404 (checked 2026-08-26). Never
       dispatch on the declared schema — detect the version structurally.
 
   - id: D-38
+    report:
+      summary: >-
+        Data and structure messages expose the backing store: `dataSets[].dataset`
+        carries the MongoDB `_id` and an internal note (`"description": "JUST TO
+        LOAD..."`), and constraint ids embed the `_id`
+        (`CC_A_TN1_MILLED_RICE_1_0_DSET_6a5faf79562e8984711d9d52`). Two such
+        constraints exist for MILLED_RICE, revealing two physical datasets.
+      requires: Not defined at any SDMX-JSON version (tolerated only by open objects).
+      refs: []
+      impact: Information disclosure; clients may start depending on internal ids.
+      fix: Remove `dataset` from the wire, and derive constraint ids from SDMX identifiers.
     requests:
       - name: deviation — internal database ids in the data message
         path: /data/dataflow/{flow}
         query:
           limit: "1"
-        expect: 'dataSets[].dataset carries {"_id": "6a5faf79...", "description": "JUST TO LOAD..."}'
+        expect: 'dataSets[].dataset carries {"_id": "...", "description": "JUST TO LOAD..."}'
+        observed: {status: 200, json_path: [{path: "data.dataSets[0].dataset._id", exists: true}]}
+        standard: {basis: recommended, rule: "no internal database ids on the wire", json_path: [{path: "data.dataSets[0].dataset", exists: false}]}
       - name: deviation — and embedded in constraint ids
         path: /structure/dataflow/{flow}
         query:
           references: all
         expect: CC_A_TN1_MILLED_RICE_1_0_DSET_<mongo id>
+        observed: {status: 200, json_path: [{path: "data.contentConstraints[0].id", contains: "_DSET_"}]}
+        standard: {basis: recommended, rule: "constraint ids carry no internal ids", json_path: [{path: "data.contentConstraints[0].id", contains: "CC_A_TN1_MILLED_RICE_1_0\""}]}
     note: |
-      Two such constraints exist for the one dataflow, which means /data
-      silently picks one physical dataset. Internal identity should not be on
-      the wire at all.
+      Internal identity should not be on the wire at all.
 
   - id: D-39
+    report:
+      summary: >-
+        Every maintainable artefact carries `isFinal`, which SDMX-JSON 2.0.0 does
+        not define (SDMX 3.0 derives stability from the version string).
+      requires: Not defined in SDMX-JSON 2.0.0; rejected by 2.1's closed objects.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/structure_message/2.0.0/sdmx-json-structure-schema.json
+      impact: Breaks SDMX-JSON 2.1 validation on the next upgrade.
+      fix: Drop `isFinal`, or express stability through the semantic version.
     requests:
       - name: deviation — isFinal is not defined by SDMX-JSON 2.0.0
         path: /structure/dataflow/{flow}
         expect: every maintainable artefact carries isFinal
+        observed: {status: 200, json_path: [{path: "data.dataflows[0].isFinal", exists: true}]}
+        standard: {basis: recommended, rule: "no isFinal on SDMX-JSON 2.0.0 artefacts", json_path: [{path: "data.dataflows[0].isFinal", exists: false}]}
     note: |
       Tolerated by 2.0.0's open objects, but a hard error under SDMX-JSON 2.1.
 
   - id: D-40
+    report:
+      summary: >-
+        The same artefact type is returned as `contentConstraints` by
+        `/structure` (the SDMX-JSON 1.0 name) and as `dataConstraints` by
+        `/availability` (the 2.0.0 name).
+      requires: SDMX-JSON 2.0.0 structure messages name the array `dataConstraints`.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/structure_message/2.0.0/sdmx-json-structure-schema.json
+      impact: A 2.0.0 client finds no constraints in `/structure` responses.
+      fix: Emit `dataConstraints` from `/structure`.
     requests:
       - name: deviation — /structure calls them contentConstraints
         path: /structure/dataflow/{flow}
         query:
           references: all
         expect: data.contentConstraints[] — the SDMX-JSON 1.0 spelling
-      - name: deviation — /availability calls them dataConstraints
+        observed: {status: 200, json_path: [{path: data.contentConstraints, exists: true}]}
+        standard: {basis: normative, rule: "constraints are returned as dataConstraints", json_path: [{path: data.dataConstraints, exists: true}]}
+      - name: control — /availability calls them dataConstraints
         path: /availability/dataflow/{flow}
         expect: data.dataConstraints[] — the 2.0.0 spelling
+        observed: {status: 200, json_path: [{path: data.dataConstraints, exists: true}]}
+        standard: {basis: normative, rule: "constraints are returned as dataConstraints", json_path: [{path: data.dataConstraints, exists: true}]}
     note: |
-      Same artefact type, two array names, one service. A client must handle
-      both spellings.
+      Same artefact type, two array names, one service.
 
   - id: D-41
+    report:
+      summary: >-
+        Constraint `timeRange` periods are naive timestamps of mixed precision
+        (`2014-01-01T00:00:00.000` and `2014-01-01T00:00:00` on the same
+        service), and an empty availability result pins the range to the 1970
+        epoch (`1970-01-01T00:00:00.000` … `.999`) instead of omitting it.
+      requires: >-
+        `timeRange` periods are `xs:dateTime`-style instants; an empty cube region
+        has no time range.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/structure_message/2.0.0/sdmx-json-structure-schema.json
+      impact: Clients display 1970 as a real range, or mis-parse timezone-less values.
+      fix: Emit timezone-qualified instants consistently, and omit the range when there is no data.
     requests:
       - name: deviation — naive timestamps of inconsistent precision
         path: /structure/dataflow/{flow}
         query:
           references: all
         expect: 'timeRange periods like "2014-01-01T00:00:00.000" and "2014-01-01T00:00:00", no timezone'
+        observed: {status: 200, json_path: [{path: data.contentConstraints, contains: "2014-01-01T00:00:00\""}]}
+        standard: {basis: recommended, rule: "time ranges are timezone-qualified", json_path: [{path: data.contentConstraints, contains: "2014-01-01T00:00:00Z"}]}
       - name: deviation — an empty result pins to the 1970 epoch
         path: /availability/dataflow/{flow}/BOGUSCODE.TONES.A
         expect: '1970-01-01T00:00:00.000 to 1970-01-01T00:00:00.999 with obs_count "0"'
+        observed: {status: 200, json_path: [{path: "data.dataConstraints[0]", contains: "1970-01-01T00:00:00.000"}]}
+        standard: {basis: recommended, rule: "an empty availability result has no time range", json_path: [{path: "data.dataConstraints[0]", contains: "TIME_PERIOD"}]}
     note: |
-      The epoch range is a sentinel for "no data", not a real time range. Do
-      not feed it to a date parser expecting meaning.
+      The epoch range is a sentinel for "no data", not a real time range.
 
   - id: D-42
+    report:
+      summary: >-
+        `cubeRegions[]` carry `isIncluded`, which SDMX-JSON 2.0.0 defines only on
+        `DataKeySetType`; the normative `include` is present on some constraints
+        and absent on others.
+      requires: "`CubeRegionType` defines `include` (default `true`)."
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/structure_message/2.0.0/sdmx-json-structure-schema.json
+      impact: Clients keyed on `include` need a fallback; 2.1 validation will reject `isIncluded`.
+      fix: Emit `include` on every cube region, and drop `isIncluded`.
     requests:
-      - name: deviation — isIncluded appears instead of the normative include
+      - name: deviation — isIncluded appears on cube regions
         path: /structure/dataflow/{flow}
         query:
           references: all
-        expect: of the three constraints, the third carries isIncluded alone
+        expect: cube regions carry isIncluded; one constraint has no include at all
+        observed: {status: 200, json_path: [{path: data.contentConstraints, contains: "isIncluded"}]}
+        standard: {basis: recommended, rule: "cube regions use include, not isIncluded", message_matches: "^(?![\\s\\S]*isIncluded)"}
     note: |
       `include` is the normative key on CubeRegionType; `isIncluded` is defined
       only on DataKeySetType. Read `include`, and fall back to `isIncluded`.
 
   - id: D-43
+    report:
+      summary: >-
+        The auto-generated availability constraint claims `agencyID: "SDMX"`, not
+        the dataflow's owner (`TN1`); its `name` ("Autogenerated data
+        constraints") disagrees with `names.en` ("Autogenerated content
+        constraint"); and the observation count is a string annotation
+        (`"97"`).
+      requires: >-
+        `name` is the default-language rendering of `names`. (Which agency owns
+        a generated constraint is a design choice, so that half is advice.)
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/structure_message/2.0.0/sdmx-json-structure-schema.json
+      impact: Minor confusion when constraints are listed by agency or name.
+      fix: Use the dataflow's agency, make `name` match `names.en`.
     requests:
       - name: deviation — the constraint claims agency SDMX, not TN1
         path: /availability/dataflow/{flow}
-        expect: 'dataConstraints[].agencyID = "SDMX"; name and names.en also disagree, and annotations[].title carries the obs count as the STRING "97"'
+        expect: 'dataConstraints[].agencyID = "SDMX"; name and names.en disagree; obs count is the STRING "97"'
+        observed: {status: 200, json_path: [{path: "data.dataConstraints[0].agencyID", equals: SDMX}]}
+        standard: {basis: recommended, rule: "the generated constraint is owned by the dataflow's agency", json_path: [{path: "data.dataConstraints[0].agencyID", equals: TN1}]}
     note: |
-      The owning agency is TN1. Also note name = "Autogenerated data
-      constraints" against names.en = "Autogenerated content constraint" on the
-      same object.
+      name = "Autogenerated data constraints" against names.en =
+      "Autogenerated content constraint" on the same object.
 
   - id: D-49
+    report:
+      summary: >-
+        An availability query that matches nothing returns each coded dimension
+        with `"values": []`, which SDMX-JSON 2.0.0 forbids (`minItems: 1`). A
+        validating client rejects a legitimate "no data" answer.
+      requires: "`CubeRegionKeyType.values` has `minItems: 1`."
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/structure_message/2.0.0/sdmx-json-structure-schema.json
+      impact: Strict clients fail on empty results.
+      fix: Omit the `keyValues` entries (or the cube region) when there is nothing available, or answer `204`.
     requests:
       - name: deviation — an empty availability result violates the schema
         path: /availability/dataflow/{flow}/BOGUSCODE.TONES.A
         expect: '200 with keyValues[].values = [] for REF_AREA, UNIT_MEASURE and FREQ'
+        observed: {status: 200, schema_valid: false, json_path: [{path: "data.dataConstraints[0].cubeRegions[0].keyValues[1].values", length: 0}]}
+        standard: {basis: normative, rule: "an empty availability result has no empty values arrays (validates against SDMX-JSON 2.0.0)", schema_valid: true, message_matches: "^(?![\\s\\S]*\"values\":\\s*\\[\\])"}
     note: |
-      The only outright SDMX-JSON 2.0.0 schema violation in any captured
-      payload: CubeRegionKeyType/properties/values requires minItems 1, and
-      this response sends three empty arrays. A validating client rejects a
-      legitimate "no data" answer.
+      CubeRegionKeyType/properties/values requires minItems 1, and this
+      response sends three empty arrays.
 
-  - id: D-50
+  - id: D-24
+    report:
+      summary: >-
+        Observation keys such as `"0:0:0:0"` are positions in that response's
+        `structures[].dimensions[].values[]`, and the value order changes with
+        the query: `"0:0:0:0"` is `ASIKHM`/2017 in the unpaged response and
+        `ASIKHM005`/2014 under `?limit=5`.
+        Combined with `limit` pruning the value lists to the page (D-14), pages
+        cannot be merged by index.
+      requires: >-
+        SDMX-JSON only requires keys to be meaningful against the message they
+        are in, so this is conformant — but the instability is unnecessary and
+        is the most likely source of silent corruption in naive clients.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/data_message/2.0.0/sdmx-json-data-schema.json
+      impact: A client caching a code→index map across requests mislabels observations.
+      fix: Order dimension values deterministically (by codelist order or code id) in every response.
     requests:
-      - name: control — /data accepts the omission
-        path: /data
-        expect: 200, the whole flat dataset
-      - name: control — /structure accepts the omission
-        path: /structure
-        expect: 200, the dataflows
-      - name: deviation — /availability alone refuses it
-        path: /availability
-        expect: 501
+      - name: compare 1 of 3 — limit=100
+        path: /data/dataflow/{flow}
+        query:
+          limit: "100"
+        expect: "REF_AREA values[0] = ASIKHM (was ASIKHM005 until 2026-09)"
+        observed: {status: 200, json_path: [{path: "data.structures[0].dimensions.observation[0].values[0].id", equals: ASIKHM}]}
+        standard: {basis: none}
+      - name: compare 2 of 3 — no parameters
+        path: /data/dataflow/{flow}
+        expect: "REF_AREA values[0] = ASIKHM"
+        observed: {status: 200, json_path: [{path: "data.structures[0].dimensions.observation[0].values[0].id", equals: ASIKHM}]}
+        standard: {basis: none}
+      - name: compare 3 of 3 — limit=5
+        path: /data/dataflow/{flow}
+        query:
+          limit: "5"
+        expect: "REF_AREA values[0] = ASIKHM005; TIME_PERIOD only 2014"
+        observed: {status: 200, json_path: [{path: "data.structures[0].dimensions.observation[0].values[0].id", equals: ASIKHM005}]}
+        standard: {basis: none}
     note: |
-      Doubly wrong: omitting trailing segments is legal SDMX, and the error
-      message advertises `*` as a valid context while D-15 shows it is refused
-      when actually supplied.
+      Run all three and compare data.structures[0].dimensions.observation[]
+      value ORDER. The invariant API-INTEG-02 decodes each against its own
+      structures and checks they agree; never cache a code-to-index map.
 
   - id: D-51
+    report:
+      summary: >-
+        Without `dimensionAtObservation`, `/data` answers in the flat
+        (`AllDimensions`) packaging, although every DSD on QA has a time
+        dimension.
+      requires: >-
+        "In case this parameter is not set, the service is expected to default
+        to TimeDimension, if the data structure definition has one."
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md
+      impact: Clients expecting time series get a flat message with no signal.
+      fix: Default to the time dimension, or document the flat default.
     requests:
       - name: deviation — the default packaging is flat
         path: /data/dataflow/{flow}
         expect: dataSets[0].observations present, series ABSENT
+        observed: {status: 200, observations: 97, series: 0}
+        standard: {basis: recommended, rule: "the default packaging is by the time dimension", series: 26}
       - name: control — the standard default, requested explicitly
         path: /data/dataflow/{flow}
         query:
           dimensionAtObservation: TIME_PERIOD
-        expect: 26 series, series dims [REF_AREA, UNIT_MEASURE, FREQ]
+        expect: 26 series
+        observed: {status: 200, series: 26}
+        standard: {basis: normative, rule: "TIME_PERIOD packaging gives one series per key", series: 26}
     note: |
-      SDMX says default to the time dimension when the DSD has one, and this
-      DSD does (TIME_PERIOD, position 3). Always send dimensionAtObservation
-      explicitly rather than relying on the default.
+      Always send dimensionAtObservation explicitly.
 
   - id: D-52
+    report:
+      summary: >-
+        With `updatedAfter`, the data set `action` becomes `Merge` (CSV `ACTION`
+        `M`), a value SDMX-JSON 2.0.0 does not define; without it, `Information`
+        (`I`).
+      requires: "`dataSets[].action` ∈ `Information | Append | Replace | Delete` (2.0.0)."
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/data_message/2.0.0/sdmx-json-data-schema.json
+        - https://github.com/sdmx-twg/sdmx-csv/blob/v2.0.0/data-message/docs/sdmx-csv-field-guide.md
+      impact: Validating clients reject every incremental query; others misread `M`.
+      fix: Use `Replace` (or `Information`) under SDMX 3.0 media types; reserve `Merge` for 3.1.
     requests:
       - name: control — action without updatedAfter
         path: /data/dataflow/{flow}
         query:
           limit: "1"
         expect: '"action": "Information"'
+        observed: {status: 200, action: Information}
+        standard: {basis: normative, rule: "the action is a 2.0.0 value", action: Information}
       - name: deviation — updatedAfter switches it to Merge
         path: /data/dataflow/{flow}
         query:
           updatedAfter: "2020-01-01T00:00:00Z"
           limit: "1"
         expect: '"action": "Merge" — not a value SDMX 3.0 defines'
+        observed: {status: 200, action: Merge, schema_valid: false}
+        standard: {basis: normative, rule: "the action is a 2.0.0 value", schema_valid: true}
       - name: control — the same contrast in CSV
         path: /data/dataflow/{flow}
         query:
           format: csv
         expect: ACTION column is I
+        observed: {status: 200, action: I}
+        standard: {basis: normative, rule: "the CSV action is a 2.0 value", action: I}
       - name: deviation — CSV ACTION becomes M
         path: /data/dataflow/{flow}
         query:
           format: csv
           updatedAfter: "2020-01-01T00:00:00Z"
         expect: ACTION column is M
+        observed: {status: 200, action: M}
+        standard: {basis: normative, rule: "the CSV action is a 2.0 value", action: R}
     note: |
-      The 2.0.0 enum is exactly Information | Append | Replace | Delete. This
-      is the second outright schema violation. pysdmx maps M to Append, which
-      is wrong — Merge is an upsert, Append is not.
+      The 2.0.0 enum is exactly Information | Append | Replace | Delete.
 
   - id: D-53
+    report:
+      summary: >-
+        MILLED_RICE's DSD attaches `SOURCE` at **dataflow** level (one value for
+        the whole dataflow), but the data carries four different values, one per
+        year.
+      requires: An attribute's `attributeRelationship` fixes where — and how often — its value attaches.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/structure_message/2.0.0/sdmx-json-structure-schema.json
+      impact: A client honouring the DSD keeps one value and silently discards three (pysdmx does).
+      fix: Attach `SOURCE` at observation level in the DSD, or load a single value.
     requests:
       - name: control — the DSD says SOURCE is dataflow-level
         path: /structure/datastructure/{flow}
         expect: 'SOURCE has "attributeRelationship": {"dataflow": {}}'
+        observed: {status: 200, json_path: [{path: "data.dataStructures[0].dataStructureComponents.attributeList.attributes[0].attributeRelationship.dataflow", exists: true}]}
+        standard: {basis: none}
       - name: deviation — but it varies per observation
         path: /data/dataflow/{flow}
         query:
           format: csv
         expect: the SOURCE column holds 4 distinct values across the 97 rows
+        observed: {status: 200, csv_distinct: {SOURCE: 4}}
+        standard: {basis: normative, rule: "a dataflow-level attribute has one value", csv_distinct: {SOURCE: 1}}
     note: |
-      A client honouring the DSD keeps one value and silently discards three.
-      pysdmx does exactly this. In the CSV, count the distinct values in the
-      SOURCE column (field 9) to see it.
+      Count the distinct values in the SOURCE column of the CSV to see it.
+
+  - id: D-58
+    report:
+      summary: >-
+        Data messages present **every** attribute under
+        `structures[].attributes.observation`, whatever its declared attachment,
+        in flat and series packaging alike. On POPULATION, `EST_METHOD`
+        (attached at dataflow level) and `UNIT_MULT` (attached to the dimensions
+        `SEX` and `UNIT_MEASURE`) are repeated on each of the ~3.08 M
+        observations; `attributes.dataSet`, `.series` and `.dimensionGroup` are
+        always empty.
+      requires: >-
+        SDMX-JSON places attribute values at the level the DSD attaches them:
+        `dataSet`, `series`, `dimensionGroup` or `observation`.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/data_message/2.0.0/sdmx-json-data-schema.json
+      impact: >-
+        Payload bloat, and the message contradicts the DSD (the root of D-53's
+        silent value loss in DSD-aware clients).
+      fix: Emit each attribute at its declared attachment level.
+    requests:
+      - name: control — the DSD attaches EST_METHOD to the dataflow
+        path: /structure/datastructure/WB.DEC/DS_WDI_POPULATION/1.0
+        expect: 'EST_METHOD attributeRelationship {"dataflow": {}}; UNIT_MULT {"dimensions": ["SEX", "UNIT_MEASURE"]}'
+        observed: {status: 200, json_path: [{path: "data.dataStructures[0].dataStructureComponents.attributeList.attributes[3].attributeRelationship.dataflow", exists: true}]}
+        standard: {basis: none}
+      - name: deviation — the series message puts them all at observation level
+        path: /data/dataflow/{population}/ABW.POP.F
+        query:
+          lastNObservations: "1"
+          dimensionAtObservation: TIME_PERIOD
+        expect: attributes.observation = [UNIT_MULT, OBS_STATUS, DECIMALS, EST_METHOD]
+        observed: {status: 200, observation_attributes: [UNIT_MULT, OBS_STATUS, DECIMALS, EST_METHOD]}
+        standard: {basis: normative, rule: "attributes are presented at their declared level", observation_attributes: [OBS_STATUS, DECIMALS], json_path: [{path: "data.structures[0].attributes.dataSet[0].id", equals: EST_METHOD}, {path: "data.structures[0].attributes.dimensionGroup[0].id", equals: UNIT_MULT}]}
+    note: |
+      The values themselves respect the declared relationships on POPULATION
+      (EST_METHOD is constant; UNIT_MULT is constant per SEX x UNIT_MEASURE),
+      so nothing is lost there — unlike D-53.
+
+  - id: D-59
+    report:
+      summary: >-
+        Dimension `position` is numbered from 0 on MILLED_RICE's DSD and from
+        **1** on both WB.DEC DSDs (`REF_AREA` is position 1 although it is the
+        first dimension), and the WB.DEC time dimensions carry no position.
+      requires: >-
+        SDMX-JSON 2.0.0: `position` "explicitly specifies the position of the
+        dimension in the data structure, starting at 0 … if specified must be
+        consistent with the position of the dimension in the key descriptor".
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/structure_message/2.0.0/sdmx-json-structure-schema.json
+      impact: A client using `position` as a key index builds wrong keys for WB.DEC flows.
+      fix: Number positions from 0 (or omit them), consistently across DSDs.
+    requests:
+      - name: control — TN1 numbers from 0
+        path: /structure/datastructure/{flow}
+        expect: REF_AREA position 0
+        observed: {status: 200, json_path: [{path: "data.dataStructures[0].dataStructureComponents.dimensionList.dimensions[0].position", equals: 0}]}
+        standard: {basis: normative, rule: "the first dimension has position 0", json_path: [{path: "data.dataStructures[0].dataStructureComponents.dimensionList.dimensions[0].position", equals: 0}]}
+      - name: deviation — WB.DEC numbers from 1
+        path: /structure/datastructure/WB.DEC/DS_WDI_LABOR/1.0
+        expect: REF_AREA position 1
+        observed: {status: 200, json_path: [{path: "data.dataStructures[0].dataStructureComponents.dimensionList.dimensions[0].position", equals: 1}]}
+        standard: {basis: normative, rule: "the first dimension has position 0", json_path: [{path: "data.dataStructures[0].dataStructureComponents.dimensionList.dimensions[0].position", equals: 0}]}
+    note: |
+      Order dimensions by their array order, not by position.
+
+  - id: D-60
+    report:
+      summary: >-
+        The availability constraints of both WB.DEC dataflows have ids that are
+        not valid SDMX identifiers: `TEST - DF_WDI_CONSTRAINTS` and `WDI
+        POPULATION TEST_CONSTRAINTS` contain spaces. They look derived from the
+        internal dataset's free-text name (`"TEST - DF_WDI"`, `"WDI POPULATION
+        TEST"`). MILLED_RICE's constraint id is valid.
+      requires: >-
+        Artefact ids are SDMX `IDType`: `^[A-Za-z0-9_@$-]+$`. Both responses fail
+        SDMX-JSON 2.0.0 validation on that pattern.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/structure_message/2.0.0/sdmx-json-structure-schema.json
+      impact: >-
+        Validating clients reject the whole availability answer for these flows;
+        the id cannot be used in a URL or a URN without escaping.
+      fix: Derive constraint ids from SDMX identifiers (agency, dataflow id, version), never from display names.
+    requests:
+      - name: control — MILLED_RICE's constraint id is valid
+        path: /availability/dataflow/{flow}
+        expect: 200, schema-valid
+        observed: {status: 200, schema_valid: true}
+        standard: {basis: normative, rule: "the availability message validates", schema_valid: true}
+      - name: deviation — LABOR's constraint id contains spaces
+        path: /availability/dataflow/{labor}
+        expect: 'id "TEST - DF_WDI_CONSTRAINTS" — fails the IDType pattern'
+        observed: {status: 200, schema_valid: false, json_path: [{path: "data.dataConstraints[0].id", equals: "TEST - DF_WDI_CONSTRAINTS"}]}
+        standard: {basis: normative, rule: "the constraint id is an SDMX IDType (the message validates)", schema_valid: true, json_path: [{path: "data.dataConstraints[0].id", matches: "^[A-Za-z0-9_@$-]+$"}]}
+      - name: deviation — POPULATION's constraint id contains spaces
+        path: /availability/dataflow/{population}
+        expect: 'id "WDI POPULATION TEST_CONSTRAINTS" — fails the IDType pattern'
+        observed: {status: 200, schema_valid: false, json_path: [{path: "data.dataConstraints[0].id", equals: "WDI POPULATION TEST_CONSTRAINTS"}]}
+        standard: {basis: normative, rule: "the constraint id is an SDMX IDType (the message validates)", schema_valid: true, json_path: [{path: "data.dataConstraints[0].id", matches: "^[A-Za-z0-9_@$-]+$"}]}
+    note: |
+      The /structure responses for the same flows validate, because there the
+      constraints sit under contentConstraints (D-40), which the 2.0.0 schema
+      does not define and therefore never checks.
+
+  - id: D-61
+    report:
+      summary: >-
+        An `updatedAfter` query with nothing to report returns `200` with
+        `"dataSets": []` and a structure whose own `dataSets` index list is
+        empty, which SDMX-JSON 2.0.0 forbids (`structures[].dataSets` has
+        `minItems: 1`).
+      requires: >-
+        Each structure in a data message lists at least one data set; an empty
+        result should be `204` (see D-19).
+      refs:
+        - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/data_message/2.0.0/sdmx-json-data-schema.json
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
+      impact: Validating clients reject the "nothing changed" answer to every incremental poll.
+      fix: Answer `204`, or emit one empty data set referenced by the structure.
+    requests:
+      - name: control — an empty key result is schema-valid
+        path: /data/dataflow/{flow}/BOGUSCODE.TONES.A
+        expect: 200, one empty data set — validates
+        observed: {status: 200, schema_valid: true}
+        standard: {basis: normative, rule: "an empty data message validates", schema_valid: true}
+      - name: deviation — nothing updated since 2030 is schema-invalid
+        path: /data/dataflow/{flow}
+        query:
+          updatedAfter: "2030-01-01T00:00:00Z"
+        expect: '200, dataSets [] and structures[0].dataSets [] — minItems 1 violated'
+        observed: {status: 200, schema_valid: false, json_path: [{path: "data.structures[0].dataSets", length: 0}]}
+        standard: {basis: normative, rule: "an empty incremental answer has no empty dataSets list (validates, or is a 204)", schema_valid: true, message_matches: "^(?![\\s\\S]*\"dataSets\":\\s*\\[\\])"}
+    note: |
+      The empty-key result (BOGUSCODE) keeps one empty data set and validates;
+      only the updatedAfter path builds the message without one.
+
+# ----------------------------------------------------------------------
+# Verified correct. Behaviours a correct service shows and this one does —
+# recorded so the report is fair, and so a regression is caught. Every
+# request here is a control: its standard and observed blocks agree.
+# ----------------------------------------------------------------------
+controls:
+  - id: API-STRUCT-02
+    title: Every detail value is accepted; an invalid one is a clean 400
+    requests:
+      - name: control — detail=allstubs
+        path: /structure/dataflow/{flow}
+        query: {detail: allstubs, references: all}
+        expect: 200, stubs (about 3 KB)
+        observed: {status: 200}
+        standard: {basis: normative, rule: "detail=allstubs is accepted", status: 200}
+      - name: control — detail=referencecompletestubs
+        path: /structure/dataflow/{flow}
+        query: {detail: referencecompletestubs, references: all}
+        expect: '200'
+        observed: {status: 200}
+        standard: {basis: normative, rule: "detail=referencecompletestubs is accepted", status: 200}
+      - name: control — detail=referencepartial
+        path: /structure/dataflow/{flow}
+        query: {detail: referencepartial, references: all}
+        expect: '200'
+        observed: {status: 200}
+        standard: {basis: normative, rule: "detail=referencepartial is accepted", status: 200}
+      - name: control — an invalid detail is a 400 with valid JSON
+        path: /structure/dataflow/{flow}
+        query: {detail: bogus}
+        expect: 400, valid JSON listing the values
+        observed: {status: 400, json_valid: true}
+        standard: {basis: normative, rule: "an invalid detail is a 400", status: 400, json_valid: true}
+  - id: API-STRUCT-03
+    title: references by artefact type and by relationship
+    requests:
+      - name: control — references=codelist returns the codelists
+        path: /structure/dataflow/{flow}
+        query: {references: codelist}
+        expect: 200, three codelists
+        observed: {status: 200, json_path: [{path: data.codelists, length: 3}]}
+        standard: {basis: normative, rule: "references=codelist returns the codelists", json_path: [{path: data.codelists, length: 3}]}
+      - name: control — an invalid references is a 400
+        path: /structure/dataflow/{flow}
+        query: {references: bogus}
+        expect: '400'
+        observed: {status: 400, json_valid: true}
+        standard: {basis: normative, rule: "an invalid references is a 400", status: 400}
+  - id: API-DATA-04
+    title: c[...] operators on coded dimensions, a measure and an attribute
+    requests:
+      - name: "control — ne: on a coded dimension"
+        path: /data/dataflow/{flow}
+        query: {"c[REF_AREA]": "ne:ASIKHM001"}
+        expect: 200, 94 observations
+        observed: {status: 200, observations: 94}
+        standard: {basis: normative, rule: "ne: excludes the code", observations: 94}
+      - name: "control — sw: on a coded dimension"
+        path: /data/dataflow/{flow}
+        query: {"c[REF_AREA]": "sw:ASIKHM00"}
+        expect: 200, 32 observations
+        observed: {status: 200, observations: 32}
+        standard: {basis: normative, rule: "sw: matches prefixes", observations: 32}
+      - name: "control — gt: on the measure"
+        path: /data/dataflow/{flow}
+        query: {"c[OBS_VALUE]": "gt:1000000"}
+        expect: 200, 3 observations
+        observed: {status: 200, observations: 3}
+        standard: {basis: normative, rule: "c[] filters a measure", observations: 3}
+      - name: control — an attribute value
+        path: /data/dataflow/{flow}
+        query: {"c[SOURCE]": "MAFF_Agricultural%20Statistics_2014"}
+        expect: 200, 25 observations
+        observed: {status: 200, observations: 25}
+        standard: {basis: normative, rule: "c[] filters an attribute", observations: 25}
+  - id: API-DATA-10
+    title: firstNObservations and lastNObservations apply per series
+    requests:
+      - name: control — lastNObservations=1
+        path: /data/dataflow/{flow}
+        query: {lastNObservations: "1"}
+        expect: 200, 26 observations (one per series)
+        observed: {status: 200, observations: 26}
+        standard: {basis: normative, rule: "lastN applies per series", observations: 26}
+      - name: control — firstNObservations=1
+        path: /data/dataflow/{flow}
+        query: {firstNObservations: "1"}
+        expect: 200, 26 observations
+        observed: {status: 200, observations: 26}
+        standard: {basis: normative, rule: "firstN applies per series", observations: 26}
+  - id: API-DATA-11
+    title: updatedAfter on /data
+    requests:
+      - name: control — a past cut-off returns the data
+        path: /data/dataflow/{flow}
+        query: {updatedAfter: "2020-01-01T00:00:00Z"}
+        expect: 200, 97 observations
+        observed: {status: 200, observations: 97}
+        standard: {basis: normative, rule: "updatedAfter in the past returns what changed since", observations: 97}
+      - name: control — a future cut-off returns nothing
+        path: /data/dataflow/{flow}
+        query: {updatedAfter: "2030-01-01T00:00:00Z"}
+        expect: 200, 0 observations (no data sets)
+        observed: {status: 200, observations: 0}
+        standard: {basis: normative, rule: "updatedAfter in the future returns nothing", observations: 0}
+  - id: API-AVAIL-01
+    title: availability modes
+    requests:
+      - name: control — mode=exact narrows every dimension
+        path: /availability/dataflow/{flow}
+        query: {"c[REF_AREA]": ASIKHM001, mode: exact}
+        expect: 200, REF_AREA has 1 value
+        observed: {status: 200, json_path: [{path: "data.dataConstraints[0].cubeRegions[0].keyValues[1].values", length: 1}]}
+        standard: {basis: normative, rule: "mode=exact reports the selected values", json_path: [{path: "data.dataConstraints[0].cubeRegions[0].keyValues[1].values", length: 1}]}
+      - name: control — mode=available keeps the other valid selections
+        path: /availability/dataflow/{flow}
+        query: {"c[REF_AREA]": ASIKHM001, mode: available}
+        expect: 200, REF_AREA has 26 values
+        observed: {status: 200, json_path: [{path: "data.dataConstraints[0].cubeRegions[0].keyValues[1].values", length: 26}]}
+        standard: {basis: normative, rule: "mode=available reports what remains selectable", json_path: [{path: "data.dataConstraints[0].cubeRegions[0].keyValues[1].values", length: 26}]}
+      - name: control — an invalid mode is a 400
+        path: /availability/dataflow/{flow}
+        query: {mode: bogus}
+        expect: 400, valid JSON
+        observed: {status: 400, json_valid: true}
+        standard: {basis: normative, rule: "an invalid mode is a 400", status: 400}
+  - id: API-AVAIL-02
+    title: availability by key
+    requests:
+      - name: control — a full key
+        path: /availability/dataflow/{flow}/ASIKHM001.TONES.A
+        expect: 200, obs_count "3"
+        observed: {status: 200, json_path: [{path: "data.dataConstraints[0].annotations[0].title", equals: "3"}]}
+        standard: {basis: normative, rule: "availability by key counts that series", json_path: [{path: "data.dataConstraints[0].annotations[0].title", equals: "3"}]}
+  - id: API-DATA-14
+    title: SDMX-CSV negotiation and its media-type parameters
+    requests:
+      - name: control — the unversioned CSV media type
+        path: /data/dataflow/{flow}
+        query: {limit: "2"}
+        headers: {Accept: application/vnd.sdmx.data+csv}
+        expect: 200, SDMX-CSV
+        observed: {status: 200, content_type: application/vnd.sdmx.data+csv}
+        standard: {basis: normative, rule: "SDMX-CSV is negotiated", content_type: application/vnd.sdmx.data+csv}
+      - name: control — labels=both
+        path: /data/dataflow/{flow}
+        query: {limit: "2"}
+        headers: {Accept: "application/vnd.sdmx.data+csv;version=2.0.0;labels=both"}
+        expect: '200, header "REF_AREA: Reference area"'
+        observed: {status: 200, message_matches: "REF_AREA: Reference area"}
+        standard: {basis: normative, rule: "labels=both adds labels", message_matches: "REF_AREA: Reference area"}
+      - name: control — labels=name
+        path: /data/dataflow/{flow}
+        query: {limit: "2"}
+        headers: {Accept: "application/vnd.sdmx.data+csv;version=2.0.0;labels=name"}
+        expect: '200, a STRUCTURE_NAME column'
+        observed: {status: 200, message_matches: "STRUCTURE_NAME"}
+        standard: {basis: normative, rule: "labels=name adds name columns", message_matches: "STRUCTURE_NAME"}
+  - id: API-HTTP-08
+    title: CORS
+    requests:
+      - name: control — Access-Control-Allow-Origin on a GET
+        path: /data/dataflow/{flow}
+        query: {limit: "1"}
+        headers: {Origin: "https://example.org"}
+        expect: 'Access-Control-Allow-Origin: *'
+        observed: {status: 200, header: {Access-Control-Allow-Origin: "*"}}
+        standard: {basis: recommended, rule: "cross-origin reads are allowed", header: {Access-Control-Allow-Origin: "*"}}
+      - name: control — a preflight is answered
+        method: OPTIONS
+        path: /data/dataflow/{flow}
+        headers:
+          Origin: https://example.org
+          Access-Control-Request-Method: GET
+        expect: 204 with Access-Control-Allow-Methods
+        observed: {status: 204, header: {Access-Control-Allow-Methods: GET}}
+        standard: {basis: recommended, rule: "preflights are answered", header: {Access-Control-Allow-Methods: GET}}
+  - id: API-HTTP-09
+    title: gzip content coding
+    requests:
+      - name: control — /data is gzipped when asked
+        path: /data/dataflow/{flow}
+        headers: {Accept-Encoding: gzip}
+        expect: 'Content-Encoding: gzip'
+        observed: {status: 200, header: {Content-Encoding: gzip}}
+        standard: {basis: recommended, rule: "/data is compressed on request", header: {Content-Encoding: gzip}}
+      - name: control — /availability is gzipped when asked
+        path: /availability/dataflow/{labor}
+        headers: {Accept-Encoding: gzip}
+        expect: 'Content-Encoding: gzip'
+        observed: {status: 200, header: {Content-Encoding: gzip}}
+        standard: {basis: recommended, rule: "/availability is compressed on request", header: {Content-Encoding: gzip}}
+  - id: API-STRUCT-05
+    title: version lists and the ~ operator
+    requests:
+      - name: control — a comma list of versions
+        path: /structure/dataflow/{agency}/MILLED_RICE/1.0,9.9
+        expect: 200, one dataflow
+        observed: {status: 200, json_path: [{path: data.dataflows, length: 1}]}
+        standard: {basis: normative, rule: "several versions may be requested", json_path: [{path: data.dataflows, length: 1}]}
+      - name: control — ~ resolves the latest version
+        path: /structure/dataflow/{agency}/MILLED_RICE/~
+        expect: 200, one dataflow
+        observed: {status: 200, json_path: [{path: data.dataflows, length: 1}]}
+        standard: {basis: normative, rule: "~ resolves the latest version", json_path: [{path: data.dataflows, length: 1}]}
+  # ------------------------------------------------------------ write surface ---
+  # docs/testing/api-test-plan.md §5 K. Each control here is a hypothesis about
+  # the write side: `standard` states what SDMX-REST v2.0.0 or HTTP requires, and
+  # `observed` starts equal to it until a writes run tests it. What a run showed
+  # to regress now lives in `probes:` (slice 1, 2026-11-09: D-62, D-63, D-64),
+  # with the evidence that needs a token under `observations:` (OBS-AUTH-*);
+  # what held stays here. Every write targets {sandbox}; scripts/_sandbox.py
+  # refuses anything else.
+  - id: API-AUTH-02
+    title: Credentials in another scheme are refused with 401
+    requests:
+      - name: control — an unknown scheme is 401
+        path: /structure
+        method: POST
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Authorization: Token pyxcore-probe-not-a-bearer, Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: '401'
+        observed: {status: 401}
+        standard: {basis: normative, rule: "credentials in an unsupported scheme are 401 (RFC 9110 §11.6.1)", status: 401}
+      - name: control — nothing exists under the sandbox
+        path: /structure/codelist/{sandbox}/*/*
+        expect: 404 — no write has stored anything under the sandbox agency
+        observed: {status: 404}
+        standard: {basis: none}
+
+# ----------------------------------------------------------------------
+# Other observations. Real problems that are not SDMX (or HTTP-semantics)
+# conformance: they get no D-nn, but the report lists them with the same
+# evidence. Each request's observed block describes the problem as it is.
+# ----------------------------------------------------------------------
+observations:
+  - id: OBS-01
+    title: "/structure responses with the SDMX media type are not gzip-compressed"
+    summary: >-
+      With `Accept-Encoding: gzip` (or `gzip, deflate`, what Python's requests
+      and httpx send by default), single-type `/structure` responses — the
+      ones labelled `application/vnd.sdmx.structure+json` — come back
+      uncompressed (90 KB for `references=all`, 778 KB for all codelists).
+      They are compressed only when brotli (`br`) is offered. `/data`,
+      `/availability` and the wildcard `/structure/*/*/*/*` — all labelled
+      `application/json` — are gzipped. The register recorded gzip as working
+      on `/structure` (~80 % saving) before the Cloudflare edge appeared.
+    fix: >-
+      The compression decision appears to depend on the media type: add
+      `application/vnd.sdmx.structure+json` (and the other SDMX types) to the
+      compressible types of the edge or the compression middleware.
+    requests:
+      - name: observation — gzip is ignored on /structure
+        path: /structure/dataflow/{flow}
+        query: {references: all}
+        headers: {Accept-Encoding: "gzip, deflate"}
+        expect: no Content-Encoding (identity) although gzip was offered
+        observed: {status: 200, header: {Content-Encoding: absent}}
+        standard: {basis: recommended, rule: "/structure is compressed on request", header: {Content-Encoding: gzip}}
+      - name: observation — brotli is applied
+        path: /structure/dataflow/{flow}
+        query: {references: all}
+        headers: {Accept-Encoding: br}
+        expect: 'Content-Encoding: br'
+        observed: {status: 200, header: {Content-Encoding: br}}
+        standard: {basis: none}
+  - id: OBS-02
+    title: "X-Powered-By: Express on every response"
+    summary: >-
+      Every response carries `X-Powered-By: Express`, although the other
+      helmet-style security headers are present (CSP, HSTS, `nosniff`, ...) —
+      helmet's `hidePoweredBy` is evidently not in effect. A minor information
+      disclosure.
+    fix: "`app.disable('x-powered-by')`."
+    requests:
+      - name: observation — the framework is named
+        path: /structure/dataflow/{flow}
+        expect: 'X-Powered-By: Express'
+        observed: {status: 200, header: {X-Powered-By: Express}}
+        standard: {basis: recommended, rule: "no framework banner", header: {X-Powered-By: absent}}
+  # OBS-AUTH-*: the evidence for D-62 that probe D-62 cannot hold. A group that
+  # needs a token is skipped as a whole by `make api-probe`, so the requests
+  # carrying the valid token (OBS-AUTH-01) and the writes (OBS-AUTH-02) live
+  # here, and probe D-62 stays reproducible without one. Only
+  # `make api-probe-writes` sends them; every write sends the id-less codelist
+  # to {sandbox}, so nothing can be stored.
+  - id: OBS-AUTH-01
+    title: With a valid token every request fails (D-62)
+    summary: >-
+      With the valid token issued by the xcore team, a data read, a structure
+      read and a submit all answer `500`, `text/plain`, `Internal Server Error`
+      (2026-11-09), exactly as with a wrong token (D-62). Without the token the
+      reads return `200` and the submit `401`. No authenticated request has
+      ever succeeded, so whether the token is valid cannot be observed.
+    fix: See D-62.
+    requests:
+      - name: deviation — a data read with the valid token is 500
+        path: /data/dataflow/{flow}
+        auth: bearer
+        expect: 500 text/plain "Internal Server Error"; without the token, 200 with 97 observations
+        observed: {status: 500, content_type: text/plain}
+        standard: {basis: recommended, rule: "a valid token does not change what a read returns", status: 200, observations: 97}
+      - name: deviation — a structure read with the valid token is 500
+        path: /structure/dataflow
+        auth: bearer
+        expect: 500 text/plain "Internal Server Error"; without the token, 200 with three dataflows
+        observed: {status: 500, content_type: text/plain}
+        standard: {basis: recommended, rule: "a valid token does not change what a read returns", status: 200, json_path: [{path: data.dataflows, length: 3}]}
+      - name: deviation — a submit with the valid token is 500
+        path: /structure
+        method: POST
+        auth: bearer
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: 500 text/plain "Internal Server Error", where the id-less codelist should be refused as malformed
+        observed: {status: 500, content_type: text/plain}
+        standard: {basis: normative, rule: "an authenticated submit with an invalid body is refused as malformed, not as unauthorised", status: [400, 422]}
+  - id: OBS-AUTH-02
+    title: A malformed or wrong bearer token on a write is 500, not 401 (D-62)
+    summary: >-
+      `POST /structure` with `Authorization: Bearer` and no token, or with a
+      wrong token, answers `500`, `text/plain`, `Internal Server Error`
+      (2026-11-09): the first should be `400 invalid_request` or `401`, the
+      second `401 invalid_token` with a challenge (D-62). Neither needs the
+      token, but both are writes, so only `make api-probe-writes` sends them.
+    fix: See D-62.
+    requests:
+      - name: deviation — "Bearer" with no token is 500
+        path: /structure
+        method: POST
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Authorization: Bearer, Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: 500 text/plain "Internal Server Error"
+        observed: {status: 500, content_type: text/plain}
+        standard: {basis: normative, rule: "a malformed bearer header is 400 invalid_request or 401 (RFC 6750 §3.1)", status: [400, 401]}
+      - name: deviation — a wrong bearer token is 500
+        path: /structure
+        method: POST
+        body: invalid-codelist-without-id-sdmx-json-2.0.0.json
+        headers: {Authorization: Bearer pyxcore-probe-invalid-0000000000000000, Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
+        expect: 500 text/plain "Internal Server Error"
+        observed: {status: 500, content_type: text/plain}
+        standard: {basis: normative, rule: "an invalid token is 401 invalid_token (RFC 6750 §3.1)", status: 401, header: {WWW-Authenticate: present}}
+
+# ----------------------------------------------------------------------
+# Multi-request invariants (scripts/_probe_invariants.py). Each compares
+# responses a correct service must make agree; none needs to know the data.
+# `observed` is holds | violated today; a linked `deviation` takes its
+# verdict from these as well as from its requests.
+# ----------------------------------------------------------------------
+invariants:
+  - id: API-INTEG-01a
+    title: Pages of 10 reassemble MILLED_RICE exactly
+    kind: paging
+    page_size: 10
+    observed: holds
+    requests:
+      - {name: unpaged, path: "/data/dataflow/{flow}"}
+      - {name: page, path: "/data/dataflow/{flow}"}
+  - id: API-INTEG-01b
+    title: Pages of 2 000 reassemble LABOR exactly
+    kind: paging
+    page_size: 2000
+    observed: holds
+    requests:
+      - {name: unpaged, path: "/data/dataflow/{labor}"}
+      - {name: page, path: "/data/dataflow/{labor}"}
+  - id: API-INTEG-02
+    title: Decoded against their own structures, differently shaped responses agree
+    deviation: D-24
+    kind: index_stability
+    raw_key: "0:0:0:0"
+    observed: violated
+    requests:
+      - {name: "limit=100", path: "/data/dataflow/{flow}", query: {limit: "100"}}
+      - {name: "no parameters", path: "/data/dataflow/{flow}"}
+      - {name: "limit=5", path: "/data/dataflow/{flow}", query: {limit: "5"}}
+  - id: API-INTEG-03a
+    title: SDMX-CSV and SDMX-JSON carry the same MILLED_RICE observations
+    kind: csv_json_parity
+    observed: holds
+    requests:
+      - {name: json, path: "/data/dataflow/{flow}"}
+      - {name: csv, path: "/data/dataflow/{flow}", query: {format: csv}}
+  - id: API-INTEG-03b
+    title: SDMX-CSV and SDMX-JSON carry the same LABOR observations
+    kind: csv_json_parity
+    observed: holds
+    requests:
+      - {name: json, path: "/data/dataflow/{labor}"}
+      - {name: csv, path: "/data/dataflow/{labor}", query: {format: csv}}
+  - id: API-INTEG-04a
+    title: Flat and time-series packaging carry the same MILLED_RICE observations
+    kind: equal
+    observed: holds
+    requests:
+      - {name: flat, path: "/data/dataflow/{flow}", query: {dimensionAtObservation: AllDimensions}}
+      - {name: series, path: "/data/dataflow/{flow}", query: {dimensionAtObservation: TIME_PERIOD}}
+  - id: API-INTEG-04b
+    title: Flat and time-series packaging carry the same LABOR observations
+    kind: equal
+    observed: holds
+    requests:
+      - {name: flat, path: "/data/dataflow/{labor}"}
+      - {name: series, path: "/data/dataflow/{labor}", query: {dimensionAtObservation: TIME_PERIOD}}
+  - id: API-INTEG-05
+    title: Each c[...] filter returns exactly the rows it selects
+    kind: filter_subset
+    observed: holds
+    requests:
+      - {name: unfiltered, path: "/data/dataflow/{flow}"}
+      - {name: "c[REF_AREA]=ASIKHM001", path: "/data/dataflow/{flow}", query: {"c[REF_AREA]": ASIKHM001}, component: REF_AREA, values: [ASIKHM001]}
+      - {name: "c[REF_AREA]=ASIKHM001,ASIKHM002", path: "/data/dataflow/{flow}", query: {"c[REF_AREA]": "ASIKHM001,ASIKHM002"}, component: REF_AREA, values: [ASIKHM001, ASIKHM002]}
+      - {name: "c[REF_AREA]=ne:ASIKHM001", path: "/data/dataflow/{flow}", query: {"c[REF_AREA]": "ne:ASIKHM001"}, component: REF_AREA, op: ne, values: [ASIKHM001]}
+      - {name: "c[REF_AREA]=sw:ASIKHM00", path: "/data/dataflow/{flow}", query: {"c[REF_AREA]": "sw:ASIKHM00"}, component: REF_AREA, op: sw, values: [ASIKHM00]}
+      - {name: "c[REF_AREA]=ew:01", path: "/data/dataflow/{flow}", query: {"c[REF_AREA]": "ew:01"}, component: REF_AREA, op: ew, values: ["01"]}
+      - {name: "c[REF_AREA]=co:KHM00", path: "/data/dataflow/{flow}", query: {"c[REF_AREA]": "co:KHM00"}, component: REF_AREA, op: co, values: [KHM00]}
+      - {name: "c[REF_AREA]=nc:KHM0", path: "/data/dataflow/{flow}", query: {"c[REF_AREA]": "nc:KHM0"}, component: REF_AREA, op: nc, values: [KHM0]}
+      - {name: "c[REF_AREA]=lt:ASIKHM002", path: "/data/dataflow/{flow}", query: {"c[REF_AREA]": "lt:ASIKHM002"}, component: REF_AREA, op: lt, values: [ASIKHM002]}
+      - {name: "c[TIME_PERIOD]=ge:2016", path: "/data/dataflow/{flow}", query: {"c[TIME_PERIOD]": "ge:2016"}, component: TIME_PERIOD, op: ge, values: ["2016"]}
+      - {name: "c[TIME_PERIOD]=lt:2015", path: "/data/dataflow/{flow}", query: {"c[TIME_PERIOD]": "lt:2015"}, component: TIME_PERIOD, op: lt, values: ["2015"]}
+      - {name: "c[OBS_VALUE]=gt:1000000", path: "/data/dataflow/{flow}", query: {"c[OBS_VALUE]": "gt:1000000"}, component: OBS_VALUE, op: gt, values: ["1000000"]}
+  - id: API-INTEG-06a
+    title: A full key and the equivalent c[...] filters return the same observations
+    kind: equal
+    observed: holds
+    requests:
+      - {name: key, path: "/data/dataflow/{flow}/ASIKHM001.TONES.A"}
+      - {name: filters, path: "/data/dataflow/{flow}", query: {"c[REF_AREA]": ASIKHM001, "c[UNIT_MEASURE]": TONES, "c[FREQ]": A}}
+  - id: API-INTEG-06b
+    title: A key with a surplus time part equals the c[TIME_PERIOD] filter
+    deviation: D-08
+    kind: equal
+    observed: violated
+    requests:
+      - {name: "key …A.2014", path: "/data/dataflow/{flow}/ASIKHM005.TONES.A.2014"}
+      - {name: "c[TIME_PERIOD] 2014", path: "/data/dataflow/{flow}/ASIKHM005.TONES.A", query: {"c[TIME_PERIOD]": "ge:2014%2Ble:2014"}}
+  - id: API-INTEG-07a
+    title: MILLED_RICE availability obs_count equals the /data count
+    kind: availability_count
+    observed: holds
+    requests:
+      - {name: availability, path: "/availability/dataflow/{flow}"}
+      - {name: data, path: "/data/dataflow/{flow}"}
+  - id: API-INTEG-07b
+    title: LABOR availability obs_count equals the /data count
+    kind: availability_count
+    observed: holds
+    requests:
+      - {name: availability, path: "/availability/dataflow/{labor}"}
+      - {name: data, path: "/data/dataflow/{labor}"}
+  - id: API-INTEG-08
+    title: attributes=all and attributes=dsd return the same observations
+    kind: attributes_superset
+    observed: holds
+    requests:
+      - {name: all, path: "/data/dataflow/{flow}", query: {attributes: all}}
+      - {name: dsd, path: "/data/dataflow/{flow}", query: {attributes: dsd}}
+  - id: API-INTEG-09
+    title: lastNObservations=2 returns the two latest periods of every series
+    kind: last_n
+    n: 2
+    observed: holds
+    requests:
+      - {name: full, path: "/data/dataflow/{flow}"}
+      - {name: last, path: "/data/dataflow/{flow}", query: {lastNObservations: "2"}}
+  - id: API-INTEG-10a
+    title: "Every data set of an agency-* query equals its dataflow queried alone"
+    deviation: D-54
+    kind: multi_flow
+    observed: violated
+    requests:
+      - {name: combined, path: "/data/dataflow/*/*", query: {"c[REF_AREA]": "ASIKHM005,ABW"}}
+      - {name: milled rice alone, dataflow: "TN1:MILLED_RICE(1.0)", path: "/data/dataflow/{flow}", query: {"c[REF_AREA]": "ASIKHM005,ABW"}}
+      - {name: labor alone, dataflow: "WB.DEC:DF_WDI_LABOR(1.0)", path: "/data/dataflow/{labor}", query: {"c[REF_AREA]": "ASIKHM005,ABW"}}
+      - {name: population alone, dataflow: "WB.DEC:DF_WDI_POPULATION(1.0)", path: "/data/dataflow/{population}", query: {"c[REF_AREA]": "ASIKHM005,ABW"}}
+  - id: API-INTEG-10b
+    title: "Every data set of an agency-WB.DEC query equals its dataflow queried alone"
+    deviation: D-54
+    kind: multi_flow
+    observed: violated
+    requests:
+      - {name: combined, path: "/data/dataflow/WB.DEC/*", query: {"c[REF_AREA]": "ABW,AFG"}}
+      - {name: labor alone, dataflow: "WB.DEC:DF_WDI_LABOR(1.0)", path: "/data/dataflow/{labor}", query: {"c[REF_AREA]": "ABW,AFG"}}
+      - {name: population alone, dataflow: "WB.DEC:DF_WDI_POPULATION(1.0)", path: "/data/dataflow/{population}", query: {"c[REF_AREA]": "ABW,AFG"}}
+  - id: API-HTTP-06
+    title: An unchanged structure keeps its ETag, and If-None-Match gives 304
+    deviation: D-37
+    kind: etag
+    observed: violated
+    requests:
+      - {name: structure, path: "/structure/dataflow/{flow}"}

@@ -34,6 +34,12 @@ def asset_url(version: str, name: str) -> str:
     return _CDN_TEMPLATE.format(version=version, name=name)
 
 
+#: Methods Swagger UI may send from the page when only reads are switched on.
+READ_SUBMIT_METHODS: tuple[str, ...] = ("get",)
+
+#: Methods it may send when writes are switched on too (spec §5.3).
+ALL_SUBMIT_METHODS: tuple[str, ...] = ("get", "post", "put", "patch", "delete")
+
 #: Characters that would end the raw-HTML block or the ``<script>`` element
 #: early if they survived into the inlined payload. Both are legal only inside
 #: JSON string literals, so replacing them everywhere cannot corrupt the
@@ -152,6 +158,7 @@ def swagger_ui_block(
     assets: CdnAssets,
     *,
     try_it_out: bool,
+    try_it_out_writes: bool = False,
 ) -> str:
     """Return the pandoc raw-HTML block that draws the API console.
 
@@ -161,7 +168,11 @@ def swagger_ui_block(
         try_it_out: Whether to offer the "Try it out" control. Off unless the
             service is known to send CORS headers — without them every request
             fails with an opaque "Failed to fetch". ``supportedSubmitMethods``
-            is emptied too, so the control cannot be reached at all.
+            is always present: emptied when this is off, so the control cannot
+            be reached at all, and otherwise listing only the methods allowed.
+        try_it_out_writes: Whether write operations get Execute too. Ignored
+            unless ``try_it_out``: a page whose reads are off never sends
+            writes.
 
     Returns:
         Markdown containing a ``{=html}`` block, ready to print from a
@@ -175,7 +186,13 @@ def swagger_ui_block(
         "tryItOutEnabled": try_it_out,
     }
     if not try_it_out:
-        config["supportedSubmitMethods"] = []
+        methods: tuple[str, ...] = ()
+    elif try_it_out_writes:
+        methods = ALL_SUBMIT_METHODS
+    else:
+        methods = READ_SUBMIT_METHODS
+    config["supportedSubmitMethods"] = list(methods)
+    config["persistAuthorization"] = False
 
     parts = [
         "```{=html}",
