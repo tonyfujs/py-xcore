@@ -1,0 +1,32 @@
+---
+title: "supercore latency probe"
+toc: false
+---
+
+```{python}
+# | output: asis
+import os
+import sys
+from pathlib import Path
+
+# Quarto runs this from the project directory; searching upwards as well keeps a
+# render started from elsewhere working. Every decision lives in _latency.py.
+ROOT = next(
+    p for p in (Path.cwd(), *Path.cwd().parents) if (p / "_latency.py").is_file()
+)
+sys.path.insert(0, str(ROOT))
+
+from _latency import (  # noqa: E402
+    ProbeConfig,
+    render_config_error,
+    render_markdown,
+    run_probe,
+)
+
+try:
+    config = ProbeConfig.from_env(os.environ)
+except ValueError as error:
+    print(render_config_error(error))
+else:
+    print(render_markdown(run_probe(config)))
+```

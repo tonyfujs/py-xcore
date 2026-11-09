@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "locale": "en_US.UTF-8",
+  "metadata": {
+    "appmode": "quarto-static"
+  },
+  "quarto": {
+    "version": "1.10.18",
+    "engines": [
+      "jupyter"
+    ]
+  },
+  "python": {
+    "version": "3.11.18",
+    "package_manager": {
+      "name": "pip",
+      "version": "26.3",
+      "package_file": "requirements.txt"
+    }
+  },
+  "environment": {
+    "python": {
+      "requires": "~=3.11.0"
+    }
+  },
+  "files": {
+    "requirements.txt": {
+      "checksum": "f94f343d9caa6babc74bb752af910acb"
+    },
+    ".gitignore": {
+      "checksum": "35c52524c042b44ddb3374603ecd97b5"
+    },
+    ".python-version": {
+      "checksum": "c0479ff484dacd51dc5ba0461b16b9bf"
+    },
+    "README.md": {
+      "checksum": "87ce0290c1af7d0f090868cf1f2c335f"
+    },
+    "_latency.py": {
+      "checksum": "953c9e994bcf7b198dc9415347c535b8"
+    },
+    "_quarto.yml": {
+      "checksum": "ccf9ab243ce776fe3e29a2e9eca7c744"
+    },
+    "index.qmd": {
+      "checksum": "56610ec86e6e0b87a6240a20319faf14"
+    }
+  }
+}

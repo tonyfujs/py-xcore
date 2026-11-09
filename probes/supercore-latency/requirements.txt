@@ -1,0 +1,9 @@
+# Render-time dependencies for the Posit Connect deployment of this directory.
+#
+# httpx makes the timed requests. The three notebook packages are what Quarto's
+# Python engine needs. py_xcore itself is deliberately not here: the probe times
+# raw HTTP, and installing the package on Connect would need repository access.
+httpx>=0.28
+ipykernel>=6.29
+nbclient>=0.10
+nbformat>=5.10

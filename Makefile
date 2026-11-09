@@ -14,7 +14,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help install lint fmt typecheck test cov openapi contract docs docs-preview \
         api-site api-site-preview api-manifest api-manifest-check \
-        api-sri api-sri-check \
+        api-sri api-sri-check probe-render probe-manifest probe-manifest-check \
         audit release-dry check
 
 help: ## Show this help
@@ -123,6 +123,24 @@ api-sri: ## Fetch the pinned Swagger UI assets and rewrite docs/api/cdn.json
 
 api-sri-check: ## Verify the committed Swagger UI digests, changing nothing
 	uv run python docs/api/_sri.py --check
+
+# Phase 0 of the indicator gateway: a page Posit Connect renders on its own
+# server, timing supercore over Connect's network path. Rendering locally works
+# too, but measures your own network instead. Same manifest rule as docs/api:
+# Connect redeploys only when manifest.json changes.
+probe-render: ## Render the supercore latency probe locally (measures YOUR network)
+	cd probes/supercore-latency && uv run --group docs quarto render
+
+# Run under Python 3.11 rather than the project environment, so the manifest
+# records the interpreter .python-version declares; the quarto-cli pin matches
+# the `docs` group's.
+probe-manifest: ## Regenerate probes/supercore-latency/manifest.json after ANY change there
+	cd probes/supercore-latency && uv run --no-project --python 3.11 \
+		--with "rsconnect-python>=1.25" --with "quarto-cli==1.10.18" \
+		python -m rsconnect.main write-manifest quarto . -o -x _site/ -x .quarto/
+
+probe-manifest-check: ## Check probes/supercore-latency/manifest.json is current (offline)
+	uv run python docs/api/_manifest.py probes/supercore-latency
 
 # --locked so this audits the committed uv.lock rather than a fresh resolution.
 # The export goes to a real file rather than a pipe: /dev/stdin does not exist

@@ -1,0 +1,24 @@
+# Posit Connect deployment of the phase 0 supercore latency probe.
+#
+# Connect targets this directory (repository + branch + directory) and renders
+# index.qmd on the Connect server itself, so every request the probe makes
+# travels Connect's own network path to supercore. Re-render it (or schedule it)
+# from the Connect dashboard to measure again.
+
+project:
+  type: default
+  output-dir: _site
+  render:
+    - index.qmd
+
+execute:
+  echo: false
+  warning: false
+  # A fresh kernel per render, so a re-render measures with the variables the
+  # content item has now rather than those a reused kernel started with.
+  daemon: false
+
+format:
+  html:
+    theme: cosmo
+    toc: false
