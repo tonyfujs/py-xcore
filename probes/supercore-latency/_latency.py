@@ -79,8 +79,11 @@ class ProbeConfig:
         _check_range("PROBE_REPEATS", self.repeats, MAX_REPEATS)
         _check_range("PROBE_FAN_OUT", self.fan_out, MAX_FAN_OUT)
         _check_range("PROBE_ROUNDS", self.rounds, MAX_ROUNDS)
-        if not self.timeout > 0:
-            raise ValueError(f"PROBE_TIMEOUT must be positive, got {self.timeout}")
+        # `not > 0` alone lets inf through, which httpx takes as no timeout.
+        if not (math.isfinite(self.timeout) and self.timeout > 0):
+            raise ValueError(
+                f"PROBE_TIMEOUT must be positive and finite, got {self.timeout}"
+            )
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "ProbeConfig":
@@ -176,6 +179,11 @@ def _check_data_query(query: str) -> None:
         raise ValueError(
             "PROBE_DATA_QUERY must be raw, with no percent-encoding and no query "
             f"string; supercore matches encoded keys to nothing (D-04), got {query!r}"
+        )
+    if "#" in query or any(c.isspace() or not c.isprintable() for c in query):
+        raise ValueError(
+            "PROBE_DATA_QUERY must not contain '#', whitespace or control "
+            f"characters; they cut or alter the request path, got {query!r}"
         )
 
 
@@ -374,10 +382,10 @@ class ProbeReport:
         started_at: When the probe started, in UTC.
         connectivity: The first request, which includes connection set-up.
         dataflows: How many dataflows supercore listed, if that could be read.
-        sequential: One summary per sequentially timed query; empty when
-            supercore could not be reached.
-        fan_out: The concurrent rounds; ``None`` when supercore could not be
-            reached.
+        sequential: One summary per sequentially timed query; empty when the
+            first request failed.
+        fan_out: The concurrent rounds; ``None`` when the first request
+            failed.
     """
 
     config: ProbeConfig
@@ -391,7 +399,7 @@ class ProbeReport:
 def run_probe(
     config: ProbeConfig, transport: httpx.BaseTransport | None = None
 ) -> ProbeReport:
-    """Run every check in order, stopping early only if supercore is unreachable.
+    """Run every check in order, stopping early only if the first request fails.
 
     Args:
         config: What to probe.
@@ -469,6 +477,28 @@ def _reading(report: ProbeReport) -> list[str]:
     ]
 
 
+def _failed_connectivity(first: Sample) -> list[str]:
+    if first.status is None:
+        return [
+            f"**supercore could not be reached** after {first.seconds:.2f} s: "
+            f"`{first.error}`.",
+            "",
+            "Nothing else was measured. Check the server's outbound network "
+            "access to supercore, then re-render this page.",
+        ]
+    # A response arrived, so the network path works: a 401, 403 or 500 here is
+    # an access rule or an outage, and calling it unreachable would send the
+    # operator to the wrong team.
+    return [
+        f"**supercore answered, but not successfully**: HTTP {first.status} "
+        f"after {first.seconds:.2f} s (`{first.error}`).",
+        "",
+        "The network path from this server works. Nothing else was measured: "
+        "fix what the response points to (an access rule, an outage, or the "
+        "sporadic empty body of D-35), then re-render this page.",
+    ]
+
+
 def render_markdown(report: ProbeReport) -> str:
     """Render the report as the page's Markdown.
 
@@ -488,14 +518,7 @@ def render_markdown(report: ProbeReport) -> str:
     ]
     first = report.connectivity
     if not first.ok:
-        lines += [
-            f"**supercore could not be reached** after {first.seconds:.2f} s: "
-            f"`{first.error}`.",
-            "",
-            "Nothing else was measured. Check the server's outbound network "
-            "access to supercore, then re-render this page.",
-        ]
-        return "\n".join(lines)
+        return "\n".join(lines + _failed_connectivity(first))
     count = report.dataflows
     plural = "" if count == 1 else "s"
     flows = "" if count is None else f", listing {count} dataflow{plural}"

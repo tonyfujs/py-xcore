@@ -28,7 +28,7 @@ Optional variables on the content item:
 | `PROBE_REPEATS` | `20` (max 100) | Sequential requests per query, after one discarded warm-up |
 | `PROBE_FAN_OUT` | `10` (max 20) | Concurrent data requests per round |
 | `PROBE_ROUNDS` | `5` (max 20) | Concurrent rounds |
-| `PROBE_TIMEOUT` | `30` | Seconds before one request counts as failed |
+| `PROBE_TIMEOUT` | `30` (finite) | Seconds before one request counts as failed |
 
 With the defaults, one render sends 114 requests: one connectivity check, three
 queries times 21, and five rounds of ten. The caps keep a mistyped variable from
@@ -39,8 +39,11 @@ error and sends nothing.
 
 ## Read it
 
-- **Connectivity.** Either "Reached supercore" with the status and time, or the
-  exact network error (DNS, TLS, proxy, timeout). If it fails, nothing else runs.
+- **Connectivity.** One of three outcomes: "Reached supercore" with the status
+  and time; "supercore answered, but not successfully" with the HTTP status,
+  which means the network path works and the problem is an access rule or an
+  outage; or "could not be reached" with the exact network error (DNS, TLS,
+  proxy, timeout). If it fails, nothing else runs.
 - **Sequential requests.** min / p50 / p95 / max for the three calls the gateway
   makes: the dataflow list and one DSD (structure refresh), and one data query.
   An empty `200` counts as an error: that is supercore's sporadic empty

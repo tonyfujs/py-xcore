@@ -1,6 +1,7 @@
 """The phase 0 supercore latency probe rendered on Posit Connect."""
 
 import json
+import math
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -40,6 +41,11 @@ def unreachable(request: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("Name or service not known", request=request)
 
 
+def forbidden(request: httpx.Request) -> httpx.Response:
+    """A supercore that is reachable but refuses every request."""
+    return httpx.Response(403, content=b"Forbidden")
+
+
 def client_for(handler: httpx.MockTransport) -> httpx.Client:
     return httpx.Client(transport=handler)
 
@@ -69,6 +75,11 @@ class TestProbeConfigFromEnv:
         with pytest.raises(ValueError, match="PROBE_TIMEOUT must be a number"):
             ProbeConfig.from_env({"PROBE_TIMEOUT": "soon"})
 
+    def test_from_env_rejects_infinite_timeout(self) -> None:
+        # float("inf") parses, and httpx would take it as no timeout at all.
+        with pytest.raises(ValueError, match="positive and finite"):
+            ProbeConfig.from_env({"PROBE_TIMEOUT": "inf"})
+
 
 class TestProbeConfigValidation:
     @pytest.mark.parametrize(
@@ -79,6 +90,9 @@ class TestProbeConfigValidation:
             (lambda: ProbeConfig(data_query="TN1//1.0/A"), "agency/id/version/key"),
             (lambda: ProbeConfig(data_query="TN1/M/1.0/%2A"), "no percent-encoding"),
             (lambda: ProbeConfig(data_query="TN1/M/1.0/A?limit=5"), "no query"),
+            (lambda: ProbeConfig(data_query="TN1/M/1.0/#"), "must not contain '#'"),
+            (lambda: ProbeConfig(data_query="TN1/M/1.0/A B"), "whitespace"),
+            (lambda: ProbeConfig(data_query="TN1/M/1.0/A\x00"), "control"),
             (lambda: ProbeConfig(repeats=0), "PROBE_REPEATS must be between 1"),
             (
                 lambda: ProbeConfig(fan_out=MAX_FAN_OUT + 1),
@@ -86,6 +100,8 @@ class TestProbeConfigValidation:
             ),
             (lambda: ProbeConfig(rounds=-1), "PROBE_ROUNDS must be between 1"),
             (lambda: ProbeConfig(timeout=0.0), "PROBE_TIMEOUT must be positive"),
+            (lambda: ProbeConfig(timeout=math.inf), "PROBE_TIMEOUT must be positive"),
+            (lambda: ProbeConfig(timeout=math.nan), "PROBE_TIMEOUT must be positive"),
         ],
     )
     def test_config_rejects_invalid_values(
@@ -243,6 +259,10 @@ class TestRunProbe:
         report = run_probe(SMALL, transport=httpx.MockTransport(unreachable))
         assert (report.sequential, report.fan_out) == ((), None)
 
+    def test_run_probe_stops_on_http_error(self) -> None:
+        report = run_probe(SMALL, transport=httpx.MockTransport(forbidden))
+        assert (report.sequential, report.fan_out) == ((), None)
+
 
 class TestRenderMarkdown:
     def test_render_reports_reachable_supercore(self) -> None:
@@ -256,6 +276,15 @@ class TestRenderMarkdown:
     def test_render_reports_unreachable_supercore(self) -> None:
         report = run_probe(SMALL, transport=httpx.MockTransport(unreachable))
         assert "**supercore could not be reached**" in render_markdown(report)
+
+    def test_render_reports_http_error_as_reachable(self) -> None:
+        report = run_probe(SMALL, transport=httpx.MockTransport(forbidden))
+        text = render_markdown(report)
+        assert "**supercore answered, but not successfully**: HTTP 403" in text
+
+    def test_render_does_not_call_http_error_unreachable(self) -> None:
+        report = run_probe(SMALL, transport=httpx.MockTransport(forbidden))
+        assert "could not be reached" not in render_markdown(report)
 
     def test_render_reads_parallelism_ratio(self) -> None:
         report = ProbeReport(
