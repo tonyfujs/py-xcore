@@ -136,13 +136,21 @@ class TestMain:
         assert "make api-manifest" in capsys.readouterr().out
 
 
+#: The phase 0 latency probe, deployed to Connect the same way as docs/api/.
+PROBE_DIR: Path = Path(__file__).resolve().parents[1] / "probes" / "supercore-latency"
+
+
 class TestCommittedManifest:
-    def test_the_real_manifest_is_current(self) -> None:
+    @pytest.mark.parametrize(
+        "root", [API_DIR, PROBE_DIR], ids=["docs-api", "latency-probe"]
+    )
+    def test_the_real_manifest_is_current(self, root: Path) -> None:
         # The same assertion CI makes, so a stale manifest fails locally first.
+        # The probe has no workflow step of its own, so this test is its check.
         manifest: dict[str, object] = json.loads(
-            (API_DIR / MANIFEST_NAME).read_text(encoding="utf-8")
+            (root / MANIFEST_NAME).read_text(encoding="utf-8")
         )
-        assert stale_entries(API_DIR, manifest) == []
+        assert stale_entries(root, manifest) == []
 
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[1]

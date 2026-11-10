@@ -158,9 +158,10 @@ changelog_file = "CHANGELOG.md"
 # Lint and format
 # ----------------------------------------------------------------------
 [tool.ruff]
-# docs/api is listed so isort treats the Connect render modules (_profile,
-# _render) as first-party; without it they sort as third-party imports.
-src = ["src", "docs/api", "scripts"]
+# docs/api and probes/supercore-latency are listed so isort treats their Connect
+# render modules (_profile, _render, _latency) as first-party; without it they
+# sort as third-party imports.
+src = ["src", "docs/api", "scripts", "probes/supercore-latency"]
 target-version = "py311"
 line-length = 88
 # Vendored agent-skill scripts. They are verbatim third-party copies (see each
@@ -237,13 +238,14 @@ max-complexity = 10
 python_version = "3.11"
 strict = true
 warn_unreachable = true
-# docs/api/ holds the Posit Connect render (_profile.py, _render.py). ruff
-# already lints it deliberately; without it here those modules would ship
-# unchecked, and a wrong annotation there publishes a wrong page silently.
+# docs/api/ and probes/supercore-latency/ hold Posit Connect renders
+# (_profile.py, _render.py, _latency.py). ruff already lints them deliberately;
+# without them here those modules would ship unchecked, and a wrong annotation
+# there publishes a wrong page silently.
 # scripts/ holds the probe runner and the collection builders; their shared
 # modules are imported by the tests, so they are checked to the same standard.
-files = ["src", "tests", "docs/api", "scripts"]
-mypy_path = "docs/api,scripts"
+files = ["src", "tests", "docs/api", "scripts", "probes/supercore-latency"]
+mypy_path = "docs/api,scripts,probes/supercore-latency"
 
 [[tool.mypy.overrides]]
 # Strict mode over a test suite demands annotations on every fixture and test
@@ -262,14 +264,15 @@ disallow_incomplete_defs = false
 # ----------------------------------------------------------------------
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# The Posit Connect render (docs/api/_profile.py, _render.py) lives beside the
-# description it renders rather than in an installed package, so the suite needs
-# it on the path. Declared here rather than poked into sys.path from conftest.py,
-# which would put executable code above the imports in that file. scripts/ is
-# here for the same reason: the probe runner and the collection builders share
-# modules (scripts/_probe_manifest.py, ...) that the tests import directly, just
-# as the scripts themselves do when run from the repository root.
-pythonpath = ["docs/api", "scripts"]
+# The Posit Connect renders (docs/api/_profile.py, _render.py, and
+# probes/supercore-latency/_latency.py) live beside what they render rather than
+# in an installed package, so the suite needs them on the path. Declared here
+# rather than poked into sys.path from conftest.py, which would put executable
+# code above the imports in that file. scripts/ is here for the same reason: the
+# probe runner and the collection builders share modules
+# (scripts/_probe_manifest.py, ...) that the tests import directly, just as the
+# scripts themselves do when run from the repository root.
+pythonpath = ["docs/api", "scripts", "probes/supercore-latency"]
 # --cov is deliberately NOT here: it would make `pytest -k one_test` trip the
 # coverage gate. Use `make cov` (or CI) for a gated, measured run.
 addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
