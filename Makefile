@@ -64,7 +64,8 @@ contract: ## Replay every documented request against the live QA service (needs 
 	uv run --group spec python -m pytest -m "integration and not writes" -v
 
 # Not part of `check` either, and never run by `contract`: it sends writes to QA,
-# in the sandbox agency only, and skips unless XCORE_TOKEN is set in your shell.
+# in the sandbox agency only, and skips unless XCORE_TOKEN (your API key, sent as
+# x-api-key) is set in your shell.
 contract-write: ## Replay the write contract against QA, in the sandbox agency only (needs XCORE_TOKEN)
 	uv run --group spec python -m pytest -m "integration and writes" -v
 

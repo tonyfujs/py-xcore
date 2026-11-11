@@ -142,13 +142,27 @@ class TestWriteRequests:
         )
         assert body["options"] == {"raw": {"language": "xml"}}
 
-    def test_bearer_auth_reads_the_token_variable(
+    def test_api_key_auth_sends_the_token_variable_as_x_api_key(
         self, write_items: list[dict[str, Any]]
     ) -> None:
         assert write_items[1]["request"]["auth"] == {
+            "type": "apikey",
+            "apikey": [
+                {"key": "key", "value": "x-api-key", "type": "string"},
+                {"key": "value", "value": "{{token}}", "type": "string"},
+                {"key": "in", "value": "header", "type": "string"},
+            ],
+        }
+
+    def test_bearer_auth_is_kept_for_the_d62_evidence(self) -> None:
+        assert build_postman._auth("bearer") == {
             "type": "bearer",
             "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}],
         }
+
+    def test_an_unknown_auth_mode_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="unknown auth 'basic'"):
+            build_postman._auth("basic")
 
 
 class TestBuilderErrorPaths:

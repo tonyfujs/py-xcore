@@ -21,10 +21,12 @@ Requests go through **curl**, not an HTTP library. httpx and requests both
 normalise URLs (``[`` -> ``%5B``, ``%2B`` -> ``%252B``), and this service
 answers an encoded request differently from a raw one (D-04, D-23). Using curl
 also means the command printed in the report is the command that ran, with two
-exceptions. A bearer header is printed as ``Bearer ***``: the real one is passed
-to curl in a temporary file, so the token is never on a command line or in a
-process listing. And a body is printed as its committed file, before
-``{sandbox}`` is expanded.
+exceptions. A credential header is printed with ``***`` for the token
+(``x-api-key: ***``, or ``Authorization: Bearer ***`` in the probes showing
+that xcore crashes on a bearer token, D-62): the real one is passed to curl in a
+temporary file, so the token is never on a command line or in a process
+listing. And a body is printed as its committed file, before ``{sandbox}`` is
+expanded.
 
 QA is a shared instance, so the runner is polite by construction: requests are
 sequential with a delay, identical anonymous reads are served from a per-run
@@ -35,10 +37,11 @@ refused before it is sent.
 
 Writes are opt-in. ``run`` alone never sends a write or an authenticated
 request: every probe that needs a token is reported ``skipped (needs token)``.
-``run --writes`` (``make api-probe-writes``) reads the token from
-``XCORE_TOKEN`` and sends them. Every write first passes the sandbox guard
-(``scripts/_sandbox.py``), each probe runs setup → requests → teardown, and the
-token is replaced by ``***`` in everything recorded. Setup and teardown
+``run --writes`` (``make api-probe-writes``) reads the token -- the xcore API
+key, sent as ``x-api-key`` -- from ``XCORE_TOKEN`` and sends them. Every write
+first passes the sandbox guard (``scripts/_sandbox.py``), each probe runs
+setup → requests → teardown, and the token is replaced by ``***`` in everything
+recorded. Setup and teardown
 exchanges are recorded with the probe's requests, flagged ``scaffolding``, so
 the report can print a complete reproduction; they never set a verdict.
 ``cleanup`` (``make api-probe-cleanup``) deletes anything left under the
@@ -65,7 +68,6 @@ from typing import Any, Final
 
 from _probe_invariants import KINDS, Outcome
 from _probe_manifest import (
-    AUTH_DISPLAY,
     DEVIATIONS_PATH,
     PUBLISH_DIR,
     REPO_ROOT,
@@ -73,6 +75,7 @@ from _probe_manifest import (
     Check,
     Response,
     build_url,
+    credential_header,
     curl_argv,
     curl_display,
     deviation_headings,
@@ -445,16 +448,23 @@ class Fetcher:
         Raises:
             BudgetExceededError: If the run has used its request budget, or a
                 teardown request has used the reserve as well.
+            MissingTokenError: If the request has an ``auth`` mode and the run
+                has no token.
         """
         limit = BUDGET + TEARDOWN_RESERVE if request.get("teardown") else BUDGET
         if self.sent >= limit:
             raise BudgetExceededError(f"request budget of {limit} reached")
         with tempfile.TemporaryDirectory() as tmp:
-            auth_header = AUTH_DISPLAY
-            if request.get("auth") == "bearer":
+            auth_header = None
+            if request.get("auth") is not None:
+                if self.token is None:
+                    raise MissingTokenError(
+                        f"{request.get('name')}: needs {CREDENTIAL_ENV}"
+                    )
                 header_file = Path(tmp) / "auth-header"
                 header_file.write_text(
-                    f"Authorization: Bearer {self.token}\n", encoding="utf-8"
+                    credential_header(str(request["auth"]), self.token) + "\n",
+                    encoding="utf-8",
                 )
                 auth_header = f"@{header_file}"
             body_path = None
@@ -984,7 +994,7 @@ def _sweep(
         {
             "name": f"cleanup — list {kind}",
             "path": f"/structure/{kind}/{sandbox}/*/*",
-            "auth": "bearer",
+            "auth": "api_key",
         }
     )
     status = listing.response.status
@@ -1002,7 +1012,7 @@ def _sweep(
                 "name": f"cleanup — delete {path}",
                 "path": path,
                 "method": "DELETE",
-                "auth": "bearer",
+                "auth": "api_key",
             }
         )
         deleted.append(f"{path} -> {done.response.status}")

@@ -20,15 +20,59 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from _collection_tree import Folder, Leaf
-from _probe_manifest import content_type, query_for, request_headers
+from _probe_manifest import (
+    API_KEY_HEADER,
+    AUTH_MODES,
+    content_type,
+    query_for,
+    request_headers,
+)
 
 #: Insomnia records a timestamp on export. Pinned so regenerating an unchanged
 #: manifest produces an unchanged file.
 EXPORT_DATE: Final[str] = "2026-01-01T00:00:00.000Z"
 
-#: What bearer auth sends: Insomnia fills it from the environment's `token`
-#: variable, which is committed empty.
+#: The credential every authenticated request sends: Insomnia fills it from the
+#: environment's `token` variable, which holds the user's xcore API key and is
+#: committed empty.
 CREDENTIAL_TEMPLATE: Final[str] = "{{ _.token }}"
+
+
+def authentication(mode: str | None) -> dict[str, Any]:
+    """Build Insomnia's ``authentication`` object for a manifest ``auth`` mode.
+
+    ``api_key`` is Insomnia's API Key auth, which Insomnia 13.4.0 sends as the
+    header ``key: value`` (``getAuthHeader``): here ``x-api-key: <token>``, how
+    xcore authenticates. ``bearer`` survives for the probes showing that xcore
+    answers a bearer token with ``500`` (D-62).
+
+    Args:
+        mode: The request's ``auth`` value, or ``None`` for no credential.
+
+    Returns:
+        The object, empty for no credential.
+
+    Raises:
+        ValueError: If ``mode`` is not one of :data:`_probe_manifest.AUTH_MODES`.
+    """
+    if mode is None:
+        return {}
+    if mode == "api_key":
+        return {
+            "type": "apikey",
+            "disabled": False,
+            "key": API_KEY_HEADER,
+            "value": CREDENTIAL_TEMPLATE,
+            "addTo": "header",
+        }
+    if mode == "bearer":
+        return {
+            "type": "bearer",
+            "token": CREDENTIAL_TEMPLATE,
+            "prefix": "",
+            "disabled": False,
+        }
+    raise ValueError(f"unknown auth {mode!r}; expected one of {sorted(AUTH_MODES)}")
 
 
 @dataclass(frozen=True)
@@ -133,14 +177,7 @@ def request_resource(
             "mimeType": content_type(request) or "text/plain",
             "text": to_template(leaf.body, environment),
         }
-    authentication: dict[str, Any] = {}
-    if request.get("auth") == "bearer":
-        authentication = {
-            "type": "bearer",
-            "token": CREDENTIAL_TEMPLATE,
-            "prefix": "",
-            "disabled": False,
-        }
+    auth = request.get("auth")
     return {
         "_id": stable_id("req", leaf.scope, leaf.name),
         "_type": "request",
@@ -154,7 +191,7 @@ def request_resource(
         "parameters": _pairs(query_for(request), f"{leaf.scope}/{leaf.name}/q"),
         "headers": _pairs(request_headers(request), f"{leaf.scope}/{leaf.name}/h"),
         "body": body,
-        "authentication": authentication,
+        "authentication": authentication(None if auth is None else str(auth)),
         "preRequestScript": "",
         "afterResponseScript": leaf.script,
         "metaSortKey": sort_key,

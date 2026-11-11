@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mes:Structure xmlns:mes="http://www.sdmx.org/resources/sdmxml/schemas/v3_0/message" xmlns:str="http://www.sdmx.org/resources/sdmxml/schemas/v3_0/structure">
+  <mes:Header>
+    <mes:ID>PROBE_SUBMIT_INVALID</mes:ID>
+    <mes:Test>true</mes:Test>
+    <mes:Prepared>2026-11-11T00:00:00Z</mes:Prepared>
+    <mes:Sender id="{sandbox}"/>
+  </mes:Header>
+  <mes:Structures>
+    <str:Codelists>
+      <str:Codelist agencyID="{sandbox}"/>
+    </str:Codelists>
+  </mes:Structures>
+</mes:Structure>

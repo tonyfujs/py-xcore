@@ -296,6 +296,13 @@ class TestRequestSettings:
         self, builder: ModuleType, requests: list[dict[str, Any]]
     ) -> None:
         # The lasting invariant: no other auth kind, and no committed credential.
+        api_key = {
+            "type": "apikey",
+            "disabled": False,
+            "key": "x-api-key",
+            "value": builder.CREDENTIAL_TEMPLATE,
+            "addTo": "header",
+        }
         bearer = {
             "type": "bearer",
             "token": builder.CREDENTIAL_TEMPLATE,
@@ -303,9 +310,22 @@ class TestRequestSettings:
             "disabled": False,
         }
         offenders = [
-            r["name"] for r in requests if r["authentication"] not in ({}, bearer)
+            r["name"]
+            for r in requests
+            if r["authentication"] not in ({}, api_key, bearer)
         ]
         assert not offenders
+
+    def test_only_the_d62_evidence_sends_a_bearer_token(
+        self, requests: list[dict[str, Any]]
+    ) -> None:
+        # The service reads its key from x-api-key; bearer is kept only for the
+        # requests showing that it is answered 500 (OBS-AUTH-01).
+        bearer = [
+            r["name"] for r in requests if r["authentication"].get("type") == "bearer"
+        ]
+        assert bearer
+        assert all("valid token" in name for name in bearer)
 
 
 class TestWriteRequests:
@@ -343,11 +363,16 @@ class TestWriteRequests:
             'version="1.0.0-draft"/>\n',
         }
 
-    def test_bearer_auth_reads_the_token_variable(
+    def test_api_key_auth_sends_the_token_variable_as_x_api_key(
         self, write_collection: list[dict[str, Any]]
     ) -> None:
         auth = self._requests(write_collection)[1]["authentication"]
-        assert (auth["type"], auth["token"]) == ("bearer", "{{ _.token }}")
+        assert (auth["type"], auth["key"], auth["value"], auth["addTo"]) == (
+            "apikey",
+            "x-api-key",
+            "{{ _.token }}",
+            "header",
+        )
 
     def test_an_anonymous_request_carries_no_authentication(
         self, write_collection: list[dict[str, Any]]

@@ -118,7 +118,7 @@ body and keeps the headers.
 POST, PUT and DELETE get an Execute button, and every page's banner says that
 the page changes data. QA's CORS preflight allows them (verified 2026-11-06).
 But the browser has none of the sandbox guard, so set this only on a QA content
-item whose readers hold write tokens. The token typed into Authorize is never
+item whose readers hold write keys. The API key typed into Authorize is never
 persisted. Every write's example targets the sandbox agency `PYXCORE_TEST`, so
 an untouched Execute never aims at real data (`TestTryItOut` checks it).
 
@@ -187,8 +187,10 @@ documented because the service answers the path. Three work:
 
 **Structure maintenance** was probed on 2026-11-09: `POST /structure`,
 and `PUT` and `DELETE` on an artefact, are documented with exactly the responses
-observed. None has succeeded: any bearer token makes the service answer `500`
-(`D-62`), and the gateway blocks `PUT` and `DELETE` (`D-63`). What was not
+observed. None has succeeded. Writes authenticate with an `x-api-key` header
+(2026-11-11); with it a create reaches the service, but its body was not read.
+A bearer token makes the service answer `500` (`D-62`), and the gateway blocked
+`PUT` and `DELETE` when last checked (`D-63`). What was not
 exercised is not documented — see "Unverified surface" in `DEVIATIONS.md`.
 
 ## How schema depth was chosen

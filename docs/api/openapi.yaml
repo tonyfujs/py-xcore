@@ -94,49 +94,59 @@ info:
        an HTML page. Equivalent forms pass — `*` as the whole key, or naming the
        agency. See `D-55`.
 
-    10. **Never send an `Authorization` header on a read.** Reads are anonymous,
-        and the service answers `500` to any bearer header, a valid token
-        included — so a client that attaches its token to every request gets
-        only errors. See `D-62`.
+    10. **Never send an `Authorization: Bearer` header.** Reads are anonymous,
+        writes authenticate with an `x-api-key` header, and the service answers
+        `500` to any bearer header, on reads too — so a client that attaches a
+        bearer token to every request gets only errors. See `D-62`.
 
     ## Read this before publishing
 
     The write side was first probed on 2026-11-09, inside the sandbox agency
     `PYXCORE_TEST`. No write has succeeded yet.
 
-    0. **No authenticated request succeeds.** Every request with an
-       `Authorization: Bearer …` header that reaches the service, the valid
-       token included, gets `500` and a plain-text `Internal Server Error`
-       (the gateway stops a `PUT`, `PATCH` or `DELETE` first, item 1). That
-       `500` says nothing about your token or your body. See `D-62`.
+    0. **Authenticate with `x-api-key`, never `Bearer`.** The service reads its
+       API key from an `x-api-key` header (2026-11-11). Sent as
+       `Authorization: Bearer …`, the same key — or any token — gets `500` and
+       a plain-text `Internal Server Error`, which says nothing about your key
+       or your body. See `D-62`.
 
-    1. **Only `POST` reaches the service.** The gateway answers every `PUT`,
+    1. **Label a submission `application/json`.** Under its own SDMX media
+       type — SDMX-JSON's `application/vnd.sdmx.structure+json` or SDMX-ML's
+       `…+xml` — the body is ignored, and the answer is
+       `400 {"message":"Wrong empty message"}` whatever it holds. See `D-65`.
+
+    2. **Only `POST` reaches the service.** The gateway answers every `PUT`,
        `PATCH` and `DELETE` under `/structure` itself, with `403` and an HTML
-       page; a `DELETE` was blocked whatever the credentials. Nothing can be
-       replaced or deleted through this host. See `D-63`.
+       page, whatever the credentials, the API key included. Nothing can be
+       replaced or deleted through this host — so an artefact you create stays.
+       See `D-63`.
 
-    2. **A `401` names no scheme.** It carries no `WWW-Authenticate` challenge.
-       The scheme is `Bearer`, as **Authentication** below says. See `D-64`.
+    3. **A `401` names no scheme.** It carries no `WWW-Authenticate` challenge.
+       The scheme is an `x-api-key` header, as **Authentication** below says.
+       See `D-64`.
 
     ## Authentication
 
-    As observed on 2026-11-09, in two probe runs that sent the first writes and
-    the first requests carrying a token:
+    As observed in two probe runs on 2026-11-09, which sent the first writes
+    and the first requests carrying a token, and on 2026-11-11, when the user
+    established the scheme:
 
-    - **Reads are anonymous, and must not carry a token.** No `GET` needs
-      credentials. Any `Authorization: Bearer …` header — the valid
-      token, a wrong one, or the bare word `Bearer` — makes the service answer
-      `500`, `text/plain`, `Internal Server Error` (`D-62`). No `GET` below
-      declares `security`.
-    - **Writes need credentials.** An anonymous `POST /structure` gets `401`
-      and `{"message":"Unauthorized"}`, whatever the body, and that `401`
-      carries no `WWW-Authenticate` challenge (`D-64`). Credentials in another
-      scheme (`Authorization: Token …`) get the same `401`.
-    - **The bearer scheme fails.** Writes are meant to carry
-      `Authorization: Bearer <token>` (`bearerAuth`), a static token issued by
-      the xcore team. Every request carrying it that reached the service
-      failed with `500` (`D-62`), so as of 2026-11-09 no authenticated request
-      has succeeded, and whether the token is valid cannot be observed.
+    - **Writes authenticate with an `x-api-key` header** (`apiKeyAuth`): the
+      static key issued by the xcore team, sent as `x-api-key: <key>`. Nothing
+      in the service documents it or announces it (`D-64`). With it, a
+      `POST /structure` reaches the service.
+    - **Reads are anonymous.** No `GET` needs credentials, and a key on a read
+      changes nothing (`x-api-key` with a wrong key is still `200`). No `GET`
+      below declares `security`.
+    - **A bearer token fails.** Any `Authorization: Bearer …` header — the
+      valid key, a wrong one, or the bare word `Bearer` — makes the service
+      answer `500`, `text/plain`, `Internal Server Error` (`D-62`), on reads
+      and writes, even with `x-api-key` alongside. Bearer is not the
+      service's scheme.
+    - **Writes without the key are refused.** An anonymous `POST /structure`
+      gets `401` and `{"message":"Unauthorized"}`, whatever the body, and that
+      `401` carries no `WWW-Authenticate` challenge (`D-64`). Credentials in
+      another scheme (`Authorization: Token …`) get the same `401`.
     - **`PUT`, `PATCH` and `DELETE` are blocked at the gateway.** The
       Cloudflare WAF answers every one under `/structure` with `403` and an
       HTML page — a `DELETE` whatever the credentials (`D-63`). They never
@@ -159,9 +169,10 @@ info:
     (`submitStructures`), and `PUT` (`replaceStructure`) and `DELETE`
     (`deleteStructure`) on
     `/structure/{artefactType}/{agencyID}/{resourceID}/{version}`. **Their
-    success paths are unverified**: every authenticated request that reaches
-    the service fails with `500` (`D-62`), and the gateway blocks `PUT` and
-    `DELETE` (`D-63`). `PATCH`
+    success paths are unverified**: with the API key a create reaches the
+    service, and its body is read only when labelled `application/json`
+    (`D-65`); the gateway blocks `PUT` and `DELETE`, with the key too
+    (`D-63`). `PATCH`
     is blocked too, but it is not SDMX-REST v2.0.0 surface and is not
     described. The other SDMX 3.0 maintenance shapes (`POST
     /structure/{artefactType}`, deleting an item) and any data write path were
@@ -204,7 +215,7 @@ tags:
       Not implemented — the whole family is unrouted and returns `400`. Not
       SDMX-REST v2.0.0 surface (it arrives in v2.1.0), so that is defensible.
   - name: Structure maintenance
-    description: "Create, replace and delete structural metadata. No write has succeeded yet (`D-62`, `D-63`)."
+    description: "Create, replace and delete structural metadata, with the API key sent as `x-api-key`. No write has succeeded yet (`D-63`)."
 
 paths:
 
@@ -385,9 +396,10 @@ paths:
         **On this host the request never reaches the service** (`D-63`): the
         Cloudflare WAF answers every `PUT` under `/structure` itself, with `403`
         and an HTML page. Only an anonymous `PUT` was sent (2026-11-09), but the
-        `DELETE` beside it was blocked whatever the credentials. No token
-        requirement could be observed, so `security` is empty: that records
-        the gateway, not the service's rules.
+        `DELETE` beside it was blocked whatever the credentials. With the API
+        key as `x-api-key` it is blocked the same way (2026-11-11). No key
+        requirement can be observed, so `security` is empty: that records the
+        gateway, not the service's rules.
 
         The path starts filled with an absent codelist in the sandbox agency
         `PYXCORE_TEST`, the only agency the probes write to.
@@ -401,7 +413,7 @@ paths:
         required: true
         description: |
           An SDMX-JSON 2.0.0 structure message: the format the probes sent.
-          Whether the service accepts it is unverified (`D-62`, `D-63`).
+          Whether the service accepts it is unverified (`D-63`).
         content:
           application/vnd.sdmx.structure+json; version=2.0.0:
             schema:
@@ -428,10 +440,11 @@ paths:
         **On this host the request never reaches the service** (`D-63`): the
         Cloudflare WAF answers every `DELETE` under `/structure` itself, with
         `403` and an HTML page — without credentials, with a bare `Bearer`,
-        with the `Token` scheme, with a wrong token and with the valid one
-        (2026-11-09). The credentials make no difference, so no token
-        requirement could be observed, and `security` is empty: that records
-        the gateway, not the service's rules.
+        with the `Token` scheme, with a wrong token and with the valid key sent
+        as a bearer token (2026-11-09), and with the API key as `x-api-key`
+        (2026-11-11). The credentials make no difference, so no key requirement
+        can be observed, and `security` is empty: that records the gateway, not
+        the service's rules.
 
         The path starts filled with an absent codelist in the sandbox agency
         `PYXCORE_TEST`, the only agency the probes write to.
@@ -496,31 +509,40 @@ paths:
         type, and answers `201` (`207` for a partial success) with a
         `SubmitStructureResponse` message. **No success has been observed.**
 
-        As probed on 2026-11-09:
+        As observed on 2026-11-09 and 2026-11-11:
 
         - without credentials the service answers `401`, whatever the body,
           with no `WWW-Authenticate` challenge (`D-64`);
-        - with any `Authorization: Bearer …` header — the valid token, a wrong
+        - with the API key as `x-api-key`, a body labelled `application/json`
+          is read: an id-less codelist is refused with
+          `400 {"message":"id cannot be null"}` (2026-11-11);
+        - with the key, a body labelled with an SDMX media type is not read —
+          SDMX-JSON 2.0.0 as `application/vnd.sdmx.structure+json; version=2.0.0`,
+          valid or not, and SDMX-ML 3.0 — and is answered
+          `400 {"message":"Wrong empty message"}` (`D-65`);
+        - with any `Authorization: Bearer …` header — the valid key, a wrong
           one, or none after the word `Bearer` — it answers `500`,
           `Internal Server Error` (`D-62`).
 
         Those are the only responses documented. What the service returns on
-        success or for an invalid body, and which formats it accepts, are
-        unverified.
+        success is unverified.
       security:
-        - bearerAuth: []
+        - apiKeyAuth: []
       requestBody:
         required: true
         description: |
-          An SDMX-JSON 2.0.0 structure message: the format the probes sent.
-          Whether the service accepts it is unverified (`D-62`): no
-          authenticated request has succeeded.
+          An SDMX-JSON 2.0.0 structure message, labelled `application/json`:
+          the only label under which the service reads it (2026-11-11). Under
+          SDMX-JSON's own media type,
+          `application/vnd.sdmx.structure+json; version=2.0.0`, which SDMX-REST
+          v2.0.0 asks for, the body is ignored (`D-65`).
 
           **The example creates `PYXCORE_TEST:PROBE_CL_AUTH(1.0.0-draft)`**, a
-          two-code codelist in the sandbox agency, if the service ever accepts
-          it. Edit it before executing anything you mean to keep.
+          two-code codelist in the sandbox agency, and nothing can delete it
+          again while the gateway blocks `DELETE` (`D-63`). Edit it before
+          executing anything you mean to keep.
         content:
-          application/vnd.sdmx.structure+json; version=2.0.0:
+          application/json:
             schema:
               type: object
               description: |
@@ -555,6 +577,8 @@ paths:
                         names:
                           en: Beta
       responses:
+        '400':
+          $ref: '#/components/responses/SubmitBadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -562,7 +586,7 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
       x-implementation-status: partial
-      x-sdmx-deviation: [D-62, D-64]
+      x-sdmx-deviation: [D-62, D-64, D-65]
 
   # ---------------------------------------------------------- availability ---
   /availability/{context}/{agencyID}/{resourceID}/{version}:
@@ -1790,11 +1814,14 @@ components:
 
     Unauthorized:
       description: |
-        A write without credentials, or with credentials in a scheme other than
-        `Bearer`: the literal 26-byte body below, whatever the request body.
+        A write without credentials, or with credentials in a scheme the
+        service does not use (`Authorization: Token …`): the literal 26-byte
+        body below, whatever the request body. (A bearer token gets `500`
+        instead, `D-62`.)
 
         **No `WWW-Authenticate` challenge is sent** (`D-64`), so the response
-        does not say which scheme to use. It is `Bearer` (`bearerAuth`).
+        does not say which scheme to use. It is an `x-api-key` header
+        (`apiKeyAuth`).
       content:
         application/json:
           schema:
@@ -1811,14 +1838,13 @@ components:
     BearerFailure:
       description: |
         **Every request with an `Authorization: Bearer …` header that reaches
-        the service gets this** (`D-62`) — the valid token, a wrong one, or the
-        bare word `Bearer` — on reads and writes alike. (A bearer `DELETE` gets
-        the gateway's `403` first, `D-63`.) The body is the 21-byte plain-text
-        string below, not JSON.
+        the service gets this** (`D-62`) — the valid key, a wrong one, or the
+        bare word `Bearer` — on reads and writes alike, even with `x-api-key`
+        alongside. (A bearer `DELETE` gets the gateway's `403` first, `D-63`.)
+        The body is the 21-byte plain-text string below, not JSON.
 
-        A valid token fails exactly like a wrong one, so whether a token is
-        valid cannot be observed, and as of 2026-11-09 no authenticated request
-        has succeeded.
+        Bearer is not the service's scheme: send the key as `x-api-key`
+        (`apiKeyAuth`), and no `Authorization` header.
       content:
         text/plain:
           schema:
@@ -1830,6 +1856,30 @@ components:
             captured:
               summary: The same body, as captured on 2026-11-09
               externalValue: ./examples/publish/bearer-failure-response.txt
+
+    SubmitBadRequest:
+      description: |
+        A submit refused before anything is stored, in one of two ways
+        (2026-11-11, with the API key):
+
+        - **the body was read and is invalid** — labelled `application/json`,
+          an id-less codelist gets `id cannot be null`;
+        - **the body was not read at all** — labelled with an SDMX media type
+          (SDMX-JSON or SDMX-ML), any body, valid or not, gets
+          `Wrong empty message` (`D-65`). A `415` would be correct.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            invalidBody:
+              summary: Read and refused — an id-less codelist as application/json
+              value:
+                message: id cannot be null
+            unreadBody:
+              summary: Not read — any body under an SDMX media type (D-65)
+              value:
+                message: Wrong empty message
 
     GatewayBlocked:
       description: |
@@ -1856,15 +1906,17 @@ components:
   # ======================================================== security schemes ===
   securitySchemes:
 
-    bearerAuth:
-      type: http
-      scheme: bearer
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
       description: |
-        A static token issued by the xcore team, sent as
-        `Authorization: Bearer <token>`. **Every request carrying it that
-        reaches the service fails with `500`** (`D-62`), reads and writes alike
-        and whatever the token, so as of 2026-11-09 its validity cannot be
-        observed. Never send it on a read.
+        The static key issued by the xcore team, sent as `x-api-key: <key>`
+        (established 2026-11-11). Writes need it; reads work without it, and a
+        key on a read changes nothing. The service documents it nowhere, and
+        its `401` names no scheme (`D-64`). **Never send it as
+        `Authorization: Bearer`**: any bearer header makes every request fail
+        with `500` (`D-62`), reads included.
 
   # ================================================================= schemas ===
   schemas:

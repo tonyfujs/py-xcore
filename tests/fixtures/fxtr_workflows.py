@@ -88,7 +88,7 @@ def workflow_manifest() -> dict[str, Any]:
                         "name": "create",
                         "path": "/structure",
                         "method": "POST",
-                        "auth": "bearer",
+                        "auth": "api_key",
                         "body": CODELIST_FILE,
                         "headers": {"Content-Type": STRUCTURE_XML},
                         "expect": "201",

@@ -82,7 +82,7 @@ MUTATIONS: list[tuple[str, Callable[[dict[str, Any]], None], str]] = [
     (
         "write without the token",
         lambda m: write_step(m).pop("auth"),
-        f"{WRITE_WHERE}: a write needs auth: bearer",
+        f"{WRITE_WHERE}: a write needs auth: api_key",
     ),
     (
         "read with the token",
@@ -92,7 +92,22 @@ MUTATIONS: list[tuple[str, Callable[[dict[str, Any]], None], str]] = [
     (
         "read with a literal Authorization header",
         lambda m: read_step(m).update(headers={"authorization": "Bearer x"}),
-        f"{READ_WHERE}: a read must not carry auth or an Authorization header",
+        f"{READ_WHERE}: a read must not carry auth or a credential header",
+    ),
+    (
+        "read with the API key",
+        lambda m: read_step(m).update(auth="api_key"),
+        f"{READ_WHERE}: a read must not carry auth or a credential header",
+    ),
+    (
+        "read with a literal x-api-key header",
+        lambda m: read_step(m).update(headers={"x-api-key": "x"}),
+        f"{READ_WHERE}: a read must not carry auth or a credential header",
+    ),
+    (
+        "write with a bearer token",
+        lambda m: write_step(m).update(auth="bearer"),
+        f"{WRITE_WHERE}: a write needs auth: api_key",
     ),
     (
         "check without a rule",

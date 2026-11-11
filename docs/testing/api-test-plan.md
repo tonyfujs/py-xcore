@@ -13,7 +13,7 @@ direction, so the client's workarounds can be kept or retired on evidence.
 
 Everything here builds on the as-built description in [`docs/api/`](../api/),
 reconstructed by probing because the service ships no documentation of its own:
-[`openapi.yaml`](../api/openapi.yaml), the 61-entry deviation register
+[`openapi.yaml`](../api/openapi.yaml), the 62-entry deviation register
 [`DEVIATIONS.md`](../api/DEVIATIONS.md), the captured payloads in
 [`examples/`](../api/examples/), and the executable probes in
 [`probes.yaml`](../api/probes.yaml). Read `DEVIATIONS.md` first; this plan
@@ -169,11 +169,13 @@ The multi-request checks live in `scripts/_probe_invariants.py` and run in
   - update a dataset (an SDMX-CSV 2.0.0 guess at the unprobed data-write path).
 
   It has one environment per xcore instance (DEV, QA, PROD), each with its own
-  `base_url` and token, so the same requests run against any of them. Only QA
-  and DEV are verified, and PROD's URL is not known yet. Its tests read the
-  chosen dataflow from the environment at run time. The build refuses any
-  write outside the sandbox. The two write folders fail on today's QA service
-  (`D-62`, `D-63`).
+  `base_url` and API key, so the same requests run against any of them. Only
+  QA and DEV are verified, and PROD's URL is not known yet. Its writes send the
+  key as `x-api-key`. Its tests read the chosen dataflow from the environment
+  at run time. The build refuses any write outside the sandbox. The two write
+  folders fail on today's QA service: the create body is not read
+  (API-AUTH-06), and `PUT` and `DELETE` were blocked when last checked
+  (`D-63`).
   `tests/test_workflow_manifest.py` holds the read checks against the captured
   responses in `docs/api/examples/`.
 - **Not yet confirmed:** the Inso CLI headless path, and whether it is blocked
@@ -418,9 +420,10 @@ lands in one commit with its probes, examples, register entries and spec.
 | API-AUTH-03 | A write with a wrong token → OBS-AUTH-02; "nothing exists under the sandbox" → control API-AUTH-02 | D-62 | C, D | done — 2026-11-09 |
 | API-AUTH-04 | A read with a valid token, compared with the anonymous read → OBS-AUTH-01, with the valid-token `POST` | D-62 | C, D | done — 2026-11-09 |
 | API-AUTH-05 | A read with a bad token → probe D-62 | D-62 | C, D | done — 2026-11-09 |
+| API-AUTH-06 | The API key as `x-api-key`, the service's scheme: a read (unchanged), a submit labelled `application/json` (read), a wrong key (`401`) → control API-AUTH-06; the same submit under the SDMX media types (not read) → probe D-65; a keyed `PUT` and `DELETE` (gateway `403`) → probe D-63 | D-63, D-64, D-65 | C, D | done — 2026-11-11 |
 | API-SMAINT-01 | Bulk `POST /structure`: status and submit-result shape | — | C, D | open |
 | API-SMAINT-02 | `POST /structure/{artefactType}` | — | C, D | open |
-| API-SMAINT-03 | Accepted structure formats | — | C, D | open |
+| API-SMAINT-03 | Accepted structure formats | D-65 | C, D | partial — only `application/json` is read; SDMX-JSON and SDMX-ML under their SDMX media types are not (2026-11-11) |
 | API-SMAINT-04 | Missing references → `409` | — | C, D | open |
 | API-SMAINT-05 | `PUT` replaces an artefact in full | — | C, D | open |
 | API-SMAINT-06 | `isPartial` item-scheme update | — | C, D | open |
@@ -445,21 +448,27 @@ The arrow in each `API-AUTH-*` row names the `probes.yaml` group that now holds
 the check: a regressed check became a deviation probe, evidence needing a token
 or a write went to `observations:`, and only `API-AUTH-02` survives as a control
 id — for the other-scheme request and the sandbox check, not for a malformed
-token.
+token. `API-AUTH-06` is a control too, written after the 2026-11-11 finding that
+the service reads its key from `x-api-key`. Its first run (2026-11-11) kept the
+three checks that held and moved the rest to probes D-63 and D-65.
 
-Slice 2 (structure create) is blocked by D-62 (no authenticated request succeeds) and
-D-63 (the gateway blocks `PUT`, `PATCH` and `DELETE`, so nothing created could be
-deleted again).
+Every `API-AUTH-*` row up to 05 sent the token as `Authorization: Bearer`, which
+the service does not use (D-62, reframed 2026-11-11). Slice 2 (structure create)
+is unblocked: with the key, a submission labelled `application/json` is read
+(D-65). But D-63 holds with the key too — the gateway blocks `PUT`, `PATCH` and
+`DELETE` — so anything created in the sandbox cannot be deleted again.
 
 ---
 
 ## 6. Deviation coverage
 
-All **61** entries have a probe in `probes.yaml` with both blocks. The 58
+All **62** entries have a probe in `probes.yaml` with both blocks. The 58
 read-side entries ran on 2026-10-19 (57 reproduced; D-35 is not observable in
 one run); D-62, D-63 and D-64 were observed on 2026-11-09 by the two
 `make api-probe-writes` runs, before their requests were regrouped into those
-probes. In the collections, **58** carry a sandbox-checkable conformance test;
+probes, and D-65 on 2026-11-11 by the first writes run with the API key, which
+also re-checked D-62 and D-63. In the collections, **59** carry a
+sandbox-checkable conformance test;
 D-24 and D-37 are multi-request comparisons and D-35 is sporadic, so those three
 are asserted only by the runner's invariants and counters. D-49, D-60 and D-61 combine the
 runner's `schema_valid` with a body or `json_path` proxy that the collections
@@ -468,9 +477,9 @@ can check.
 | Severity | Count | Entries |
 |---|---|---|
 | data-loss | 7 | D-08, D-11, D-12, D-13, D-14, D-24, **D-54** |
-| breaking | 25 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52, D-53, **D-55, D-56, D-57, D-60, D-61, D-62, D-63** |
+| breaking | 25 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52, D-53, **D-55, D-56, D-57, D-60, D-61, D-63, D-65** |
 | unimplemented | 6 | D-01, D-02, D-03, D-15, D-17, D-30 |
-| cosmetic | 23 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, **D-58, D-59, D-64** |
+| cosmetic | 24 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, **D-58, D-59, D-62, D-64** |
 
 **Withdrawn:** D-20 (an unknown resource answered `400` is what
 `doc/status.md` specifies). **Corrected:** D-04 (`+` → `404` is right while no

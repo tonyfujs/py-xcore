@@ -83,10 +83,12 @@ tests in folders 1-4 FAIL -- that is the point: a passing test is a fixed
 deviation. Folders 0 and 5 should pass. Folder 6 lists other problems.
 
 Read requests need no authentication. Write probes -- the folders with setup
-and teardown requests -- need a bearer token: put yours in the `token`
-environment variable. Never commit it, and never share an exported environment
-that holds it. They only ever touch the sandbox agency (the `sandbox`
-variable).
+and teardown requests -- need your xcore API key, which they send as the
+`x-api-key` header: put it in the `token` environment variable. Never commit
+it, and never share an exported environment that holds it. They only ever touch
+the sandbox agency (the `sandbox` variable). The D-62 probes send the same key
+as `Authorization: Bearer` on purpose, to show that the service answers that
+scheme with 500.
 
 Do not turn URL encoding back on. Every request disables it on purpose: the
 service validates path segments before percent-decoding (D-04), so encoding
@@ -97,13 +99,13 @@ Generated from docs/api/probes.yaml. Edits here are lost on the next build;
 change the manifest instead.
 """
 
-#: The collection variable bearer auth reads. Committed empty: each user sets
-#: their own token locally.
+#: The collection variable authenticated requests read: the user's xcore API
+#: key. Committed empty: each user sets their own locally.
 CREDENTIAL_VARIABLE: Final[str] = "token"
 
 SCAFFOLD_NOTE: Final[str] = """\
 Run this folder in order. The setup requests create fixtures in the sandbox
-agency and the teardown requests remove them; all of them need your token in
+agency and the teardown requests remove them; all of them need your API key in
 the `token` variable. If a run stops part-way, `make api-probe-cleanup` deletes
 anything left under the sandbox agency."""
 

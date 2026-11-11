@@ -13,9 +13,12 @@ import pytest
 
 from _collection_tree import Folder, Leaf
 from _insomnia_export import (
+    CREDENTIAL_TEMPLATE,
     SubEnvironment,
+    authentication,
     dotted_keys,
     export_document,
+    request_resource,
     stable_id,
 )
 
@@ -139,3 +142,30 @@ class TestDottedKeys:
 
     def test_dotted_keys_ignores_dots_in_values(self) -> None:
         assert dotted_keys({"url": "https://xcore.test/sdmx"}) == []
+
+
+class TestAuthentication:
+    def test_api_key_is_insomnias_api_key_auth_on_the_x_api_key_header(self) -> None:
+        # Insomnia 13.4.0 sends apikey + addTo header as the header key: value.
+        assert authentication("api_key") == {
+            "type": "apikey",
+            "disabled": False,
+            "key": "x-api-key",
+            "value": CREDENTIAL_TEMPLATE,
+            "addTo": "header",
+        }
+
+    def test_bearer_is_kept_for_the_d62_evidence(self) -> None:
+        assert authentication("bearer")["type"] == "bearer"
+
+    def test_no_mode_is_no_authentication(self) -> None:
+        assert authentication(None) == {}
+
+    def test_an_unknown_mode_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="unknown auth 'basic'"):
+            authentication("basic")
+
+    def test_request_resource_carries_the_mode_s_authentication(self) -> None:
+        leaf = Leaf("w", "", {**READ, "method": "POST", "auth": "api_key"}, "", "f")
+        resource = request_resource(leaf, parent_id="p", sort_key=0, environment={})
+        assert resource["authentication"] == authentication("api_key")

@@ -10,6 +10,10 @@ Every body is the deliberately unstorable id-less codelist the probes send, so
 nothing can be stored whatever the service does with a request. The tests
 assert what ``docs/api/openapi.yaml`` documents today, which is mostly failure
 (D-62, D-63, D-64): when one starts failing, the service changed.
+
+``XCORE_TOKEN`` holds the xcore API key. The service reads it from an
+``x-api-key`` header (2026-11-11); the D-62 test sends it as a bearer token on
+purpose, because that scheme is answered ``500``.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ from _probe_manifest import expand, load_manifest
 from _sandbox import check_write
 from tests.fixtures.fxtr_openapi import PUBLISH_DIR, QA_BASE_URL
 
-#: Where the token comes from, as for the probe runner.
+#: Where the API key comes from, as for the probe runner.
 CREDENTIAL_ENV: str = "XCORE_TOKEN"
 
 #: The agency every write targets: probes.yaml's, so the runner and these tests
@@ -58,7 +62,13 @@ pytestmark = [
 ]
 
 
-def _credential() -> dict[str, str]:
+def _api_key() -> dict[str, str]:
+    """The key as the service reads it."""
+    return {"x-api-key": os.environ[CREDENTIAL_ENV]}
+
+
+def _bearer() -> dict[str, str]:
+    """The key in a scheme the service does not use (D-62)."""
     return {"Authorization": f"Bearer {os.environ[CREDENTIAL_ENV]}"}
 
 
@@ -75,7 +85,7 @@ def _write(
         method: The HTTP method.
         path: The path relative to the server URL.
         body: The request body, if any.
-        headers: Extra headers, e.g. from :func:`_credential`.
+        headers: Extra headers, e.g. from :func:`_api_key`.
 
     Returns:
         The response.
@@ -107,17 +117,57 @@ class TestAuthentication:
         assert response.status_code == 401
 
     def test_a_bearer_token_currently_fails_with_500(self) -> None:
-        # D-62: when this starts failing, re-run slice 1 and update the spec.
+        # D-62: the valid key, sent in a scheme the service does not use. When
+        # this starts failing, re-run slice 1 and update the spec.
         response = _write(
             "POST",
             "/structure",
             body=UNSTORABLE_BODY,
-            headers={**SUBMIT_HEADERS, **_credential()},
+            headers={**SUBMIT_HEADERS, **_bearer()},
         )
         assert response.status_code == 500
+
+    def test_the_api_key_is_accepted_on_a_submit(self) -> None:
+        # With the key as x-api-key the submit gets past authentication: a
+        # body problem (400), not 401 or the D-62 500.
+        response = _write(
+            "POST",
+            "/structure",
+            body=UNSTORABLE_BODY,
+            headers={**SUBMIT_HEADERS, **_api_key()},
+        )
+        assert response.status_code not in (401, 500)
 
     def test_delete_is_blocked_at_the_gateway(self) -> None:
         # D-63
         response = _write("DELETE", ABSENT)
         assert response.status_code == 403
         assert response.headers["content-type"].startswith("text/html")
+
+    def test_delete_is_blocked_at_the_gateway_with_the_api_key_too(self) -> None:
+        # D-63, re-checked with the service's own scheme on 2026-11-11.
+        response = _write("DELETE", ABSENT, headers=_api_key())
+        assert response.headers["content-type"].startswith("text/html")
+
+
+class TestSubmitMediaTypes:
+    def test_a_submit_labelled_application_json_is_read(self) -> None:
+        # submitStructures' documented 400 for an invalid body that was read.
+        response = _write(
+            "POST",
+            "/structure",
+            body=UNSTORABLE_BODY,
+            headers={"Content-Type": "application/json", **_api_key()},
+        )
+        assert response.json() == {"message": "id cannot be null"}
+
+    def test_a_submit_labelled_with_its_sdmx_media_type_is_not_read(self) -> None:
+        # D-65: when this starts failing, the service reads the SDMX media
+        # type; switch the workflows back to it and retire D-65.
+        response = _write(
+            "POST",
+            "/structure",
+            body=UNSTORABLE_BODY,
+            headers={**SUBMIT_HEADERS, **_api_key()},
+        )
+        assert response.json() == {"message": "Wrong empty message"}

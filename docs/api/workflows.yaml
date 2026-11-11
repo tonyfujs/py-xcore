@@ -36,15 +36,17 @@
 # every xcore instance shares. `environments` holds one Insomnia sub-environment
 # per instance, in the order of Insomnia's environment menu. Each one holds
 # exactly `base_url` ("" when unknown), plus an optional `color` (#rrggbb). The
-# builder adds an empty `token` to each, so switching instance switches token.
+# builder adds an empty `token` to each, so switching instance switches API key.
 # `active_environment` is the one Insomnia selects on import, and the one the
 # curl lines in descriptions target.
 #
-# Writes: every write needs `auth: bearer`, and every read must have no auth and
-# no Authorization header (a bearer header on a read is a 500, D-62). Every
+# Writes: every write needs `auth: api_key`, which sends the user's API key as
+# the `x-api-key` header, how xcore authenticates. Every read must carry no
+# credential: reads are anonymous, and a bearer header is a 500 (D-62). Every
 # write must name the sandbox agency and nothing else -- the build runs each one
 # through scripts/_sandbox.py with its path and body expanded, and refuses to
-# build otherwise. Bodies live
+# build otherwise. The SDMX-JSON bodies are labelled `application/json`: under
+# their SDMX media type the service does not read them (D-65). Bodies live
 # in docs/api/examples/publish/, where tests/test_openapi_contract.py also
 # validates the JSON ones against the SDMX-JSON 2.0.0 schema.
 #
@@ -64,8 +66,8 @@ description: |
 
   Choose the xcore instance from the environment menu: DEV, QA or PROD. QA is
   selected on import. Each one holds its own service root (`base_url`) and its
-  own API token (`token`), so every request goes to the instance you chose,
-  with that instance's token. Paste each token into its environment (Manage
+  own API key (`token`), so every request goes to the instance you chose, with
+  that instance's key. Paste each key into its environment (Manage
   Environments). What the instances share, the dataflow and the sandbox, is in
   the Base Environment; an instance's environment can override it.
 
@@ -77,16 +79,26 @@ description: |
   Pick the dataflow for folders 1-3 with the `flow_agency`, `flow_id` and
   `flow_version` variables (default TN1 / MILLED_RICE / 1.0). The tests read
   those variables when they run, so changing them retargets the requests and
-  the tests alike. Folders 1-3 need no token, and should pass today.
+  the tests alike. Folders 1-3 need no key, and should pass today.
 
   Folders 4 and 5 write, and only ever to the sandbox agency: the `sandbox`
-  variable, PYXCORE_TEST. They need your bearer token in the `token` variable.
-  Never commit it, and never share an exported environment that holds it.
+  variable, PYXCORE_TEST. They need your xcore API key in the `token`
+  variable, which every write sends as the `x-api-key` header (Auth tab: API
+  Key). Never commit it, and never share an exported environment that holds
+  it. Do not send it as a bearer token: the service answers any
+  `Authorization: Bearer` header with 500 (D-62).
 
-  On today's service, folders 4 and 5 FAIL, by design. Any bearer token is
-  answered 500 (D-62), and the gateway blocks PUT and DELETE under /structure
-  with 403 (D-63). Their tests assert what SDMX-REST v2.0.0 requires, so they
-  turn green when those are fixed. See docs/api/DEVIATIONS.md.
+  The SDMX-JSON bodies are labelled `application/json`, the only label the
+  service reads: under SDMX-JSON's own media type the body is ignored and the
+  answer is 400 "Wrong empty message" (D-65, 2026-11-11).
+
+  On today's QA service, folders 4 and 5 cannot finish. A create is read and
+  can succeed, but the gateway answers every PUT and DELETE under /structure
+  with 403, with the key too (D-63, 2026-11-11). So nothing a create stores
+  can be replaced or deleted again: after one run, the folder's artefacts stay
+  in the sandbox, and its step 0 fails on every later run until D-63 is fixed.
+  The tests assert what SDMX-REST v2.0.0 requires, so they turn green once
+  D-63 is fixed. See docs/api/DEVIATIONS.md.
 
   The curl command in each request's description targets QA, and reads the
   body from its committed file, where {sandbox} still has to be replaced by
@@ -249,7 +261,7 @@ workflows:
 
   # ------------------------------------------------------------------ 4 ---
   - id: WF-4
-    title: Update a codelist (sandbox, needs a token)
+    title: Update a codelist (sandbox, needs the API key)
     summary: |
       Create a codelist in the sandbox, then update it both ways SDMX-REST
       v2.0.0 offers, read it back after each change, and delete it. It is
@@ -261,16 +273,18 @@ workflows:
       3. `POST /structure/codelist` with `isPartial: true` adds D and leaves the
          other codes as they are.
 
-      EXPECTED TO FAIL TODAY. Every POST with a token is answered 500 (D-62),
-      and the gateway answers every PUT and DELETE under /structure with 403
-      (D-63). So the create, both updates and the delete fail, and so do the
-      read-backs, because nothing was stored. Steps 0 and 8 pass, since there
-      is nothing there. The tests assert what SDMX-REST v2.0.0 requires; they
-      turn green when D-62 and D-63 are fixed.
+      CANNOT FINISH TODAY, AND LEAVES THE CODELIST BEHIND. The create and
+      the partial update are labelled `application/json`, the only label the
+      service reads (D-65), so they can succeed. But the gateway answers the
+      PUT and the DELETE with 403, with the key too (D-63, 2026-11-11): the
+      full replace fails, and nothing can delete WF_CODELIST afterwards. On
+      the next run step 0 finds it and fails, and so does the create. The
+      tests assert what SDMX-REST v2.0.0 requires; they turn green once D-63
+      is fixed.
 
-      Run the folder in order. If step 0 fails, a previous run left the
-      codelist behind. Run steps 7 and 8 first; on QA, `make api-probe-cleanup`
-      also removes it (it sweeps QA only).
+      Run the folder in order. Once D-63 is fixed, a failing step 0 means a
+      previous run left the codelist behind: run steps 7 and 8 first (on QA,
+      `make api-probe-cleanup` also removes it; it sweeps QA only).
     steps:
       - name: precondition — the codelist does not exist yet
         path: /structure/codelist/{sandbox}/WF_CODELIST/1.0.0-draft
@@ -282,11 +296,11 @@ workflows:
       - name: create the codelist with codes A and B
         path: /structure
         method: POST
-        auth: bearer
+        auth: api_key
         body: workflow-codelist-create-sdmx-json-2.0.0.json
         headers:
-          Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"
-        expect: 201 with a SubmitStructureResponse (SDMX-REST v2.0.0); today 500 (D-62)
+          Content-Type: application/json
+        expect: 201 with a SubmitStructureResponse (SDMX-REST v2.0.0); labelled application/json because the service reads no other label (D-65)
         checks:
           - basis: normative
             rule: 201, the codelist is created
@@ -307,10 +321,10 @@ workflows:
       - name: replace it in full — rename A, add C
         path: /structure/codelist/{sandbox}/WF_CODELIST/1.0.0-draft
         method: PUT
-        auth: bearer
+        auth: api_key
         body: workflow-codelist-replace-sdmx-json-2.0.0.json
         headers:
-          Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"
+          Content-Type: application/json
         expect: 200 with a SubmitStructureResponse (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
         checks:
           - basis: normative
@@ -332,11 +346,11 @@ workflows:
       - name: add D with a partial update (isPartial)
         path: /structure/codelist
         method: POST
-        auth: bearer
+        auth: api_key
         body: workflow-codelist-partial-sdmx-json-2.0.0.json
         headers:
-          Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"
-        expect: 200 with a SubmitStructureResponse (SDMX-REST v2.0.0, partial item-scheme update); today 500 (D-62)
+          Content-Type: application/json
+        expect: 200 with a SubmitStructureResponse (SDMX-REST v2.0.0, partial item-scheme update); labelled application/json (D-65)
         checks:
           - basis: normative
             rule: 200, the partial update is applied
@@ -357,7 +371,7 @@ workflows:
       - name: delete the codelist
         path: /structure/codelist/{sandbox}/WF_CODELIST/1.0.0-draft
         method: DELETE
-        auth: bearer
+        auth: api_key
         expect: 200 with a SubmitStructureResponse (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
         checks:
           - basis: normative
@@ -373,7 +387,7 @@ workflows:
 
   # ------------------------------------------------------------------ 5 ---
   - id: WF-5
-    title: Update a dataset (sandbox, needs a token, unverified guess)
+    title: Update a dataset (sandbox, needs the API key, unverified guess)
     summary: |
       Create a minimal dataflow in the sandbox, load two observations, update
       them, read the data back after each change, then delete the data and
@@ -394,11 +408,15 @@ workflows:
       already exists, so step 4's test cannot tell them apart and does not
       claim to.
 
-      EXPECTED TO FAIL TODAY, like folder 4. The POSTs get 500 (D-62) and the
-      DELETEs get 403 (D-63). Run the folder in order. If a run stops
-      part-way, run steps 8-11 to delete what it left. On QA,
-      `make api-probe-cleanup` does the same (it sweeps QA only), once D-62
-      and D-63 allow it.
+      CANNOT FINISH TODAY, AND LEAVES ITS STRUCTURES BEHIND, like folder 4.
+      The structures create is labelled `application/json` (D-65) and can
+      succeed, but the DELETEs get the gateway's 403, with the key too (D-63,
+      2026-11-11), so the four structures stay in the sandbox. The data writes
+      have never been sent with the key; they are labelled SDMX-CSV, and are
+      likely not read either (D-65 suggests the service reads only
+      `application/json`). Once D-63 is fixed: run the folder in order, and if
+      a run stops part-way, run steps 8-11 to delete what it left. On QA,
+      `make api-probe-cleanup` does the same (it sweeps QA only).
     steps:
       - name: precondition — the dataflow does not exist yet
         path: /structure/dataflow/{sandbox}/DF_WF/1.0.0-draft
@@ -410,11 +428,11 @@ workflows:
       - name: create the codelist, concept scheme, DSD and dataflow
         path: /structure
         method: POST
-        auth: bearer
+        auth: api_key
         body: workflow-dataset-structures-sdmx-json-2.0.0.json
         headers:
-          Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"
-        expect: 201 with a SubmitStructureResponse (SDMX-REST v2.0.0); today 500 (D-62)
+          Content-Type: application/json
+        expect: 201 with a SubmitStructureResponse (SDMX-REST v2.0.0); labelled application/json because the service reads no other label (D-65)
         checks:
           - basis: normative
             rule: 201, the four structures are created
@@ -422,11 +440,11 @@ workflows:
       - name: load two observations (ACTION A)
         path: /data/dataflow/{sandbox}/DF_WF/1.0.0-draft
         method: POST
-        auth: bearer
+        auth: api_key
         body: workflow-dataset-append-sdmx-csv-2.0.0.csv
         headers:
           Content-Type: "application/vnd.sdmx.data+csv; version=2.0.0"
-        expect: a 2xx (no SDMX rule exists for data writes); today 500 (D-62)
+        expect: a 2xx (no SDMX rule exists for data writes); not yet sent with the API key
         checks:
           - basis: none
             rule: the load is accepted (2xx)
@@ -449,11 +467,11 @@ workflows:
       - name: update — replace X/2020 (ACTION R), append X/2021 (ACTION A)
         path: /data/dataflow/{sandbox}/DF_WF/1.0.0-draft
         method: POST
-        auth: bearer
+        auth: api_key
         body: workflow-dataset-replace-sdmx-csv-2.0.0.csv
         headers:
           Content-Type: "application/vnd.sdmx.data+csv; version=2.0.0"
-        expect: a 2xx (no SDMX rule exists for data writes); today 500 (D-62)
+        expect: a 2xx (no SDMX rule exists for data writes); not yet sent with the API key
         checks:
           - basis: none
             rule: the update is accepted (2xx)
@@ -477,11 +495,11 @@ workflows:
       - name: delete all of the dataflow's data (ACTION D)
         path: /data/dataflow/{sandbox}/DF_WF/1.0.0-draft
         method: POST
-        auth: bearer
+        auth: api_key
         body: workflow-dataset-delete-sdmx-csv-2.0.0.csv
         headers:
           Content-Type: "application/vnd.sdmx.data+csv; version=2.0.0"
-        expect: a 2xx (no SDMX rule exists for data writes); today 500 (D-62)
+        expect: a 2xx (no SDMX rule exists for data writes); not yet sent with the API key
         checks:
           - basis: none
             rule: the delete is accepted (2xx)
@@ -498,7 +516,7 @@ workflows:
       - name: delete the dataflow
         path: /structure/dataflow/{sandbox}/DF_WF/1.0.0-draft
         method: DELETE
-        auth: bearer
+        auth: api_key
         expect: 200 (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
         checks:
           - basis: normative
@@ -507,7 +525,7 @@ workflows:
       - name: delete the DSD
         path: /structure/datastructure/{sandbox}/DSD_WF/1.0.0-draft
         method: DELETE
-        auth: bearer
+        auth: api_key
         expect: 200 (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
         checks:
           - basis: normative
@@ -516,7 +534,7 @@ workflows:
       - name: delete the codelist
         path: /structure/codelist/{sandbox}/CL_WF_AREA/1.0.0-draft
         method: DELETE
-        auth: bearer
+        auth: api_key
         expect: 200 (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
         checks:
           - basis: normative
@@ -525,7 +543,7 @@ workflows:
       - name: delete the concept scheme
         path: /structure/conceptscheme/{sandbox}/CS_WF/1.0.0-draft
         method: DELETE
-        auth: bearer
+        auth: api_key
         expect: 200 (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
         checks:
           - basis: normative

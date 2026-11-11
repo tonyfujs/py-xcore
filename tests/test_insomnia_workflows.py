@@ -278,18 +278,20 @@ class TestRequestSettings:
     def test_every_write_sends_the_token_template(
         self, builder: ModuleType, requests: list[dict[str, Any]]
     ) -> None:
-        bearer = {
-            "type": "bearer",
-            "token": "{{ _.token }}",
-            "prefix": "",
+        # The service reads its key from x-api-key (2026-11-11).
+        api_key = {
+            "type": "apikey",
             "disabled": False,
+            "key": "x-api-key",
+            "value": "{{ _.token }}",
+            "addTo": "header",
         }
-        assert all(r["authentication"] == bearer for r in _writes(requests))
+        assert all(r["authentication"] == api_key for r in _writes(requests))
 
     def test_no_read_carries_authentication(
         self, requests: list[dict[str, Any]]
     ) -> None:
-        # A bearer header on a read is a 500 (D-62).
+        # Reads are anonymous; a bearer header on one is a 500 (D-62).
         assert all(r["authentication"] == {} for r in _reads(requests))
 
     def test_every_request_carries_a_test(self, requests: list[dict[str, Any]]) -> None:
