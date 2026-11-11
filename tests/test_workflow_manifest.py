@@ -82,6 +82,11 @@ MUTATIONS: list[tuple[str, Callable[[dict[str, Any]], None], str]] = [
         f"{READ_WHERE}: a read must not carry auth",
     ),
     (
+        "read with a literal Authorization header",
+        lambda m: read_step(m).update(headers={"authorization": "Bearer x"}),
+        f"{READ_WHERE}: a read must not carry auth or an Authorization header",
+    ),
+    (
         "check without a rule",
         lambda m: read_step(m).update(checks=[{"basis": "none", "status": 200}]),
         f"{READ_WHERE} / check 0: missing 'rule'",

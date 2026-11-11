@@ -39,6 +39,7 @@ from _probe_manifest import (
     Response,
     block_problems,
     body_text,
+    carries_authorization,
     evaluate,
     expand,
     is_write,
@@ -146,15 +147,19 @@ def _placeholder_problems(
 
 
 def _auth_rule_problems(where: str, step: dict[str, Any]) -> list[str]:
-    """Writes need the token; reads must not carry it.
+    """Writes need the token; reads must not send any ``Authorization`` header.
 
     Any bearer header on a read makes the service answer ``500`` (D-62), so a
-    read with ``auth`` would fail for a reason unrelated to the workflow.
+    read with ``auth``, or with a literal ``Authorization`` header, would fail
+    for a reason unrelated to the workflow.
     """
     if is_write(step) and step.get("auth") != "bearer":
         return [f"{where}: a write needs auth: bearer"]
-    if not is_write(step) and step.get("auth") is not None:
-        return [f"{where}: a read must not carry auth (a bearer read is a 500, D-62)"]
+    if not is_write(step) and carries_authorization(step):
+        return [
+            f"{where}: a read must not carry auth or an Authorization header "
+            "(a bearer read is a 500, D-62)"
+        ]
     return []
 
 

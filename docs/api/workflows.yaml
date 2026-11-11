@@ -32,8 +32,8 @@
 # Placeholders may appear in `path` and in body files, never in `query`: the
 # collection sends query values verbatim.
 #
-# Writes: every write needs `auth: bearer`, and every read must have no auth (a
-# bearer header on a read is a 500, D-62). Every write must name the sandbox
+# Writes: every write needs `auth: bearer`, and every read must have no auth and
+# no Authorization header (a bearer header on a read is a 500, D-62). Every write must name the sandbox
 # agency and nothing else -- the build runs each one through scripts/_sandbox.py
 # with its path and body expanded, and refuses to build otherwise. Bodies live
 # in docs/api/examples/publish/, where tests/test_openapi_contract.py also
