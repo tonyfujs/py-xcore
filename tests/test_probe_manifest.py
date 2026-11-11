@@ -36,7 +36,9 @@ from _probe_manifest import (
     observation_count,
     query_for,
     request_body,
+    request_problems,
     resolve_path,
+    sandbox_problems,
     scaffold_problems,
     schema_for,
     status_text,
@@ -637,3 +639,55 @@ class TestBodyNeedsContentType:
             "content-type": "application/vnd.sdmx.structure+xml;version=3.0.0"
         }
         assert manifest_problems(manifest, publish_dir) == []
+
+
+def _codelist_put() -> dict[str, Any]:
+    return dict(write_manifest()["probes"][0]["requests"][0])
+
+
+class TestRequestProblems:
+    def test_request_problems_accepts_a_sandbox_write(self, publish_dir: Path) -> None:
+        assert request_problems("w", _codelist_put(), ENVIRONMENT, publish_dir) == []
+
+    def test_request_problems_accepts_a_plain_read(self, publish_dir: Path) -> None:
+        read = {"name": "r", "path": "/structure/dataflow"}
+        assert request_problems("r", read, ENVIRONMENT, publish_dir) == []
+
+    @pytest.mark.parametrize(
+        ("change", "problem"),
+        [
+            ({"method": "put"}, "w: unknown method 'put'"),
+            ({"auth": "Bearer"}, "w: unknown auth 'Bearer'"),
+            ({"headers": {}}, "w: a body needs a Content-Type header"),
+            (
+                {"path": "/structure/codelist/TN1/PROBE_CL/1.0.0-draft"},
+                "w: PUT /structure/codelist/TN1/PROBE_CL/1.0.0-draft: targets "
+                "['TN1'], outside the sandbox agency 'PYXCORE_TEST'",
+            ),
+        ],
+    )
+    def test_request_problems_reports_each_broken_rule(
+        self, publish_dir: Path, change: dict[str, Any], problem: str
+    ) -> None:
+        entry = {**_codelist_put(), **change}
+        assert problem in request_problems("w", entry, ENVIRONMENT, publish_dir)
+
+
+class TestSandboxProblems:
+    def test_sandbox_problems_accepts_the_sandbox(self) -> None:
+        assert sandbox_problems({"environment": {"sandbox": "PYXCORE_TEST"}}) == []
+
+    @pytest.mark.parametrize(
+        ("environment", "problem"),
+        [
+            ({}, "environment: defines no sandbox agency"),
+            (
+                {"sandbox": "tn1"},
+                "environment: the sandbox 'tn1' is a protected agency",
+            ),
+        ],
+    )
+    def test_sandbox_problems_reports_an_unusable_sandbox(
+        self, environment: dict[str, str], problem: str
+    ) -> None:
+        assert sandbox_problems({"environment": environment}) == [problem]

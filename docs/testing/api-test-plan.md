@@ -24,7 +24,7 @@ refers to its entries by id (`D-nn`) throughout.
 | Command | What it does | Network |
 |---|---|---|
 | `make api-probe` | Runs every request in `probes.yaml` through curl, evaluates both lanes, the integrity checks and schema validation, and writes `reports/xcore-api-results-<date>.json` and the developer report `reports/xcore-api-issues-<date>.md` (~4 min, ~200 requests) | yes |
-| `make insomnia` / `make postman` | Regenerate the two request collections from `probes.yaml`; each request carries its conformance test | no |
+| `make insomnia` / `make postman` | Regenerate the two request collections from `probes.yaml`, each request carrying its conformance test; `make insomnia` also builds the basic-workflows collection from `workflows.yaml` | no |
 | `make contract` | The pytest live lane (`tests/test_openapi_contract.py`) | yes |
 | `make check` | Offline: lint, mypy, OpenAPI validation, and the tests that keep `probes.yaml`, the register and both collections in step | no |
 
@@ -159,6 +159,20 @@ The multi-request checks live in `scripts/_probe_invariants.py` and run in
   test scripts, `protocolProfileBehavior.disableUrlEncoding` on every request.
 - Both use one script body: `api` is `pm` in Postman and `insomnia` in
   Insomnia, which share the chai-based `test`/`expect` surface.
+- **Basic workflows** (`docs/api/insomnia/py-xcore-workflows.insomnia_v4.json`,
+  from `docs/api/workflows.yaml`) is a second Insomnia collection, with one
+  folder per user journey:
+  - list the dataflows;
+  - fetch one with `references=all`;
+  - fetch its data;
+  - update a codelist (create, `PUT`, `isPartial` `POST`, delete);
+  - update a dataset (an SDMX-CSV 2.0.0 guess at the unprobed data-write path).
+
+  Its tests read the chosen dataflow from the environment at run time. Each
+  write carries a pre-request script that refuses to send it outside the
+  sandbox. The two write folders fail on today's service (`D-62`, `D-63`).
+  `tests/test_workflow_manifest.py` holds the read checks against the captured
+  responses in `docs/api/examples/`.
 - **Not yet confirmed:** the Inso CLI headless path, and whether it is blocked
   on managed Windows machines (`CLAUDE.md` avoids `.exe` launchers). The
   desktop runners and `make api-probe` do not need it.

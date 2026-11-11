@@ -55,7 +55,8 @@ commands, and update the `Makefile` rather than inventing new invocations.
 - `make api-probe-cleanup` — delete anything write probes left under the
   sandbox agency (needs `XCORE_TOKEN`)
 - `make insomnia` / `make postman` — regenerate the request collections in
-  `docs/api/insomnia/` and `docs/api/postman/` from `probes.yaml` (then
+  `docs/api/insomnia/` and `docs/api/postman/` from `probes.yaml`; `make insomnia`
+  also builds the basic-workflows collection from `docs/api/workflows.yaml` (then
   `make api-manifest`)
 - `make docs` / `make docs-preview` — build / live-preview the *client* docs site
 - `make api-site` / `make api-site-preview` — build / preview the *API* site
@@ -110,6 +111,8 @@ docs/api/           — as-built description of the upstream xcore SDMX API,
 ├── DEVIATIONS.md   — 61 numbered deviations from SDMX 3.0, with evidence
 ├── examples/       — response payloads captured verbatim from the QA service
 ├── schemas/        — vendored normative SDMX-JSON 2.0.0 schemas (the baseline)
+├── probes.yaml     — every deviation probe; source of the deviation collections
+├── workflows.yaml  — five basic workflows; source of the workflows collection
 ├── index.qmd       — Swagger UI console; deviations.qmd renders the register
 ├── _profile.py     — per-environment profiling (server, title, banner, links)
 ├── _render.py      — page construction; every decision the .qmd files make
@@ -123,7 +126,9 @@ docs/testing/       — test plans: the upstream API (conformance + drift lanes)
                       reports/ holds the dated issue reports `make api-probe` writes
 
 scripts/            — developer CLIs: the probe runner (run_api_probes.py), the
-                      Insomnia/Postman builders, and their shared _probe_*.py modules
+                      Insomnia/Postman builders, and their shared modules
+                      (_probe_*.py, _collection_tree.py, _insomnia_export.py,
+                      _workflow_manifest.py)
 docs/roadmap.md     — proposal: from client to analyst-level workflows, gap by gap
 
 docs/openapi/, docs/sdmx-api/, docs/sdmx-json/

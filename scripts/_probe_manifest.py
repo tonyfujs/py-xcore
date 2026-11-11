@@ -983,6 +983,44 @@ def _write_problems(
     return []
 
 
+def sandbox_problems(manifest: dict[str, Any]) -> list[str]:
+    """Describe what is wrong with a manifest's sandbox agency.
+
+    Args:
+        manifest: A parsed manifest with an ``environment`` block: probes.yaml,
+            or docs/api/workflows.yaml.
+
+    Returns:
+        Human-readable problems; empty when the sandbox may be written to.
+    """
+    return _sandbox_problems(manifest)
+
+
+def request_problems(
+    where: str, entry: dict[str, Any], environment: dict[str, str], root: Path
+) -> list[str]:
+    """Describe every safety rule one request breaks, before it is sent.
+
+    The rules are the ones :func:`manifest_problems` applies to a probe's
+    request: a known method in upper case, a body only on a write and always
+    with a ``Content-Type``, a known ``auth`` value, and the sandbox guard on
+    every write, with its path and body expanded exactly as they will be sent.
+
+    Args:
+        where: A label for messages, e.g. ``WF-4 / create the codelist``.
+        entry: A request entry with ``path`` and optional ``method``, ``body``,
+            ``auth`` and ``headers``.
+        environment: The manifest's environment block.
+        root: The folder body files live in.
+
+    Returns:
+        Human-readable problems; empty when the request is safe to send.
+    """
+    problems = _method_problems(where, str(entry.get("method", "GET")), entry)
+    problems += _auth_problems(where, entry)
+    return problems + _write_problems(where, entry, environment, root)
+
+
 def _entry_problems(
     where: str, kind: str, entry: Any, environment: dict[str, str], root: Path
 ) -> list[str]:

@@ -1,0 +1,3 @@
+STRUCTURE,STRUCTURE_ID,ACTION,REF_AREA,TIME_PERIOD,OBS_VALUE
+dataflow,{sandbox}:DF_WF(1.0.0-draft),R,X,2020,10
+dataflow,{sandbox}:DF_WF(1.0.0-draft),A,X,2021,3

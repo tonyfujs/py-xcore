@@ -9,13 +9,14 @@ endpoint. This directory is that documentation, reconstructed by probing.
 | [`openapi.yaml`](./openapi.yaml) | OpenAPI 3.1 description of what the service **actually does** |
 | [`DEVIATIONS.md`](./DEVIATIONS.md) | Numbered deviations from SDMX 3.0, with evidence and severity |
 | [`examples/`](./examples/) | Response payloads captured verbatim from the live service |
-| [`examples/publish/`](./examples/publish/) | Request bodies the write probes send, and write-side responses captured verbatim (`*-response.*`) |
+| [`examples/publish/`](./examples/publish/) | Request bodies the write probes and workflows send (`workflow-*` for the latter), and write-side responses captured verbatim (`*-response.*`) |
 | [`schemas/`](./schemas/) | Vendored normative SDMX-JSON **2.0.0** schemas — the baseline |
 | `index.qmd`, `deviations.qmd`, `_quarto.yml` | The published site — see *Published documentation* |
 | `_profile.py`, `_render.py` | What the published pages are built from |
 | `_sri.py`, `cdn.json` | The pinned Swagger UI build and its integrity digests |
 | [`probes.yaml`](./probes.yaml) | Every probe request, what it shows today and what SDMX requires — the source of the collections and of `make api-probe` |
-| [`insomnia/`](./insomnia/), [`postman/`](./postman/) | Generated request collections, one test per request (`make insomnia`, `make postman`) |
+| [`workflows.yaml`](./workflows.yaml) | Five basic workflows (list dataflows, a dataflow with its references, its data, a codelist update, a dataset update) and what a working service returns at each step — the source of the workflows collection |
+| [`insomnia/`](./insomnia/), [`postman/`](./postman/) | Generated request collections, one test per request (`make insomnia`, `make postman`): the deviation register's, and in `insomnia/` also the basic workflows' |
 | `manifest.json`, `requirements.txt`, `.python-version` | Posit Connect deployment config |
 
 ## Start here
@@ -230,7 +231,7 @@ types, and no benefit to a client that consumes nine artefact types.
 make openapi     # openapi-spec-validator + oas_lint.py, offline
 make test        # includes example-vs-schema conformance, offline
 make contract    # replays every documented request against the live QA service
-make insomnia    # regenerates insomnia/ from probes.yaml + DEVIATIONS.md, offline
+make insomnia    # regenerates insomnia/ from probes.yaml + DEVIATIONS.md and workflows.yaml, offline
 ```
 
 `make openapi` is wired into `make check`, so CI covers it. `make contract` is

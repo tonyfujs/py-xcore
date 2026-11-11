@@ -384,7 +384,7 @@ class TestBuilderErrorPaths:
 
     def test_undefined_placeholder_is_reported(self, builder: ModuleType) -> None:
         with pytest.raises(ValueError, match="which the environment block"):
-            builder._expand("/data/dataflow/{nope}", {"flow": "TN1/X/1.0"})
+            builder.to_template("/data/dataflow/{nope}", {"flow": "TN1/X/1.0"})
 
     def test_known_placeholder_expands(self, builder: ModuleType) -> None:
-        assert builder._expand("/d/{flow}", {"flow": "x"}) == "/d/{{ _.flow }}"
+        assert builder.to_template("/d/{flow}", {"flow": "x"}) == "/d/{{ _.flow }}"

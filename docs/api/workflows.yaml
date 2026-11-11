@@ -1,0 +1,505 @@
+# Five basic workflows against the xcore SDMX service, as executable checks.
+#
+#   scripts/build_insomnia_workflows.py -> docs/api/insomnia/py-xcore-workflows.insomnia_v4.json
+#
+# probes.yaml documents what is broken, one deviation at a time. This manifest
+# walks what a user does -- list the dataflows, fetch one with everything it
+# references, fetch its data, update a codelist, update a dataset -- and
+# asserts what a working service returns at each step.
+# tests/test_insomnia_workflows.py fails if the committed collection is stale,
+# or if anything here breaks a rule of scripts/_workflow_manifest.py.
+#
+# Step keys: the request keys of probes.yaml (name, path, query, method, body,
+# auth, headers), plus
+#   expect   required, one line: what a working service returns.
+#   checks   required, a list of blocks. Each block becomes ONE Insomnia test
+#            named by its `rule`, and asserts every predicate it holds.
+#            `basis` is normative | extension | recommended | none, as in
+#            probes.yaml: whether SDMX (or HTTP) requires it, or it is a check
+#            on this workflow's own fixture.
+#
+# Predicates: the shared vocabulary of probes.yaml (status, content_type,
+# json_path, observations, message_matches, ...), plus three workflow ones:
+#   json_some     [{path, match: {field: value}}] -- some element of the array
+#                 at `path` has every field equal to its value.
+#   includes_dsd  true -- the DSD named by data.dataflows[0].structure is in
+#                 data.dataStructures.
+#   csv_some      [{column: value}] -- for each mapping, some SDMX-CSV row has
+#                 those values (numbers compared as numbers).
+# {name} placeholders in their values are read from the Insomnia environment
+# WHEN THE TEST RUNS, so editing flow_id in Insomnia retargets the tests too.
+#
+# Placeholders may appear in `path` and in body files, never in `query`: the
+# collection sends query values verbatim.
+#
+# Writes: every write needs `auth: bearer`, and every read must have no auth (a
+# bearer header on a read is a 500, D-62). Every write must name the sandbox
+# agency and nothing else -- the build runs each one through scripts/_sandbox.py
+# with its path and body expanded, and refuses to build otherwise. Bodies live
+# in docs/api/examples/publish/, where tests/test_openapi_contract.py also
+# validates the JSON ones against the SDMX-JSON 2.0.0 schema.
+#
+# WARNING: the collection disables URL encoding on every request (D-04).
+
+title: py-xcore — xcore SDMX basic workflows
+
+description: |
+  Five everyday workflows against the xcore SDMX service, one folder each. Run
+  each folder in order, top to bottom.
+
+  1. List all available dataflows.
+  2. Retrieve a dataflow with all its parents and descendants.
+  3. Retrieve the data of a dataflow.
+  4. Update a codelist.
+  5. Update a dataset.
+
+  Pick the dataflow for folders 1-3 with the `flow_agency`, `flow_id` and
+  `flow_version` variables (default TN1 / MILLED_RICE / 1.0). The tests read
+  those variables when they run, so changing them retargets the requests and
+  the tests alike. Folders 1-3 need no token, and should pass today.
+
+  Folders 4 and 5 write, and only ever to the sandbox agency: the `sandbox`
+  variable, PYXCORE_TEST. They need your bearer token in the `token` variable.
+  Never commit it, and never share an exported environment that holds it.
+  Every write refuses to send if `sandbox` is not set, is not a plain agency id,
+  or is a protected agency (TN1, WB.DEC, SDMX).
+
+  On today's service, folders 4 and 5 FAIL, by design. Any bearer token is
+  answered 500 (D-62), and the gateway blocks PUT and DELETE under /structure
+  with 403 (D-63). Their tests assert what SDMX-REST v2.0.0 requires, so they
+  turn green when those are fixed. See docs/api/DEVIATIONS.md.
+
+  The curl command in each request's description reads the body from its
+  committed file, where {sandbox} still has to be replaced by hand.
+
+  Do not turn URL encoding back on. Every request disables it on purpose: the
+  service validates path segments before percent-decoding (D-04).
+
+  Generated from docs/api/workflows.yaml by `make insomnia`. Edits here are
+  lost on the next build; change the manifest instead.
+
+environment:
+  base_url: https://idpms-qa.worldbank.org/disseminate/sdmx
+  # The dataflow folders 1-3 act on. Any of the three QA dataflows works:
+  # TN1/MILLED_RICE/1.0 (97 observations), WB.DEC/DF_WDI_LABOR/1.0 and
+  # WB.DEC/DF_WDI_POPULATION/1.0 (~3 M observations; folder 3 caps it).
+  flow_agency: TN1
+  flow_id: MILLED_RICE
+  flow_version: "1.0"
+  # The only agency folders 4 and 5 write to. It must equal probes.yaml's, so
+  # that `make api-probe-cleanup` sweeps whatever an interrupted run left.
+  sandbox: PYXCORE_TEST
+
+workflows:
+  # ------------------------------------------------------------------ 1 ---
+  - id: WF-1
+    title: List all available dataflows
+    summary: |
+      Every dataflow the service publishes, as stubs: agency, id, version and
+      name, without the rest of each definition. The last test checks that the
+      dataflow the next two folders use (the flow_agency, flow_id and
+      flow_version variables) is among them.
+
+      The stubs carry no URN, so the dataflow is matched on its three
+      identifying fields.
+    steps:
+      - name: list every dataflow
+        path: /structure/dataflow
+        query:
+          detail: allstubs
+        expect: 200, an SDMX-JSON structure message listing data.dataflows (three on QA, 2026-11)
+        checks:
+          - basis: normative
+            rule: 200 with an SDMX-JSON structure message
+            status: 200
+            content_type: application/vnd.sdmx.structure+json
+          - basis: normative
+            rule: at least one dataflow is listed, with its agency, id and version
+            json_path:
+              - {path: "data.dataflows[0].agencyID", exists: true}
+              - {path: "data.dataflows[0].id", exists: true}
+              - {path: "data.dataflows[0].version", exists: true}
+          - basis: none
+            rule: the chosen dataflow (flow_agency, flow_id, flow_version) is listed
+            json_some:
+              - path: data.dataflows
+                match: {agencyID: "{flow_agency}", id: "{flow_id}", version: "{flow_version}"}
+
+  # ------------------------------------------------------------------ 2 ---
+  - id: WF-2
+    title: Retrieve a dataflow with all its parents and descendants
+    summary: |
+      One request. `references=all` returns the dataflow, its parents and
+      siblings (the categorisation that files it, the constraints that
+      restrict it), and its descendants (the DSD, and the codelists and concept
+      schemes the DSD uses). SDMX-REST v2.0.0 defines it as parentsandsiblings
+      plus descendants. Verified correct on QA.
+
+      The DSD's id differs from the dataflow's on the WB.DEC dataflows
+      (DF_WDI_LABOR uses DS_WDI_LABOR), so the DSD test follows the URN the
+      dataflow names rather than assuming the id.
+
+      The constraints arrive as `contentConstraints`, the SDMX-JSON 1.0 name.
+      SDMX-JSON 2.0.0 calls them `dataConstraints` (D-40), so that test checks
+      what the service sends and is labelled `none`, not normative.
+    steps:
+      - name: the dataflow with references=all
+        path: /structure/dataflow/{flow_agency}/{flow_id}/{flow_version}
+        query:
+          references: all
+        expect: 200, the dataflow plus its DSD, codelists, concept schemes, categorisation and constraints (~90 KB for MILLED_RICE, ~1.2 MB for each WB.DEC dataflow)
+        checks:
+          - basis: normative
+            rule: 200 with an SDMX-JSON structure message
+            status: 200
+            content_type: application/vnd.sdmx.structure+json
+          - basis: normative
+            rule: the requested dataflow is returned
+            json_some:
+              - path: data.dataflows
+                match: {agencyID: "{flow_agency}", id: "{flow_id}", version: "{flow_version}"}
+          - basis: normative
+            rule: "descendant: the DSD the dataflow names is included"
+            includes_dsd: true
+          - basis: normative
+            rule: "descendants: the concept schemes the DSD uses are included"
+            json_path:
+              - {path: "data.conceptSchemes[0].id", exists: true}
+          - basis: none
+            rule: "descendants: codelists are included (every QA dataflow uses some)"
+            json_path:
+              - {path: "data.codelists[0].id", exists: true}
+          - basis: none
+            rule: "parent: the categorisation of the dataflow is included (every QA dataflow has one)"
+            json_path:
+              - {path: "data.categorisations[0].id", exists: true}
+          - basis: none
+            rule: "parents: its constraints are included, as contentConstraints (D-40)"
+            json_path:
+              - {path: "data.contentConstraints[0].id", exists: true}
+
+  # ------------------------------------------------------------------ 3 ---
+  - id: WF-3
+    title: Retrieve the data of a dataflow
+    summary: |
+      The dataflow's observations as SDMX-JSON, flat
+      (dimensionAtObservation=AllDimensions), with every attribute and measure.
+      This is the known-good `data-flat` request of the baseline.
+
+      `limit=1000` caps the response, so pointing this folder at
+      WB.DEC/DF_WDI_POPULATION (~3 M observations) stays safe. `limit` is
+      SDMX-REST 2.2 surface, and the service answers 206 when the cap
+      truncates. MILLED_RICE has 97 observations and comes back whole.
+    steps:
+      - name: the data, flat, capped at 1000 observations
+        path: /data/dataflow/{flow_agency}/{flow_id}/{flow_version}
+        query:
+          attributes: all
+          measures: all
+          dimensionAtObservation: AllDimensions
+          limit: "1000"
+        expect: 200 (206 when the cap truncates), SDMX-JSON data; 97 observations for MILLED_RICE
+        checks:
+          - basis: normative
+            rule: 200, or 206 when the cap truncates the result
+            status: [200, 206]
+          - basis: none
+            rule: the data message holds observations
+            observations: {min: 1}
+          - basis: none
+            rule: the data message names the requested dataflow
+            json_some:
+              - path: data.structures[0].links
+                match:
+                  rel: dataflow
+                  urn: "urn:sdmx:org.sdmx.infomodel.datastructure.Dataflow={flow_agency}:{flow_id}({flow_version})"
+
+  # ------------------------------------------------------------------ 4 ---
+  - id: WF-4
+    title: Update a codelist (sandbox, needs a token)
+    summary: |
+      Create a codelist in the sandbox, then update it both ways SDMX-REST
+      v2.0.0 offers, read it back after each change, and delete it. It is
+      PYXCORE_TEST:WF_CODELIST(1.0.0-draft), a draft version, so that it can
+      be deleted.
+
+      1. `POST /structure` creates it with codes A and B.
+      2. `PUT` replaces it in full. The new version renames A and adds C.
+      3. `POST /structure/codelist` with `isPartial: true` adds D and leaves the
+         other codes as they are.
+
+      EXPECTED TO FAIL TODAY. Every POST with a token is answered 500 (D-62),
+      and the gateway answers every PUT and DELETE under /structure with 403
+      (D-63). So the create, both updates and the delete fail, and so do the
+      read-backs, because nothing was stored. Steps 0 and 8 pass, since there
+      is nothing there. The tests assert what SDMX-REST v2.0.0 requires; they
+      turn green when D-62 and D-63 are fixed.
+
+      Run the folder in order. If step 0 fails, a previous run left the
+      codelist behind. Run steps 7 and 8, or `make api-probe-cleanup`, first.
+    steps:
+      - name: precondition — the codelist does not exist yet
+        path: /structure/codelist/{sandbox}/WF_CODELIST/1.0.0-draft
+        expect: 404 — nothing is left from an earlier run
+        checks:
+          - basis: normative
+            rule: 404, nothing left from an earlier run
+            status: 404
+      - name: create the codelist with codes A and B
+        path: /structure
+        method: POST
+        auth: bearer
+        body: workflow-codelist-create-sdmx-json-2.0.0.json
+        headers:
+          Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"
+        expect: 201 with a SubmitStructureResponse (SDMX-REST v2.0.0); today 500 (D-62)
+        checks:
+          - basis: normative
+            rule: 201, the codelist is created
+            status: 201
+      - name: read it back
+        path: /structure/codelist/{sandbox}/WF_CODELIST/1.0.0-draft
+        expect: 200, the codelist with codes A and B
+        checks:
+          - basis: normative
+            rule: 200, the codelist exists
+            status: 200
+          - basis: none
+            rule: it holds the two codes sent, A then B
+            json_path:
+              - {path: "data.codelists[0].codes", length: 2}
+              - {path: "data.codelists[0].codes[0].id", equals: A}
+              - {path: "data.codelists[0].codes[1].id", equals: B}
+      - name: replace it in full — rename A, add C
+        path: /structure/codelist/{sandbox}/WF_CODELIST/1.0.0-draft
+        method: PUT
+        auth: bearer
+        body: workflow-codelist-replace-sdmx-json-2.0.0.json
+        headers:
+          Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"
+        expect: 200 with a SubmitStructureResponse (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
+        checks:
+          - basis: normative
+            rule: 200, the codelist is replaced
+            status: 200
+      - name: read the replacement back
+        path: /structure/codelist/{sandbox}/WF_CODELIST/1.0.0-draft
+        expect: 200, codes A (renamed), B and C
+        checks:
+          - basis: normative
+            rule: 200, the codelist exists
+            status: 200
+          - basis: normative
+            rule: "a full replace: exactly the three codes sent, A renamed"
+            json_path:
+              - {path: "data.codelists[0].codes", length: 3}
+              - {path: "data.codelists[0].codes[0].name", equals: Alpha (replaced)}
+              - {path: "data.codelists[0].codes[2].id", equals: C}
+      - name: add D with a partial update (isPartial)
+        path: /structure/codelist
+        method: POST
+        auth: bearer
+        body: workflow-codelist-partial-sdmx-json-2.0.0.json
+        headers:
+          Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"
+        expect: 200 with a SubmitStructureResponse (SDMX-REST v2.0.0, partial item-scheme update); today 500 (D-62)
+        checks:
+          - basis: normative
+            rule: 200, the partial update is applied
+            status: 200
+      - name: read the partial update back
+        path: /structure/codelist/{sandbox}/WF_CODELIST/1.0.0-draft
+        expect: 200, codes A (still renamed), B, C and D
+        checks:
+          - basis: normative
+            rule: 200, the codelist exists
+            status: 200
+          - basis: normative
+            rule: "a partial update: D is appended and the other codes are kept"
+            json_path:
+              - {path: "data.codelists[0].codes", length: 4}
+              - {path: "data.codelists[0].codes[0].name", equals: Alpha (replaced)}
+              - {path: "data.codelists[0].codes[3].id", equals: D}
+      - name: delete the codelist
+        path: /structure/codelist/{sandbox}/WF_CODELIST/1.0.0-draft
+        method: DELETE
+        auth: bearer
+        expect: 200 with a SubmitStructureResponse (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
+        checks:
+          - basis: normative
+            rule: 200, the codelist is deleted
+            status: 200
+      - name: it is gone
+        path: /structure/codelist/{sandbox}/WF_CODELIST/1.0.0-draft
+        expect: '404'
+        checks:
+          - basis: normative
+            rule: 404, nothing is left behind
+            status: 404
+
+  # ------------------------------------------------------------------ 5 ---
+  - id: WF-5
+    title: Update a dataset (sandbox, needs a token, unverified guess)
+    summary: |
+      Create a minimal dataflow in the sandbox, load two observations, update
+      them, read the data back after each change, then delete the data and
+      every structure. The structures are codelist CL_WF_AREA (codes X and Y),
+      concept scheme CS_WF, DSD DSD_WF (REF_AREA by TIME_PERIOD, measure
+      OBS_VALUE) and dataflow DF_WF. All of them are PYXCORE_TEST, version
+      1.0.0-draft, and the fixture references nothing outside the sandbox.
+
+      THE DATA WRITES ARE A GUESS. SDMX-REST defines no data-write API, and
+      the service's data-load path has never been probed (docs/api/DEVIATIONS.md,
+      "Unverified surface"). These requests POST SDMX-CSV 2.0.0 to the
+      dataflow's data URL, and let the per-row ACTION column carry the
+      meaning: A appends, R replaces, D deletes. Replace this guess once the
+      write probes reach data loads. Their checks are labelled `none`: no SDMX
+      rule is being tested, only whether the workflow works.
+
+      SDMX-CSV 2.0.0 Append and Replace both overwrite an observation that
+      already exists, so step 4's test cannot tell them apart and does not
+      claim to.
+
+      EXPECTED TO FAIL TODAY, like folder 4. The POSTs get 500 (D-62) and the
+      DELETEs get 403 (D-63). Run the folder in order. If a run stops
+      part-way, `make api-probe-cleanup` deletes what it left, once D-62 and
+      D-63 allow it.
+    steps:
+      - name: precondition — the dataflow does not exist yet
+        path: /structure/dataflow/{sandbox}/DF_WF/1.0.0-draft
+        expect: 404 — nothing is left from an earlier run
+        checks:
+          - basis: normative
+            rule: 404, nothing left from an earlier run
+            status: 404
+      - name: create the codelist, concept scheme, DSD and dataflow
+        path: /structure
+        method: POST
+        auth: bearer
+        body: workflow-dataset-structures-sdmx-json-2.0.0.json
+        headers:
+          Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"
+        expect: 201 with a SubmitStructureResponse (SDMX-REST v2.0.0); today 500 (D-62)
+        checks:
+          - basis: normative
+            rule: 201, the four structures are created
+            status: 201
+      - name: load two observations (ACTION A)
+        path: /data/dataflow/{sandbox}/DF_WF/1.0.0-draft
+        method: POST
+        auth: bearer
+        body: workflow-dataset-append-sdmx-csv-2.0.0.csv
+        headers:
+          Content-Type: "application/vnd.sdmx.data+csv; version=2.0.0"
+        expect: a 2xx (no SDMX rule exists for data writes); today 500 (D-62)
+        checks:
+          - basis: none
+            rule: the load is accepted (2xx)
+            status: [200, 201, 202, 204, 207]
+      - name: read the data back
+        path: /data/dataflow/{sandbox}/DF_WF/1.0.0-draft
+        query:
+          format: csv
+        expect: 200, SDMX-CSV with X/2020 = 1 and Y/2020 = 2
+        checks:
+          - basis: normative
+            rule: 200, the dataflow has data
+            status: 200
+          - basis: none
+            rule: exactly the two observations loaded
+            observations: 2
+            csv_some:
+              - {REF_AREA: X, TIME_PERIOD: "2020", OBS_VALUE: "1"}
+              - {REF_AREA: Y, TIME_PERIOD: "2020", OBS_VALUE: "2"}
+      - name: update — replace X/2020 (ACTION R), append X/2021 (ACTION A)
+        path: /data/dataflow/{sandbox}/DF_WF/1.0.0-draft
+        method: POST
+        auth: bearer
+        body: workflow-dataset-replace-sdmx-csv-2.0.0.csv
+        headers:
+          Content-Type: "application/vnd.sdmx.data+csv; version=2.0.0"
+        expect: a 2xx (no SDMX rule exists for data writes); today 500 (D-62)
+        checks:
+          - basis: none
+            rule: the update is accepted (2xx)
+            status: [200, 201, 202, 204, 207]
+      - name: read the update back
+        path: /data/dataflow/{sandbox}/DF_WF/1.0.0-draft
+        query:
+          format: csv
+        expect: 200, SDMX-CSV with X/2020 = 10, X/2021 = 3 and Y/2020 = 2
+        checks:
+          - basis: normative
+            rule: 200, the dataflow has data
+            status: 200
+          - basis: none
+            rule: the update is visible, and Y/2020 is untouched
+            observations: 3
+            csv_some:
+              - {REF_AREA: X, TIME_PERIOD: "2020", OBS_VALUE: "10"}
+              - {REF_AREA: X, TIME_PERIOD: "2021", OBS_VALUE: "3"}
+              - {REF_AREA: Y, TIME_PERIOD: "2020", OBS_VALUE: "2"}
+      - name: delete all of the dataflow's data (ACTION D)
+        path: /data/dataflow/{sandbox}/DF_WF/1.0.0-draft
+        method: POST
+        auth: bearer
+        body: workflow-dataset-delete-sdmx-csv-2.0.0.csv
+        headers:
+          Content-Type: "application/vnd.sdmx.data+csv; version=2.0.0"
+        expect: a 2xx (no SDMX rule exists for data writes); today 500 (D-62)
+        checks:
+          - basis: none
+            rule: the delete is accepted (2xx)
+            status: [200, 201, 202, 204, 207]
+      - name: the data is gone
+        path: /data/dataflow/{sandbox}/DF_WF/1.0.0-draft
+        query:
+          format: csv
+        expect: no observations left (200 with an empty result, as the service answers an empty query today)
+        checks:
+          - basis: none
+            rule: no observations are left
+            observations: 0
+      - name: delete the dataflow
+        path: /structure/dataflow/{sandbox}/DF_WF/1.0.0-draft
+        method: DELETE
+        auth: bearer
+        expect: 200 (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
+        checks:
+          - basis: normative
+            rule: 200, the dataflow is deleted
+            status: 200
+      - name: delete the DSD
+        path: /structure/datastructure/{sandbox}/DSD_WF/1.0.0-draft
+        method: DELETE
+        auth: bearer
+        expect: 200 (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
+        checks:
+          - basis: normative
+            rule: 200, the DSD is deleted
+            status: 200
+      - name: delete the codelist
+        path: /structure/codelist/{sandbox}/CL_WF_AREA/1.0.0-draft
+        method: DELETE
+        auth: bearer
+        expect: 200 (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
+        checks:
+          - basis: normative
+            rule: 200, the codelist is deleted
+            status: 200
+      - name: delete the concept scheme
+        path: /structure/conceptscheme/{sandbox}/CS_WF/1.0.0-draft
+        method: DELETE
+        auth: bearer
+        expect: 200 (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
+        checks:
+          - basis: normative
+            rule: 200, the concept scheme is deleted
+            status: 200
+      - name: it is gone
+        path: /structure/dataflow/{sandbox}/DF_WF/1.0.0-draft
+        expect: '404'
+        checks:
+          - basis: normative
+            rule: 404, nothing is left behind
+            status: 404

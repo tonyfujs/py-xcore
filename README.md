@@ -94,6 +94,26 @@ wrong data under a `200` first.
 Run folder `0 — baseline` first. If those fail you cannot reach the service, and
 no other result in the collection means anything.
 
+### Walk the basic workflows
+
+Import `docs/api/insomnia/py-xcore-workflows.insomnia_v4.json` for five everyday
+workflows, one folder each, run top to bottom:
+
+1. list the dataflows;
+2. fetch one with its parents and descendants;
+3. fetch its data;
+4. update a codelist;
+5. update a dataset.
+
+The `flow_agency`, `flow_id` and `flow_version` variables pick the dataflow, and
+the tests read them when they run.
+
+Folders 1–3 need no token and pass today. Folders 4–5 write, only ever to the
+sandbox agency, and need your token in the `token` variable. They fail on today's
+service by design (`D-62`, `D-63`), and turn green when those are fixed. The data
+writes in folder 5 are a best guess, because SDMX-REST defines no data-write API.
+The source is [`docs/api/workflows.yaml`](docs/api/workflows.yaml).
+
 `make contract` asserts the same behaviours from Python, and also needs network.
 
 ## Development
