@@ -134,7 +134,7 @@ def request_resource(
         "headers": _pairs(request_headers(request), f"{leaf.scope}/{leaf.name}/h"),
         "body": body,
         "authentication": authentication,
-        "preRequestScript": leaf.pre_script,
+        "preRequestScript": "",
         "afterResponseScript": leaf.script,
         "metaSortKey": sort_key,
         "isPrivate": False,

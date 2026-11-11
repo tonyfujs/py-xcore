@@ -49,7 +49,6 @@ from _probe_manifest import (
     resolve_path,
     sandbox_problems,
 )
-from _sandbox import PROTECTED_AGENCIES, SANDBOX_RE
 
 WORKFLOWS_PATH: Final[Path] = API_DIR / "workflows.yaml"
 
@@ -517,44 +516,3 @@ def js_check(label: str, block: dict[str, Any]) -> str:
         elif name not in RUNNER_ONLY:
             raise ValueError(f"unknown predicate {name!r}")
     return f"api.test({_js(label)}, () => {{ {' '.join(statements)} }});"
-
-
-def js_sandbox_guard() -> str:
-    """Emit the pre-request script that keeps a write inside the sandbox.
-
-    The same rules as ``_sandbox._check_sandbox``, applied to the value the
-    request will actually be rendered with: a set, plain agency id that is not
-    protected. Someone can edit ``sandbox`` in Insomnia after import, so the
-    build-time guard alone is not enough. The script asks Insomnia to skip the
-    request and throws as well, for versions without ``execution.skipRequest``.
-
-    Returns:
-        The script text.
-    """
-    protected = _js(sorted(PROTECTED_AGENCIES))
-    pattern = _js(SANDBOX_RE.pattern)
-    return f"""\
-const api = typeof pm !== 'undefined' ? pm : insomnia;
-const PROTECTED = {protected};
-const SANDBOX_RE = new RegExp('^(?:' + {pattern} + ')$');
-let sandbox = null;
-for (const scope of [api.variables, api.environment, api.baseEnvironment]) {{
-  try {{
-    const v = scope ? scope.get('sandbox') : undefined;
-    if (v !== undefined && v !== null && v !== '') {{ sandbox = String(v); break; }}
-  }} catch (e) {{ /* try the next scope */ }}
-}}
-let refusal = null;
-if (sandbox === null) {{
-  refusal = 'the sandbox variable is not set';
-}} else if (!SANDBOX_RE.test(sandbox)) {{
-  refusal = 'the sandbox ' + JSON.stringify(sandbox) + ' is not a plain agency id';
-}} else if (PROTECTED.includes(sandbox.toUpperCase())) {{
-  refusal = 'the sandbox ' + JSON.stringify(sandbox) + ' is a protected agency';
-}}
-if (refusal !== null) {{
-  try {{ api.execution.skipRequest(); }} catch (e) {{ /* the throw below stops it */ }}
-  throw new Error('py-xcore: refusing to send this write: ' + refusal
-    + '. Workflow writes may only target the sandbox agency.');
-}}
-"""

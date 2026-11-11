@@ -132,9 +132,6 @@ class Leaf:
         script: The JavaScript test, or ``""`` for none.
         scope: Unique path for deriving stable ids.
         body: The request body as committed, placeholders unexpanded, or None.
-        pre_script: JavaScript run before the request is sent, or ``""``. The
-            deviation collections never set it; the workflow collection uses it
-            to refuse a write outside the sandbox.
     """
 
     name: str
@@ -143,7 +140,6 @@ class Leaf:
     script: str
     scope: str
     body: str | None = None
-    pre_script: str = ""
 
 
 @dataclass

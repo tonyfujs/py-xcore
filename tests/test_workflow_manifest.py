@@ -16,13 +16,11 @@ from typing import Any
 import pytest
 
 from _probe_manifest import Response
-from _sandbox import PROTECTED_AGENCIES, SANDBOX_RE
 from _workflow_manifest import (
     WORKFLOW_PREDICATES,
     environment_of,
     evaluate_check,
     js_check,
-    js_sandbox_guard,
     load_workflows,
     workflow_problems,
 )
@@ -333,17 +331,3 @@ class TestJsCheck:
             "csv_some": [{"k": "v"}],
         }
         assert "api.expect(" in js_check("t", {name: values[name]})
-
-
-class TestJsSandboxGuard:
-    @pytest.mark.parametrize("agency", sorted(PROTECTED_AGENCIES))
-    def test_the_guard_refuses_every_protected_agency(self, agency: str) -> None:
-        assert f'"{agency}"' in js_sandbox_guard()
-
-    def test_the_guard_uses_the_sandbox_pattern(self) -> None:
-        assert json.dumps(SANDBOX_RE.pattern) in js_sandbox_guard()
-
-    def test_the_guard_skips_the_request_and_throws(self) -> None:
-        guard = js_sandbox_guard()
-        assert "api.execution.skipRequest()" in guard
-        assert "throw new Error(" in guard

@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from _collection_tree import Folder, Leaf
-from _insomnia_export import dotted_keys, export_document, request_resource, stable_id
+from _insomnia_export import dotted_keys, export_document, stable_id
 
 READ: dict[str, Any] = {"name": "list", "path": "/structure/dataflow"}
 
@@ -56,18 +56,6 @@ class TestExportDocument:
     def test_folders_and_requests_follow_in_order(self) -> None:
         types = [r["_type"] for r in _export("one")["resources"]]
         assert types == ["workspace", "environment", "request_group", "request"]
-
-
-class TestRequestResource:
-    def test_request_resource_emits_the_pre_request_script(self) -> None:
-        leaf = Leaf("w", "", READ, "", "f", pre_script="throw new Error('no');")
-        resource = request_resource(leaf, parent_id="p", sort_key=0, environment={})
-        assert resource["preRequestScript"] == "throw new Error('no');"
-
-    def test_a_leaf_without_one_has_an_empty_pre_request_script(self) -> None:
-        leaf = Leaf("r", "", READ, "", "f")
-        resource = request_resource(leaf, parent_id="p", sort_key=0, environment={})
-        assert resource["preRequestScript"] == ""
 
 
 class TestDottedKeys:

@@ -66,8 +66,6 @@ description: |
   Folders 4 and 5 write, and only ever to the sandbox agency: the `sandbox`
   variable, PYXCORE_TEST. They need your bearer token in the `token` variable.
   Never commit it, and never share an exported environment that holds it.
-  Every write refuses to send if `sandbox` is not set, is not a plain agency id,
-  or is a protected agency (TN1, WB.DEC, SDMX).
 
   On today's service, folders 4 and 5 FAIL, by design. Any bearer token is
   answered 500 (D-62), and the gateway blocks PUT and DELETE under /structure

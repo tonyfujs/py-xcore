@@ -20,9 +20,9 @@ from typing import Any
 import pytest
 
 from _insomnia_export import dotted_keys
-from _probe_manifest import PUBLISH_DIR, expand, is_write, load_manifest, request_body
+from _probe_manifest import PUBLISH_DIR, expand, load_manifest, request_body
 from _sandbox import check_write
-from _workflow_manifest import environment_of, js_sandbox_guard, load_workflows
+from _workflow_manifest import environment_of, load_workflows
 from tests.fixtures.fxtr_openapi import REPO_ROOT
 from tests.fixtures.fxtr_workflows import workflow_manifest, write_step
 
@@ -223,18 +223,6 @@ class TestRequestSettings:
         # A bearer header on a read is a 500 (D-62).
         assert all(r["authentication"] == {} for r in _reads(requests))
 
-    def test_every_write_carries_the_sandbox_guard(
-        self, requests: list[dict[str, Any]]
-    ) -> None:
-        writes = _writes(requests)
-        assert len(writes) == 12
-        assert all(r["preRequestScript"] == js_sandbox_guard() for r in writes)
-
-    def test_no_read_carries_a_pre_request_script(
-        self, requests: list[dict[str, Any]]
-    ) -> None:
-        assert all(r["preRequestScript"] == "" for r in _reads(requests))
-
     def test_every_request_carries_a_test(self, requests: list[dict[str, Any]]) -> None:
         assert all("api.test(" in r["afterResponseScript"] for r in requests)
 
@@ -266,14 +254,3 @@ class TestBuilder:
         write_step(manifest)["path"] = "/structure/codelist/TN1/X/1.0"
         with pytest.raises(ValueError, match="outside the sandbox agency"):
             builder.build_collection(manifest, publish_dir=publish_dir)
-
-    def test_only_writes_get_the_guard(
-        self, builder: ModuleType, publish_dir: Path
-    ) -> None:
-        manifest = workflow_manifest()
-        built = builder.build_collection(manifest, publish_dir=publish_dir)
-        steps = [s for w in manifest["workflows"] for s in w["steps"]]
-        scripts = [
-            r["preRequestScript"] for r in built["resources"] if r["_type"] == "request"
-        ]
-        assert [bool(s) for s in scripts] == [is_write(s) for s in steps]

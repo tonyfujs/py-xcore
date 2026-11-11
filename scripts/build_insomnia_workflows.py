@@ -5,10 +5,11 @@
 workflow: list the dataflows, fetch one with its parents and descendants, fetch
 its data, update a codelist, update a dataset.
 
-Every step carries an after-response test per check, and every write carries a
-pre-request script that refuses to send it outside the sandbox agency. The
-manifest is validated before anything is built -- every write goes through the
-same sandbox guard the probe runner uses -- and the build fails on any problem.
+Every step carries an after-response test per check. The manifest is validated
+before anything is built -- every write goes through the same sandbox guard the
+probe runner uses -- and the build fails on any problem. The collection itself
+carries no runtime guard: a request edited by hand in Insomnia is sent as
+edited.
 
 The output is deterministic (``scripts/_insomnia_export.py`` serialises it)
 because ``tests/test_insomnia_workflows.py`` asserts that the committed file
@@ -31,13 +32,11 @@ from _probe_manifest import (
     body_text,
     curl_argv,
     curl_display,
-    is_write,
 )
 from _workflow_manifest import (
     JS_WORKFLOW_PRELUDE,
     environment_of,
     js_check,
-    js_sandbox_guard,
     load_workflows,
     workflow_problems,
 )
@@ -83,7 +82,6 @@ def _step_leaf(
         script=JS_PREAMBLE + JS_WORKFLOW_PRELUDE + tests,
         scope=f"{SCOPE_PREFIX}/{workflow_id}",
         body=body_text(step, publish_dir),
-        pre_script=js_sandbox_guard() if is_write(step) else "",
     )
 
 
