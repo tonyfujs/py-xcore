@@ -112,9 +112,9 @@ Pick the xcore instance from Insomnia's environment menu: **DEV**, **QA** (selec
 on import) or **PROD**. Each holds its own root URL (`base_url`) and API token
 (`token`), so the same request goes to whichever instance you pick, with that
 instance's token. PROD's URL is committed empty, because it is not known yet:
-every request refuses to send there until you paste it into the PROD environment.
-Writes are off on PROD (`allow_writes` is `no`). The `flow_agency`, `flow_id` and
-`flow_version` variables pick the dataflow. They are shared in the Base
+paste it into the PROD environment. The collection has no runtime guard, so with
+PROD selected every request goes to PROD, writes included. The `flow_agency`,
+`flow_id` and `flow_version` variables pick the dataflow. They are shared in the Base
 Environment, and the tests read them when they run.
 
 Folders 1–3 need no token and pass today on QA and DEV. Folders 4–5 write, only

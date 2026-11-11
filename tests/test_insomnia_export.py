@@ -16,7 +16,6 @@ from _insomnia_export import (
     SubEnvironment,
     dotted_keys,
     export_document,
-    request_resource,
     stable_id,
 )
 
@@ -124,18 +123,6 @@ class TestSubEnvironments:
         twice = (*INSTANCES, SubEnvironment("QA", {}))
         with pytest.raises(ValueError, match=r"names used twice: \['QA'\]"):
             _export("one", twice)
-
-
-class TestRequestResource:
-    def test_request_resource_emits_the_pre_request_script(self) -> None:
-        leaf = Leaf("w", "", READ, "", "f", pre_script="throw new Error('no');")
-        resource = request_resource(leaf, parent_id="p", sort_key=0, environment={})
-        assert resource["preRequestScript"] == "throw new Error('no');"
-
-    def test_a_leaf_without_one_has_an_empty_pre_request_script(self) -> None:
-        leaf = Leaf("r", "", READ, "", "f")
-        resource = request_resource(leaf, parent_id="p", sort_key=0, environment={})
-        assert resource["preRequestScript"] == ""
 
 
 class TestDottedKeys:

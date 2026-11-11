@@ -35,16 +35,16 @@
 # Environments: `environment` is Insomnia's Base Environment, the variables
 # every xcore instance shares. `environments` holds one Insomnia sub-environment
 # per instance, in the order of Insomnia's environment menu. Each one holds
-# exactly `base_url` ("" when unknown: every request then refuses to send) and
-# `allow_writes` ("yes" or "no": the guard refuses every write on "no"), plus
-# an optional `color` (#rrggbb). The builder adds an empty `token` to each, so
-# switching instance switches token. `active_environment` is the one Insomnia
-# selects on import, and the one the curl lines in descriptions target.
+# exactly `base_url` ("" when unknown), plus an optional `color` (#rrggbb). The
+# builder adds an empty `token` to each, so switching instance switches token.
+# `active_environment` is the one Insomnia selects on import, and the one the
+# curl lines in descriptions target.
 #
-# Writes: every write needs `auth: bearer`, and every read must have no auth (a
-# bearer header on a read is a 500, D-62). Every write must name the sandbox
-# agency and nothing else -- the build runs each one through scripts/_sandbox.py
-# with its path and body expanded, and refuses to build otherwise. Bodies live
+# Writes: every write needs `auth: bearer`, and every read must have no auth and
+# no Authorization header (a bearer header on a read is a 500, D-62). Every
+# write must name the sandbox agency and nothing else -- the build runs each one
+# through scripts/_sandbox.py with its path and body expanded, and refuses to
+# build otherwise. Bodies live
 # in docs/api/examples/publish/, where tests/test_openapi_contract.py also
 # validates the JSON ones against the SDMX-JSON 2.0.0 schema.
 #
@@ -69,10 +69,10 @@ description: |
   Environments). What the instances share, the dataflow and the sandbox, is in
   the Base Environment; an instance's environment can override it.
 
-  PROD's `base_url` is committed empty, because its address is not known yet.
-  Until you paste it into the PROD environment, every request refuses to send
-  there. Writes are off on PROD (`allow_writes` is "no"), so folders 4 and 5
-  refuse to send even then. Set it to "yes" only on purpose.
+  PROD's `base_url` is committed empty, because its address is not known yet:
+  paste it into the PROD environment. The collection carries no runtime guard,
+  so with PROD selected every request goes to PROD, the writes of folders 4
+  and 5 included.
 
   Pick the dataflow for folders 1-3 with the `flow_agency`, `flow_id` and
   `flow_version` variables (default TN1 / MILLED_RICE / 1.0). The tests read
@@ -82,8 +82,6 @@ description: |
   Folders 4 and 5 write, and only ever to the sandbox agency: the `sandbox`
   variable, PYXCORE_TEST. They need your bearer token in the `token` variable.
   Never commit it, and never share an exported environment that holds it.
-  Every write refuses to send if `sandbox` is not set, is not a plain agency id,
-  or is a protected agency (TN1, WB.DEC, SDMX).
 
   On today's service, folders 4 and 5 FAIL, by design. Any bearer token is
   answered 500 (D-62), and the gateway blocks PUT and DELETE under /structure
@@ -117,15 +115,12 @@ environments:
   DEV:
     # Answered GET /structure/dataflow?detail=allstubs on 2026-11-11.
     base_url: https://idpms-dev.worldbank.org/disseminate/sdmx
-    allow_writes: "yes"
   QA:
     base_url: https://idpms-qa.worldbank.org/disseminate/sdmx
-    allow_writes: "yes"
   PROD:
     # Not known yet: idpms, idpms-prod and idpms-prd under worldbank.org did
-    # not resolve on 2026-11-11. Empty, so every request refuses to send.
+    # not resolve on 2026-11-11.
     base_url: ""
-    allow_writes: "no"
     color: "#d32f2f"
 
 workflows:

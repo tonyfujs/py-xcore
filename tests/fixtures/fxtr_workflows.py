@@ -1,9 +1,8 @@
 """A minimal workflow manifest for the workflow builder's offline tests.
 
 One read workflow and one write workflow, shaped like ``docs/api/workflows.yaml``,
-and two instances: QA, where writes are on, and PROD, whose URL is not known and
-where writes are off. The write sends the codelist body the ``publish_dir``
-fixture provides.
+and two instances: QA, and PROD, whose URL is not known. The write sends the
+codelist body the ``publish_dir`` fixture provides.
 """
 
 from __future__ import annotations
@@ -27,8 +26,8 @@ ACTIVE_INSTANCE: str = "QA"
 
 #: One environment per instance, in menu order.
 WORKFLOW_INSTANCES: dict[str, dict[str, str]] = {
-    "QA": {"base_url": ENVIRONMENT["base_url"], "allow_writes": "yes"},
-    "PROD": {"base_url": "", "allow_writes": "no", "color": "#d32f2f"},
+    "QA": {"base_url": ENVIRONMENT["base_url"]},
+    "PROD": {"base_url": "", "color": "#d32f2f"},
 }
 
 #: The ``Content-Type`` of the fixture codelist body.

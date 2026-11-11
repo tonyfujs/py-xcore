@@ -16,7 +16,6 @@ from typing import Any
 import pytest
 
 from _probe_manifest import Response
-from _sandbox import PROTECTED_AGENCIES, SANDBOX_RE
 from _workflow_manifest import (
     WORKFLOW_PREDICATES,
     build_environment,
@@ -25,7 +24,6 @@ from _workflow_manifest import (
     environments_of,
     evaluate_check,
     js_check,
-    js_request_guard,
     load_workflows,
     workflow_problems,
 )
@@ -90,6 +88,11 @@ MUTATIONS: list[tuple[str, Callable[[dict[str, Any]], None], str]] = [
         "read with the token",
         lambda m: read_step(m).update(auth="bearer"),
         f"{READ_WHERE}: a read must not carry auth",
+    ),
+    (
+        "read with a literal Authorization header",
+        lambda m: read_step(m).update(headers={"authorization": "Bearer x"}),
+        f"{READ_WHERE}: a read must not carry auth or an Authorization header",
     ),
     (
         "check without a rule",
@@ -162,14 +165,9 @@ MUTATIONS: list[tuple[str, Callable[[dict[str, Any]], None], str]] = [
         "environments / QA: never commit a token",
     ),
     (
-        "bare yes for allow_writes",
-        lambda m: _qa(m).update(allow_writes=True),
-        'environments / QA: allow_writes must be "yes" or "no"',
-    ),
-    (
-        "missing allow_writes",
-        lambda m: _qa(m).pop("allow_writes"),
-        "environments / QA: missing 'allow_writes'",
+        "missing base_url",
+        lambda m: _qa(m).pop("base_url"),
+        "environments / QA: missing 'base_url'",
     ),
     (
         "base_url with a trailing slash",
@@ -401,32 +399,6 @@ class TestJsCheck:
             "csv_some": [{"k": "v"}],
         }
         assert "api.expect(" in js_check("t", {name: values[name]})
-
-
-class TestJsRequestGuard:
-    @pytest.mark.parametrize("write", [False, True])
-    def test_every_guard_requires_a_base_url(self, write: bool) -> None:
-        assert "setting('base_url') === null" in js_request_guard(write=write)
-
-    @pytest.mark.parametrize("write", [False, True])
-    def test_every_guard_skips_the_request_and_throws(self, write: bool) -> None:
-        guard = js_request_guard(write=write)
-        assert "api.execution.skipRequest()" in guard
-        assert "throw new Error(" in guard
-
-    @pytest.mark.parametrize("rule", ["allow_writes", "sandbox"])
-    def test_the_read_guard_applies_no_write_rule(self, rule: str) -> None:
-        assert rule not in js_request_guard(write=False)
-
-    def test_the_write_guard_requires_allow_writes_to_be_yes(self) -> None:
-        assert "setting('allow_writes') !== 'yes'" in js_request_guard(write=True)
-
-    @pytest.mark.parametrize("agency", sorted(PROTECTED_AGENCIES))
-    def test_the_write_guard_refuses_every_protected_agency(self, agency: str) -> None:
-        assert f'"{agency}"' in js_request_guard(write=True)
-
-    def test_the_write_guard_uses_the_sandbox_pattern(self) -> None:
-        assert json.dumps(SANDBOX_RE.pattern) in js_request_guard(write=True)
 
 
 class TestEnvironments:

@@ -40,6 +40,7 @@ from _probe_manifest import (
     Response,
     block_problems,
     body_text,
+    carries_authorization,
     evaluate,
     expand,
     is_write,
@@ -49,7 +50,6 @@ from _probe_manifest import (
     resolve_path,
     sandbox_problems,
 )
-from _sandbox import PROTECTED_AGENCIES, SANDBOX_RE
 
 WORKFLOWS_PATH: Final[Path] = API_DIR / "workflows.yaml"
 
@@ -68,9 +68,9 @@ TOP_KEYS: Final[frozenset[str]] = frozenset(
     }
 )
 
-#: The variables every instance's environment must hold, in the order Insomnia
-#: shows them. The builder adds an empty ``token`` after ``base_url``.
-INSTANCE_VARIABLES: Final[tuple[str, ...]] = ("base_url", "allow_writes")
+#: The variables every instance's environment must hold. The builder adds an
+#: empty ``token`` after ``base_url``.
+INSTANCE_VARIABLES: Final[tuple[str, ...]] = ("base_url",)
 
 #: Everything an instance's environment may hold: ``color`` is shown next to the
 #: environment's name in Insomnia, and is not a variable.
@@ -81,15 +81,12 @@ PER_INSTANCE: Final[frozenset[str]] = frozenset(
     {*INSTANCE_VARIABLES, CREDENTIAL_VARIABLE}
 )
 
-#: The only values ``allow_writes`` takes; the guard refuses a write unless it
-#: is exactly ``yes``.
-ALLOW_WRITES: Final[frozenset[str]] = frozenset({"yes", "no"})
-
 #: A ``base_url`` other than ``""``: https, and no trailing slash, because every
 #: path starts with one.
 BASE_URL_RE: Final[re.Pattern[str]] = re.compile(r"https://\S*[^\s/]")
 
 COLOR_RE: Final[re.Pattern[str]] = re.compile(r"#[0-9a-fA-F]{6}")
+
 WORKFLOW_KEYS: Final[frozenset[str]] = frozenset({"id", "title", "summary", "steps"})
 STEP_KEYS: Final[frozenset[str]] = frozenset(
     {"name", "path", "query", "method", "body", "auth", "headers", "expect", "checks"}
@@ -238,15 +235,19 @@ def _placeholder_problems(
 
 
 def _auth_rule_problems(where: str, step: dict[str, Any]) -> list[str]:
-    """Writes need the token; reads must not carry it.
+    """Writes need the token; reads must not send any ``Authorization`` header.
 
     Any bearer header on a read makes the service answer ``500`` (D-62), so a
-    read with ``auth`` would fail for a reason unrelated to the workflow.
+    read with ``auth``, or with a literal ``Authorization`` header, would fail
+    for a reason unrelated to the workflow.
     """
     if is_write(step) and step.get("auth") != "bearer":
         return [f"{where}: a write needs auth: bearer"]
-    if not is_write(step) and step.get("auth") is not None:
-        return [f"{where}: a read must not carry auth (a bearer read is a 500, D-62)"]
+    if not is_write(step) and carries_authorization(step):
+        return [
+            f"{where}: a read must not carry auth or an Authorization header "
+            "(a bearer read is a 500, D-62)"
+        ]
     return []
 
 
@@ -388,11 +389,6 @@ def _instance_problems(name: str, values: Any) -> list[str]:
     problems += [
         f"{where}: missing {key!r}" for key in INSTANCE_VARIABLES if key not in values
     ]
-    if "allow_writes" in values and values["allow_writes"] not in ALLOW_WRITES:
-        problems.append(
-            f'{where}: allow_writes must be "yes" or "no", quoted (YAML reads a '
-            f"bare yes as true), not {values['allow_writes']!r}"
-        )
     url = values.get("base_url", "")
     if not isinstance(url, str) or (url and not BASE_URL_RE.fullmatch(url)):
         problems.append(
@@ -677,77 +673,3 @@ def js_check(label: str, block: dict[str, Any]) -> str:
         elif name not in RUNNER_ONLY:
             raise ValueError(f"unknown predicate {name!r}")
     return f"api.test({_js(label)}, () => {{ {' '.join(statements)} }});"
-
-
-#: ``setting`` resolves a variable as the request will be rendered with it, and
-#: is ``null`` when unset or empty.
-_JS_GUARD_LOOKUP: Final[str] = """\
-const api = typeof pm !== 'undefined' ? pm : insomnia;
-const setting = (n) => {
-  for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
-    try {
-      const v = scope ? scope.get(n) : undefined;
-      if (v !== undefined && v !== null && v !== '') return String(v);
-    } catch (e) { /* try the next scope */ }
-  }
-  return null;
-};
-let refusal = null;
-"""
-
-#: Every request's rule. An instance whose URL is not known is committed with
-#: ``base_url: ""``, which would otherwise send ``/structure/...`` to no host.
-_JS_GUARD_BASE_URL: Final[str] = r"""if (setting('base_url') === null) {
-  refusal = 'the active environment sets no base_url. Choose DEV, QA or PROD '
-    + 'from the environment menu, or paste the instance URL into its environment';
-}"""
-
-#: A write's rules, as ``else if`` branches of the base_url rule.
-_JS_GUARD_WRITE: Final[str] = r""" else if (setting('allow_writes') !== 'yes') {
-  refusal = 'writes are off in the active environment (allow_writes is '
-    + JSON.stringify(setting('allow_writes')) + ', not "yes")';
-} else if (setting('sandbox') === null) {
-  refusal = 'the sandbox variable is not set';
-} else if (!SANDBOX_RE.test(setting('sandbox'))) {
-  refusal = 'the sandbox ' + JSON.stringify(setting('sandbox'))
-    + ' is not a plain agency id';
-} else if (PROTECTED.includes(setting('sandbox').toUpperCase())) {
-  refusal = 'the sandbox ' + JSON.stringify(setting('sandbox'))
-    + ' is a protected agency';
-}
-"""
-
-_JS_GUARD_TAIL: Final[str] = r"""if (refusal !== null) {
-  try { api.execution.skipRequest(); } catch (e) { /* the throw below stops it */ }
-  throw new Error('py-xcore: refusing to send this request: ' + refusal + '.');
-}
-"""
-
-
-def js_request_guard(*, write: bool) -> str:
-    """Emit the pre-request script that refuses a request it must not send.
-
-    Every request needs a ``base_url`` in the active environment. A write also
-    needs ``allow_writes`` to be exactly ``yes``, so an instance committed with
-    ``no`` (PROD) refuses every write, and a sandbox that passes the rules of
-    ``_sandbox._check_sandbox``: set, a plain agency id, not protected. Each
-    rule is applied to the value the request will be rendered with, because
-    any variable can be edited in Insomnia after import; the build-time checks
-    alone are not enough. The script asks Insomnia to skip the request and
-    throws as well, for versions without ``execution.skipRequest``.
-
-    Args:
-        write: Whether the request is a write, which adds the write rules.
-
-    Returns:
-        The script text.
-    """
-    if not write:
-        return _JS_GUARD_LOOKUP + _JS_GUARD_BASE_URL + "\n" + _JS_GUARD_TAIL
-    constants = (
-        f"const PROTECTED = {_js(sorted(PROTECTED_AGENCIES))};\n"
-        f"const SANDBOX_RE = new RegExp('^(?:' + {_js(SANDBOX_RE.pattern)} + ')$');\n"
-    )
-    return (
-        constants + _JS_GUARD_LOOKUP + _JS_GUARD_BASE_URL + _JS_GUARD_WRITE
-    ) + _JS_GUARD_TAIL

@@ -20,14 +20,9 @@ from typing import Any
 import pytest
 
 from _insomnia_export import dotted_keys
-from _probe_manifest import PUBLISH_DIR, expand, is_write, load_manifest, request_body
+from _probe_manifest import PUBLISH_DIR, expand, load_manifest, request_body
 from _sandbox import check_write
-from _workflow_manifest import (
-    environment_of,
-    environments_of,
-    js_request_guard,
-    load_workflows,
-)
+from _workflow_manifest import environment_of, environments_of, load_workflows
 from tests.fixtures.fxtr_openapi import REPO_ROOT
 from tests.fixtures.fxtr_workflows import workflow_manifest, write_step
 
@@ -160,35 +155,22 @@ class TestInstances:
         # Insomnia 13.4.0 selects the first sub-environment of an imported file.
         assert instances[0]["name"] == "QA"
 
-    @pytest.mark.parametrize("variable", ["base_url", "token", "allow_writes"])
+    @pytest.mark.parametrize("variable", ["base_url", "token"])
     def test_the_base_environment_holds_nothing_per_instance(
         self, base_environment: dict[str, Any], variable: str
     ) -> None:
         assert variable not in base_environment["data"]
 
     @pytest.mark.parametrize("instance", ["DEV", "QA", "PROD"])
-    def test_every_instance_holds_its_own_url_token_and_write_switch(
+    def test_every_instance_holds_its_own_url_and_token(
         self, instances: list[dict[str, Any]], instance: str
     ) -> None:
-        assert list(_instance(instances, instance)) == [
-            "base_url",
-            "token",
-            "allow_writes",
-        ]
-
-    @pytest.mark.parametrize(
-        ("instance", "allowed"), [("DEV", "yes"), ("QA", "yes"), ("PROD", "no")]
-    )
-    def test_writes_are_off_on_prod_only(
-        self, instances: list[dict[str, Any]], instance: str, allowed: str
-    ) -> None:
-        assert _instance(instances, instance)["allow_writes"] == allowed
+        assert list(_instance(instances, instance)) == ["base_url", "token"]
 
     def test_prod_has_no_url_until_one_is_known(
         self, instances: list[dict[str, Any]]
     ) -> None:
-        # Nothing resolved for PROD on 2026-11-11; the guard refuses every
-        # request while base_url is empty.
+        # Nothing resolved for PROD on 2026-11-11.
         assert _instance(instances, "PROD")["base_url"] == ""
 
     def test_prod_is_coloured(self, instances: list[dict[str, Any]]) -> None:
@@ -310,22 +292,6 @@ class TestRequestSettings:
         # A bearer header on a read is a 500 (D-62).
         assert all(r["authentication"] == {} for r in _reads(requests))
 
-    def test_every_write_carries_the_write_guard(
-        self, requests: list[dict[str, Any]]
-    ) -> None:
-        writes = _writes(requests)
-        assert len(writes) == 12
-        guard = js_request_guard(write=True)
-        assert all(r["preRequestScript"] == guard for r in writes)
-
-    def test_every_read_carries_the_read_guard(
-        self, requests: list[dict[str, Any]]
-    ) -> None:
-        # PROD's base_url is committed empty: the guard keeps a read from
-        # being sent to no host at all.
-        guard = js_request_guard(write=False)
-        assert all(r["preRequestScript"] == guard for r in _reads(requests))
-
     def test_every_request_carries_a_test(self, requests: list[dict[str, Any]]) -> None:
         assert all("api.test(" in r["afterResponseScript"] for r in requests)
 
@@ -359,27 +325,11 @@ class TestBuilder:
         with pytest.raises(ValueError, match="outside the sandbox agency"):
             builder.build_collection(manifest, publish_dir=publish_dir)
 
-    def test_only_writes_get_the_write_guard(
-        self, builder: ModuleType, publish_dir: Path
-    ) -> None:
-        manifest = workflow_manifest()
-        built = builder.build_collection(manifest, publish_dir=publish_dir)
-        steps = [s for w in manifest["workflows"] for s in w["steps"]]
-        scripts = [
-            r["preRequestScript"] for r in built["resources"] if r["_type"] == "request"
-        ]
-        write_guard = js_request_guard(write=True)
-        assert [s == write_guard for s in scripts] == [is_write(s) for s in steps]
-
     def test_sub_environments_put_an_empty_token_after_the_url(
         self, builder: ModuleType
     ) -> None:
         qa = builder.sub_environments(workflow_manifest())[0]
-        assert qa.data == {
-            "base_url": "https://xcore.test/sdmx",
-            "token": "",
-            "allow_writes": "yes",
-        }
+        assert qa.data == {"base_url": "https://xcore.test/sdmx", "token": ""}
 
     def test_sub_environments_carry_the_colour(self, builder: ModuleType) -> None:
         colours = [e.color for e in builder.sub_environments(workflow_manifest())]
@@ -389,6 +339,6 @@ class TestBuilder:
         self, builder: ModuleType, publish_dir: Path
     ) -> None:
         manifest = workflow_manifest()
-        manifest["environments"]["QA"]["allow_writes"] = True
-        with pytest.raises(ValueError, match='allow_writes must be "yes" or "no"'):
+        manifest["environments"]["QA"]["base_url"] = "https://xcore.test/sdmx/"
+        with pytest.raises(ValueError, match="base_url must be"):
             builder.build_collection(manifest, publish_dir=publish_dir)
