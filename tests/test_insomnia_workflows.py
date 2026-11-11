@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from _insomnia_export import dotted_keys
 from _probe_manifest import PUBLISH_DIR, expand, is_write, load_manifest, request_body
 from _sandbox import check_write
 from _workflow_manifest import environment_of, js_sandbox_guard, load_workflows
@@ -127,6 +128,11 @@ class TestGeneratedCollection:
     def test_export_declares_the_v4_format(self, collection: dict[str, Any]) -> None:
         assert collection["_type"] == "export"
         assert collection["__export_format"] == 4
+
+    def test_no_key_would_make_insomnia_reject_the_file(
+        self, collection: dict[str, Any]
+    ) -> None:
+        assert dotted_keys(collection) == []
 
     def test_resource_ids_are_unique(self, collection: dict[str, Any]) -> None:
         ids = [r["_id"] for r in collection["resources"]]

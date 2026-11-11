@@ -96,8 +96,11 @@ no other result in the collection means anything.
 
 ### Walk the basic workflows
 
-Import `docs/api/insomnia/py-xcore-workflows.insomnia_v4.json` for five everyday
-workflows, one folder each, run top to bottom:
+Import `docs/api/insomnia/py-xcore-workflows.insomnia_v4.json` (in Insomnia:
+**Import**, then **File**) for five everyday workflows, one folder each, run top
+to bottom. Import that file only: the `workflow-*` files in
+`docs/api/examples/publish/` are request bodies the collection already holds, and
+Insomnia rejects them as an unknown format. The workflows are:
 
 1. list the dataflows;
 2. fetch one with its parents and descendants;
@@ -105,8 +108,10 @@ workflows, one folder each, run top to bottom:
 4. update a codelist;
 5. update a dataset.
 
-The `flow_agency`, `flow_id` and `flow_version` variables pick the dataflow, and
-the tests read them when they run.
+Every request shares the collection's Base Environment: the root URL is
+`base_url` and the API token is `token`, each set once. The `flow_agency`,
+`flow_id` and `flow_version` variables pick the dataflow, and the tests read them
+when they run.
 
 Folders 1–3 need no token and pass today. Folders 4–5 write, only ever to the
 sandbox agency, and need your token in the `token` variable. They fail on today's

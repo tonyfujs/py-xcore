@@ -278,3 +278,26 @@ def render(collection: dict[str, Any]) -> str:
         Indented JSON with a trailing newline.
     """
     return json.dumps(collection, indent=2, ensure_ascii=False) + "\n"
+
+
+def dotted_keys(value: object) -> list[str]:
+    """Every mapping key, at any depth, that contains a ``.``.
+
+    Insomnia refuses to import a file holding one: its importer
+    (``src/main/importers/convert.ts``, ``dotInKeyNameInvariant``, as shipped in
+    Insomnia 13.4.0) throws on the first such key. An environment variable
+    named ``flow.id`` would make the whole collection unimportable.
+
+    Args:
+        value: A decoded JSON document, or any part of one.
+
+    Returns:
+        The offending keys, each mapping's own before its children's; empty
+        when Insomnia would accept every key.
+    """
+    if isinstance(value, dict):
+        own = [str(key) for key in value if "." in str(key)]
+        return own + [key for item in value.values() for key in dotted_keys(item)]
+    if isinstance(value, list):
+        return [key for item in value for key in dotted_keys(item)]
+    return []

@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 import yaml
 
+from _insomnia_export import dotted_keys
 from _probe_invariants import KINDS
 from _probe_manifest import METHODS, block_problems, group_requests, manifest_problems
 from tests.fixtures.fxtr_openapi import REPO_ROOT, SEVERITIES, deviation_entries
@@ -200,6 +201,11 @@ class TestGeneratedCollection:
     def test_export_declares_the_v4_format(self, collection: dict[str, Any]) -> None:
         assert collection["_type"] == "export"
         assert collection["__export_format"] == 4
+
+    def test_no_key_would_make_insomnia_reject_the_file(
+        self, collection: dict[str, Any]
+    ) -> None:
+        assert dotted_keys(collection) == []
 
     def test_resource_ids_are_unique(self, collection: dict[str, Any]) -> None:
         ids = [r["_id"] for r in collection["resources"]]

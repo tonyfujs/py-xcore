@@ -9,7 +9,7 @@ endpoint. This directory is that documentation, reconstructed by probing.
 | [`openapi.yaml`](./openapi.yaml) | OpenAPI 3.1 description of what the service **actually does** |
 | [`DEVIATIONS.md`](./DEVIATIONS.md) | Numbered deviations from SDMX 3.0, with evidence and severity |
 | [`examples/`](./examples/) | Response payloads captured verbatim from the live service |
-| [`examples/publish/`](./examples/publish/) | Request bodies the write probes and workflows send (`workflow-*` for the latter), and write-side responses captured verbatim (`*-response.*`) |
+| [`examples/publish/`](./examples/publish/) | Request bodies the write probes and workflows send (`workflow-*` for the latter; the generated collections hold them, so these files are not for importing into Insomnia), and write-side responses captured verbatim (`*-response.*`) |
 | [`schemas/`](./schemas/) | Vendored normative SDMX-JSON **2.0.0** schemas — the baseline |
 | `index.qmd`, `deviations.qmd`, `_quarto.yml` | The published site — see *Published documentation* |
 | `_profile.py`, `_render.py` | What the published pages are built from |

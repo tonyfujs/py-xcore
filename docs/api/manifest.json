@@ -34,7 +34,7 @@
       "checksum": "56ab96ee4ce6addf91c55c9a1833fd25"
     },
     "README.md": {
-      "checksum": "422b584aa52c2bf4941caac10f36ae33"
+      "checksum": "ae2d0295af152b12e0a3d01fe5e03783"
     },
     "_manifest.py": {
       "checksum": "8844f4eb5c303ca669234db388e88331"
@@ -157,10 +157,10 @@
       "checksum": "d99bd9b6044116fc19effcd310bdd834"
     },
     "insomnia/py-xcore-workflows.insomnia_v4.json": {
-      "checksum": "467b8025054acafab7bbe4dbc44b1e97"
+      "checksum": "81d0772691826206cb785f878a6c50cd"
     },
     "workflows.yaml": {
-      "checksum": "231631c207687ba74b55a247fc72c9cf"
+      "checksum": "079bef52d4433aed1f7320fd15fdc49e"
     }
   }
 }

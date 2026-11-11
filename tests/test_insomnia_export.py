@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from _collection_tree import Folder, Leaf
-from _insomnia_export import export_document, request_resource, stable_id
+from _insomnia_export import dotted_keys, export_document, request_resource, stable_id
 
 READ: dict[str, Any] = {"name": "list", "path": "/structure/dataflow"}
 
@@ -68,3 +68,19 @@ class TestRequestResource:
         leaf = Leaf("r", "", READ, "", "f")
         resource = request_resource(leaf, parent_id="p", sort_key=0, environment={})
         assert resource["preRequestScript"] == ""
+
+
+class TestDottedKeys:
+    def test_dotted_keys_is_empty_for_a_clean_export(self) -> None:
+        assert dotted_keys(_export("one")) == []
+
+    def test_dotted_keys_finds_a_variable_name_with_a_dot(self) -> None:
+        document = _export("one")
+        document["resources"][1]["data"]["flow.id"] = "X"
+        assert dotted_keys(document) == ["flow.id"]
+
+    def test_dotted_keys_looks_inside_lists(self) -> None:
+        assert dotted_keys({"a": [{"b": [{"c.d": 1}]}]}) == ["c.d"]
+
+    def test_dotted_keys_ignores_dots_in_values(self) -> None:
+        assert dotted_keys({"url": "https://xcore.test/sdmx"}) == []
