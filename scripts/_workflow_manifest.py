@@ -29,6 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
 
+from _collection_tree import CREDENTIAL_VARIABLE
 from _probe_manifest import (
     API_DIR,
     JS_PREDICATES,
@@ -57,8 +58,38 @@ PLACEHOLDER_RE: Final[re.Pattern[str]] = re.compile(r"\{(\w+)\}")
 
 #: The keys each level of the manifest may carry.
 TOP_KEYS: Final[frozenset[str]] = frozenset(
-    {"title", "description", "environment", "workflows"}
+    {
+        "title",
+        "description",
+        "environment",
+        "active_environment",
+        "environments",
+        "workflows",
+    }
 )
+
+#: The variables every instance's environment must hold, in the order Insomnia
+#: shows them. The builder adds an empty ``token`` after ``base_url``.
+INSTANCE_VARIABLES: Final[tuple[str, ...]] = ("base_url", "allow_writes")
+
+#: Everything an instance's environment may hold: ``color`` is shown next to the
+#: environment's name in Insomnia, and is not a variable.
+INSTANCE_KEYS: Final[frozenset[str]] = frozenset({*INSTANCE_VARIABLES, "color"})
+
+#: Values that differ per instance, so never in the shared base block.
+PER_INSTANCE: Final[frozenset[str]] = frozenset(
+    {*INSTANCE_VARIABLES, CREDENTIAL_VARIABLE}
+)
+
+#: The only values ``allow_writes`` takes; the guard refuses a write unless it
+#: is exactly ``yes``.
+ALLOW_WRITES: Final[frozenset[str]] = frozenset({"yes", "no"})
+
+#: A ``base_url`` other than ``""``: https, and no trailing slash, because every
+#: path starts with one.
+BASE_URL_RE: Final[re.Pattern[str]] = re.compile(r"https://\S*[^\s/]")
+
+COLOR_RE: Final[re.Pattern[str]] = re.compile(r"#[0-9a-fA-F]{6}")
 WORKFLOW_KEYS: Final[frozenset[str]] = frozenset({"id", "title", "summary", "steps"})
 STEP_KEYS: Final[frozenset[str]] = frozenset(
     {"name", "path", "query", "method", "body", "auth", "headers", "expect", "checks"}
@@ -91,7 +122,9 @@ def load_workflows(path: Path = WORKFLOWS_PATH) -> dict[str, Any]:
 
 
 def environment_of(manifest: dict[str, Any]) -> dict[str, str]:
-    """Return a manifest's environment block, every value a string.
+    """Return a manifest's shared environment block, every value a string.
+
+    This is Insomnia's Base Environment: what every xcore instance shares.
 
     Args:
         manifest: Parsed ``workflows.yaml``.
@@ -100,6 +133,65 @@ def environment_of(manifest: dict[str, Any]) -> dict[str, str]:
         Variable name to committed value.
     """
     return {str(k): str(v) for k, v in (manifest.get("environment") or {}).items()}
+
+
+def _instances(manifest: dict[str, Any]) -> dict[str, dict[Any, Any]]:
+    """The ``environments`` block, keeping only entries shaped as mappings.
+
+    Each entry's keys are as parsed, not yet known to be strings.
+    """
+    raw = manifest.get("environments")
+    if not isinstance(raw, dict):
+        return {}
+    return {str(name): v for name, v in raw.items() if isinstance(v, dict)}
+
+
+def environments_of(manifest: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """Return each instance's variables, in the order of Insomnia's menu.
+
+    Args:
+        manifest: Parsed ``workflows.yaml``.
+
+    Returns:
+        Instance name to its variables, every value a string. ``color`` is
+        left out: it is not a variable (see :func:`environment_colors`).
+    """
+    return {
+        name: {str(k): str(v) for k, v in values.items() if k != "color"}
+        for name, values in _instances(manifest).items()
+    }
+
+
+def environment_colors(manifest: dict[str, Any]) -> dict[str, str]:
+    """Return the colour of each instance that sets one.
+
+    Args:
+        manifest: Parsed ``workflows.yaml``.
+
+    Returns:
+        Instance name to its ``#rrggbb`` colour.
+    """
+    return {
+        name: str(values["color"])
+        for name, values in _instances(manifest).items()
+        if "color" in values
+    }
+
+
+def build_environment(manifest: dict[str, Any]) -> dict[str, str]:
+    """Return the variables the build renders curl commands with.
+
+    The shared block, plus the variables of ``active_environment``: the
+    instance Insomnia selects on import.
+
+    Args:
+        manifest: Parsed ``workflows.yaml``.
+
+    Returns:
+        Variable name to committed value.
+    """
+    active = environments_of(manifest).get(str(manifest.get("active_environment")))
+    return {**environment_of(manifest), **(active or {})}
 
 
 # ----------------------------------------------------------------------
@@ -283,6 +375,71 @@ def _workflow_problems(
     return problems
 
 
+def _instance_problems(name: str, values: Any) -> list[str]:
+    """Describe what is wrong with one instance's environment."""
+    where = f"environments / {name}"
+    if not isinstance(values, dict):
+        return [f"{where}: must be a mapping of variable to value"]
+    problems = _unknown_keys(where, values, INSTANCE_KEYS | {CREDENTIAL_VARIABLE})
+    if CREDENTIAL_VARIABLE in values:
+        problems.append(
+            f"{where}: never commit a {CREDENTIAL_VARIABLE}; the build adds it empty"
+        )
+    problems += [
+        f"{where}: missing {key!r}" for key in INSTANCE_VARIABLES if key not in values
+    ]
+    if "allow_writes" in values and values["allow_writes"] not in ALLOW_WRITES:
+        problems.append(
+            f'{where}: allow_writes must be "yes" or "no", quoted (YAML reads a '
+            f"bare yes as true), not {values['allow_writes']!r}"
+        )
+    url = values.get("base_url", "")
+    if not isinstance(url, str) or (url and not BASE_URL_RE.fullmatch(url)):
+        problems.append(
+            f'{where}: base_url must be "" or an https:// URL without a trailing '
+            f"slash, not {url!r}"
+        )
+    color = values.get("color", "#000000")
+    if not isinstance(color, str) or not COLOR_RE.fullmatch(color):
+        problems.append(f"{where}: color must be #rrggbb, not {color!r}")
+    return problems
+
+
+def _environments_problems(manifest: dict[str, Any]) -> list[str]:
+    """Describe what is wrong with the per-instance environments.
+
+    A missing ``environments`` or ``active_environment`` is reported by
+    :func:`workflow_problems` itself, so it is not repeated here.
+    """
+    shared = manifest.get("environment")
+    shared_keys = set(shared) if isinstance(shared, dict) else set()
+    problems = [
+        f"environment: {key!r} differs per instance; set it under environments"
+        for key in sorted(PER_INSTANCE & shared_keys)
+    ]
+    environments = manifest.get("environments")
+    if not environments:
+        return problems
+    if not isinstance(environments, dict):
+        return [*problems, "workflows.yaml: environments must be a mapping"]
+    for name, values in environments.items():
+        problems += _instance_problems(str(name), values)
+    active = manifest.get("active_environment")
+    if active is not None and active not in environments:
+        problems.append(
+            f"workflows.yaml: active_environment {active!r} names no environment; "
+            f"expected one of {[str(name) for name in environments]}"
+        )
+    elif active is not None and not environments_of(manifest).get(active, {}).get(
+        "base_url"
+    ):
+        problems.append(
+            f"environments / {active}: the active environment needs a base_url, "
+            "which the curl lines in request descriptions use"
+        )
+    return problems
+
+
 def workflow_problems(manifest: dict[str, Any], root: Path = PUBLISH_DIR) -> list[str]:
     """Describe every rule the workflow manifest breaks, before anything is built.
 
@@ -297,10 +454,18 @@ def workflow_problems(manifest: dict[str, Any], root: Path = PUBLISH_DIR) -> lis
     problems = _unknown_keys("workflows.yaml", manifest, TOP_KEYS)
     problems += [
         f"workflows.yaml: missing {key!r}"
-        for key in ("title", "description", "environment", "workflows")
+        for key in (
+            "title",
+            "description",
+            "environment",
+            "active_environment",
+            "environments",
+            "workflows",
+        )
         if not manifest.get(key)
     ]
     problems += sandbox_problems(manifest)
+    problems += _environments_problems(manifest)
     environment = environment_of(manifest)
     ids = [
         str(w.get("id")) for w in manifest.get("workflows") or [] if isinstance(w, dict)
@@ -514,42 +679,75 @@ def js_check(label: str, block: dict[str, Any]) -> str:
     return f"api.test({_js(label)}, () => {{ {' '.join(statements)} }});"
 
 
-def js_sandbox_guard() -> str:
-    """Emit the pre-request script that keeps a write inside the sandbox.
+#: ``setting`` resolves a variable as the request will be rendered with it, and
+#: is ``null`` when unset or empty.
+_JS_GUARD_LOOKUP: Final[str] = """\
+const api = typeof pm !== 'undefined' ? pm : insomnia;
+const setting = (n) => {
+  for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+    try {
+      const v = scope ? scope.get(n) : undefined;
+      if (v !== undefined && v !== null && v !== '') return String(v);
+    } catch (e) { /* try the next scope */ }
+  }
+  return null;
+};
+let refusal = null;
+"""
 
-    The same rules as ``_sandbox._check_sandbox``, applied to the value the
-    request will actually be rendered with: a set, plain agency id that is not
-    protected. Someone can edit ``sandbox`` in Insomnia after import, so the
-    build-time guard alone is not enough. The script asks Insomnia to skip the
-    request and throws as well, for versions without ``execution.skipRequest``.
+#: Every request's rule. An instance whose URL is not known is committed with
+#: ``base_url: ""``, which would otherwise send ``/structure/...`` to no host.
+_JS_GUARD_BASE_URL: Final[str] = r"""if (setting('base_url') === null) {
+  refusal = 'the active environment sets no base_url. Choose DEV, QA or PROD '
+    + 'from the environment menu, or paste the instance URL into its environment';
+}"""
+
+#: A write's rules, as ``else if`` branches of the base_url rule.
+_JS_GUARD_WRITE: Final[str] = r""" else if (setting('allow_writes') !== 'yes') {
+  refusal = 'writes are off in the active environment (allow_writes is '
+    + JSON.stringify(setting('allow_writes')) + ', not "yes")';
+} else if (setting('sandbox') === null) {
+  refusal = 'the sandbox variable is not set';
+} else if (!SANDBOX_RE.test(setting('sandbox'))) {
+  refusal = 'the sandbox ' + JSON.stringify(setting('sandbox'))
+    + ' is not a plain agency id';
+} else if (PROTECTED.includes(setting('sandbox').toUpperCase())) {
+  refusal = 'the sandbox ' + JSON.stringify(setting('sandbox'))
+    + ' is a protected agency';
+}
+"""
+
+_JS_GUARD_TAIL: Final[str] = r"""if (refusal !== null) {
+  try { api.execution.skipRequest(); } catch (e) { /* the throw below stops it */ }
+  throw new Error('py-xcore: refusing to send this request: ' + refusal + '.');
+}
+"""
+
+
+def js_request_guard(*, write: bool) -> str:
+    """Emit the pre-request script that refuses a request it must not send.
+
+    Every request needs a ``base_url`` in the active environment. A write also
+    needs ``allow_writes`` to be exactly ``yes``, so an instance committed with
+    ``no`` (PROD) refuses every write, and a sandbox that passes the rules of
+    ``_sandbox._check_sandbox``: set, a plain agency id, not protected. Each
+    rule is applied to the value the request will be rendered with, because
+    any variable can be edited in Insomnia after import; the build-time checks
+    alone are not enough. The script asks Insomnia to skip the request and
+    throws as well, for versions without ``execution.skipRequest``.
+
+    Args:
+        write: Whether the request is a write, which adds the write rules.
 
     Returns:
         The script text.
     """
-    protected = _js(sorted(PROTECTED_AGENCIES))
-    pattern = _js(SANDBOX_RE.pattern)
-    return f"""\
-const api = typeof pm !== 'undefined' ? pm : insomnia;
-const PROTECTED = {protected};
-const SANDBOX_RE = new RegExp('^(?:' + {pattern} + ')$');
-let sandbox = null;
-for (const scope of [api.variables, api.environment, api.baseEnvironment]) {{
-  try {{
-    const v = scope ? scope.get('sandbox') : undefined;
-    if (v !== undefined && v !== null && v !== '') {{ sandbox = String(v); break; }}
-  }} catch (e) {{ /* try the next scope */ }}
-}}
-let refusal = null;
-if (sandbox === null) {{
-  refusal = 'the sandbox variable is not set';
-}} else if (!SANDBOX_RE.test(sandbox)) {{
-  refusal = 'the sandbox ' + JSON.stringify(sandbox) + ' is not a plain agency id';
-}} else if (PROTECTED.includes(sandbox.toUpperCase())) {{
-  refusal = 'the sandbox ' + JSON.stringify(sandbox) + ' is a protected agency';
-}}
-if (refusal !== null) {{
-  try {{ api.execution.skipRequest(); }} catch (e) {{ /* the throw below stops it */ }}
-  throw new Error('py-xcore: refusing to send this write: ' + refusal
-    + '. Workflow writes may only target the sandbox agency.');
-}}
-"""
+    if not write:
+        return _JS_GUARD_LOOKUP + _JS_GUARD_BASE_URL + "\n" + _JS_GUARD_TAIL
+    constants = (
+        f"const PROTECTED = {_js(sorted(PROTECTED_AGENCIES))};\n"
+        f"const SANDBOX_RE = new RegExp('^(?:' + {_js(SANDBOX_RE.pattern)} + ')$');\n"
+    )
+    return (
+        constants + _JS_GUARD_LOOKUP + _JS_GUARD_BASE_URL + _JS_GUARD_WRITE
+    ) + _JS_GUARD_TAIL

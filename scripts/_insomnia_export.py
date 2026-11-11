@@ -15,6 +15,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, Final
 
 from _collection_tree import Folder, Leaf
@@ -27,6 +29,25 @@ EXPORT_DATE: Final[str] = "2026-01-01T00:00:00.000Z"
 #: What bearer auth sends: Insomnia fills it from the environment's `token`
 #: variable, which is committed empty.
 CREDENTIAL_TEMPLATE: Final[str] = "{{ _.token }}"
+
+
+@dataclass(frozen=True)
+class SubEnvironment:
+    """One Insomnia sub-environment: variables that override the base's.
+
+    Insomnia merges the selected sub-environment over the Base Environment, so
+    a collection with one per service instance switches instance from its
+    environment menu.
+
+    Attributes:
+        name: The name shown in Insomnia's environment menu.
+        data: Variable name to committed value.
+        color: A ``#rrggbb`` colour shown next to the name, or ``None``.
+    """
+
+    name: str
+    data: dict[str, str]
+    color: str | None = None
 
 
 def stable_id(prefix: str, *parts: str) -> str:
@@ -202,6 +223,48 @@ def _flatten(
             )
 
 
+def _sub_environment_resources(
+    sub_environments: Sequence[SubEnvironment],
+    active: str | None,
+    *,
+    parent_id: str,
+    environment_key: str,
+) -> list[dict[str, Any]]:
+    """Build the sub-environment resources, the active one first.
+
+    Insomnia 13.4.0 (``importResourcesToNewWorkspace``) selects the first
+    sub-environment of an imported file, and its environment menu sorts them by
+    ``metaSortKey``. So the active one is emitted first, and ``metaSortKey``
+    keeps the menu in the order given.
+    """
+    names = [sub.name for sub in sub_environments]
+    duplicated = sorted({n for n in names if names.count(n) > 1})
+    if duplicated:
+        raise ValueError(f"sub-environment names used twice: {duplicated}")
+    if active is not None and active not in names:
+        raise ValueError(
+            f"the active environment {active!r} is not a sub-environment; "
+            f"expected one of {names}"
+        )
+    ordered = sorted(sub_environments, key=lambda sub: sub.name != active)
+    return [
+        {
+            "_id": stable_id("env", environment_key, sub.name),
+            "_type": "environment",
+            "parentId": parent_id,
+            "created": 0,
+            "modified": 0,
+            "name": sub.name,
+            "data": sub.data,
+            "dataPropertyOrder": {"&": list(sub.data)},
+            "color": sub.color,
+            "isPrivate": False,
+            "metaSortKey": names.index(sub.name) + 1,
+        }
+        for sub in ordered
+    ]
+
+
 def export_document(
     tree: list[Folder],
     environment: dict[str, str],
@@ -211,27 +274,38 @@ def export_document(
     name: str,
     description: str,
     source: str,
+    sub_environments: Sequence[SubEnvironment] = (),
+    active_environment: str | None = None,
 ) -> dict[str, Any]:
     """Build a whole Insomnia v4 export from a folder tree.
 
     Args:
         tree: The top-level folders, in order.
-        environment: The variables of the collection's base environment.
+        environment: The variables of the collection's base environment. Path
+            and body placeholders must be defined here.
         workspace_key: Seeds the workspace id; unique per collection.
-        environment_key: Seeds the base environment's id; unique per
-            collection, or importing one collection replaces the other's.
+        environment_key: Seeds the base environment's id, and the
+            sub-environments'; unique per collection, or importing one
+            collection replaces the other's.
         name: The workspace name shown in Insomnia.
         description: The workspace description.
         source: The ``__export_source`` value naming the manifest.
+        sub_environments: Environments the user picks between, merged over
+            the base when selected, in the order of Insomnia's menu. None by
+            default.
+        active_environment: The sub-environment Insomnia selects on import;
+            the first when ``None``.
 
     Returns:
         The export document, ready to serialise with :func:`render`.
 
     Raises:
         ValueError: If a path or body uses a placeholder the environment
-            lacks.
+            lacks, two sub-environments share a name, or
+            ``active_environment`` names none of them.
     """
     workspace_id = stable_id("wrk", workspace_key)
+    base_id = stable_id("env", environment_key)
     resources: list[dict[str, Any]] = [
         {
             "_id": workspace_id,
@@ -244,7 +318,7 @@ def export_document(
             "scope": "collection",
         },
         {
-            "_id": stable_id("env", environment_key),
+            "_id": base_id,
             "_type": "environment",
             "parentId": workspace_id,
             "created": 0,
@@ -256,6 +330,12 @@ def export_document(
             "isPrivate": False,
             "metaSortKey": 0,
         },
+        *_sub_environment_resources(
+            sub_environments,
+            active_environment,
+            parent_id=base_id,
+            environment_key=environment_key,
+        ),
     ]
     for folder in tree:
         _flatten(folder, workspace_id, environment, resources)

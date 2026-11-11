@@ -19,17 +19,22 @@ from _probe_manifest import Response
 from _sandbox import PROTECTED_AGENCIES, SANDBOX_RE
 from _workflow_manifest import (
     WORKFLOW_PREDICATES,
+    build_environment,
+    environment_colors,
     environment_of,
+    environments_of,
     evaluate_check,
     js_check,
-    js_sandbox_guard,
+    js_request_guard,
     load_workflows,
     workflow_problems,
 )
-from tests.fixtures.fxtr_probes import CSV, bare_response, example_response
+from tests.fixtures.fxtr_probes import CREDENTIAL, CSV, bare_response, example_response
 from tests.fixtures.fxtr_workflows import (
     READ_WHERE,
     STRUCTURE_JSON,
+    WORKFLOW_ENVIRONMENT,
+    WORKFLOW_INSTANCES,
     WRITE_WHERE,
     read_step,
     workflow_manifest,
@@ -43,6 +48,11 @@ from tests.fixtures.fxtr_workflows import (
 
 def _check(manifest: dict[str, Any], **block: Any) -> None:
     read_step(manifest)["checks"] = [{"basis": "none", "rule": "r", **block}]
+
+
+def _qa(manifest: dict[str, Any]) -> dict[str, Any]:
+    instance: dict[str, Any] = manifest["environments"]["QA"]
+    return instance
 
 
 MUTATIONS: list[tuple[str, Callable[[dict[str, Any]], None], str]] = [
@@ -141,6 +151,66 @@ MUTATIONS: list[tuple[str, Callable[[dict[str, Any]], None], str]] = [
         lambda m: write_step(m).update(body="absent.json"),
         "absent.json does not exist",
     ),
+    (
+        "unknown environment key",
+        lambda m: _qa(m).update(region="eu"),
+        "environments / QA: unknown key 'region'",
+    ),
+    (
+        "token committed in an environment",
+        lambda m: _qa(m).update(token=CREDENTIAL),
+        "environments / QA: never commit a token",
+    ),
+    (
+        "bare yes for allow_writes",
+        lambda m: _qa(m).update(allow_writes=True),
+        'environments / QA: allow_writes must be "yes" or "no"',
+    ),
+    (
+        "missing allow_writes",
+        lambda m: _qa(m).pop("allow_writes"),
+        "environments / QA: missing 'allow_writes'",
+    ),
+    (
+        "base_url with a trailing slash",
+        lambda m: _qa(m).update(base_url="https://xcore.test/sdmx/"),
+        "environments / QA: base_url must be",
+    ),
+    (
+        "base_url over plain http",
+        lambda m: _qa(m).update(base_url="http://xcore.test/sdmx"),
+        "environments / QA: base_url must be",
+    ),
+    (
+        "color that is not #rrggbb",
+        lambda m: m["environments"]["PROD"].update(color="red"),
+        "environments / PROD: color must be #rrggbb",
+    ),
+    (
+        "unknown active environment",
+        lambda m: m.update(active_environment="STAGING"),
+        "active_environment 'STAGING' names no environment",
+    ),
+    (
+        "active environment without a URL",
+        lambda m: m.update(active_environment="PROD"),
+        "environments / PROD: the active environment needs a base_url",
+    ),
+    (
+        "base_url in the shared block",
+        lambda m: m["environment"].update(base_url="https://xcore.test/sdmx"),
+        "environment: 'base_url' differs per instance",
+    ),
+    (
+        "token in the shared block",
+        lambda m: m["environment"].update(token=CREDENTIAL),
+        "environment: 'token' differs per instance",
+    ),
+    (
+        "environments that are not a mapping",
+        lambda m: m.update(environments=["QA"]),
+        "workflows.yaml: environments must be a mapping",
+    ),
 ]
 
 
@@ -165,12 +235,15 @@ class TestWorkflowProblems:
         problems = workflow_problems(manifest, publish_dir)
         assert any(problem in p for p in problems), "\n".join(problems)
 
+    @pytest.mark.parametrize(
+        "key", ["description", "environments", "active_environment"]
+    )
     def test_workflow_problems_reports_a_missing_top_level_key(
-        self, publish_dir: Path
+        self, publish_dir: Path, key: str
     ) -> None:
         manifest = workflow_manifest()
-        del manifest["description"]
-        assert "workflows.yaml: missing 'description'" in workflow_problems(
+        del manifest[key]
+        assert f"workflows.yaml: missing {key!r}" in workflow_problems(
             manifest, publish_dir
         )
 
@@ -330,15 +403,49 @@ class TestJsCheck:
         assert "api.expect(" in js_check("t", {name: values[name]})
 
 
-class TestJsSandboxGuard:
-    @pytest.mark.parametrize("agency", sorted(PROTECTED_AGENCIES))
-    def test_the_guard_refuses_every_protected_agency(self, agency: str) -> None:
-        assert f'"{agency}"' in js_sandbox_guard()
+class TestJsRequestGuard:
+    @pytest.mark.parametrize("write", [False, True])
+    def test_every_guard_requires_a_base_url(self, write: bool) -> None:
+        assert "setting('base_url') === null" in js_request_guard(write=write)
 
-    def test_the_guard_uses_the_sandbox_pattern(self) -> None:
-        assert json.dumps(SANDBOX_RE.pattern) in js_sandbox_guard()
-
-    def test_the_guard_skips_the_request_and_throws(self) -> None:
-        guard = js_sandbox_guard()
+    @pytest.mark.parametrize("write", [False, True])
+    def test_every_guard_skips_the_request_and_throws(self, write: bool) -> None:
+        guard = js_request_guard(write=write)
         assert "api.execution.skipRequest()" in guard
         assert "throw new Error(" in guard
+
+    @pytest.mark.parametrize("rule", ["allow_writes", "sandbox"])
+    def test_the_read_guard_applies_no_write_rule(self, rule: str) -> None:
+        assert rule not in js_request_guard(write=False)
+
+    def test_the_write_guard_requires_allow_writes_to_be_yes(self) -> None:
+        assert "setting('allow_writes') !== 'yes'" in js_request_guard(write=True)
+
+    @pytest.mark.parametrize("agency", sorted(PROTECTED_AGENCIES))
+    def test_the_write_guard_refuses_every_protected_agency(self, agency: str) -> None:
+        assert f'"{agency}"' in js_request_guard(write=True)
+
+    def test_the_write_guard_uses_the_sandbox_pattern(self) -> None:
+        assert json.dumps(SANDBOX_RE.pattern) in js_request_guard(write=True)
+
+
+class TestEnvironments:
+    def test_environments_of_keeps_the_menu_order(self) -> None:
+        assert list(environments_of(workflow_manifest())) == ["QA", "PROD"]
+
+    def test_environments_of_leaves_out_the_color(self) -> None:
+        assert "color" not in environments_of(workflow_manifest())["PROD"]
+
+    def test_environment_colors_lists_only_the_instances_that_set_one(self) -> None:
+        assert environment_colors(workflow_manifest()) == {"PROD": "#d32f2f"}
+
+    def test_build_environment_adds_the_active_instance_to_the_shared_block(
+        self,
+    ) -> None:
+        assert build_environment(workflow_manifest()) == {
+            **WORKFLOW_ENVIRONMENT,
+            **WORKFLOW_INSTANCES["QA"],
+        }
+
+    def test_environment_of_is_the_shared_block_only(self) -> None:
+        assert "base_url" not in environment_of(workflow_manifest())

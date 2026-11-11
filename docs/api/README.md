@@ -15,7 +15,7 @@ endpoint. This directory is that documentation, reconstructed by probing.
 | `_profile.py`, `_render.py` | What the published pages are built from |
 | `_sri.py`, `cdn.json` | The pinned Swagger UI build and its integrity digests |
 | [`probes.yaml`](./probes.yaml) | Every probe request, what it shows today and what SDMX requires — the source of the collections and of `make api-probe` |
-| [`workflows.yaml`](./workflows.yaml) | Five basic workflows (list dataflows, a dataflow with its references, its data, a codelist update, a dataset update) and what a working service returns at each step — the source of the workflows collection |
+| [`workflows.yaml`](./workflows.yaml) | Five basic workflows (list dataflows, a dataflow with its references, its data, a codelist update, a dataset update) and what a working service returns at each step, plus one environment per xcore instance (DEV, QA, PROD) — the source of the workflows collection |
 | [`insomnia/`](./insomnia/), [`postman/`](./postman/) | Generated request collections, one test per request (`make insomnia`, `make postman`): the deviation register's, and in `insomnia/` also the basic workflows' |
 | `manifest.json`, `requirements.txt`, `.python-version` | Posit Connect deployment config |
 

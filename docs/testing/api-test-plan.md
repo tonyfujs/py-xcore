@@ -168,9 +168,14 @@ The multi-request checks live in `scripts/_probe_invariants.py` and run in
   - update a codelist (create, `PUT`, `isPartial` `POST`, delete);
   - update a dataset (an SDMX-CSV 2.0.0 guess at the unprobed data-write path).
 
-  Its tests read the chosen dataflow from the environment at run time. Each
-  write carries a pre-request script that refuses to send it outside the
-  sandbox. The two write folders fail on today's service (`D-62`, `D-63`).
+  It has one environment per xcore instance (DEV, QA, PROD), each with its own
+  `base_url` and token, so the same requests run against any of them. Only QA
+  and DEV are verified. PROD's URL is not known yet, and writes are off there.
+  Its tests read the chosen dataflow from the environment at run time. Every
+  request carries a pre-request script that refuses to send it while the
+  instance has no `base_url`. A write's script also refuses it outside the
+  sandbox, or where writes are off. The two write folders fail on today's QA
+  service (`D-62`, `D-63`).
   `tests/test_workflow_manifest.py` holds the read checks against the captured
   responses in `docs/api/examples/`.
 - **Not yet confirmed:** the Inso CLI headless path, and whether it is blocked

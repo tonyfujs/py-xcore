@@ -134,7 +134,9 @@ class Leaf:
         body: The request body as committed, placeholders unexpanded, or None.
         pre_script: JavaScript run before the request is sent, or ``""``. The
             deviation collections never set it; the workflow collection uses it
-            to refuse a write outside the sandbox.
+            to refuse a request while the selected instance has no
+            ``base_url``, and a write outside the sandbox or where writes are
+            off.
     """
 
     name: str
