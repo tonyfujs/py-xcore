@@ -159,7 +159,7 @@ The multi-request checks live in `scripts/_probe_invariants.py` and run in
   test scripts, `protocolProfileBehavior.disableUrlEncoding` on every request.
 - Both use one script body: `api` is `pm` in Postman and `insomnia` in
   Insomnia, which share the chai-based `test`/`expect` surface.
-- **Basic workflows** (`docs/api/insomnia/py-xcore-workflows.insomnia_v4.json`,
+- **Basic workflows** (`docs/api/insomnia/py-xcore-workflows.insomnia_v5.yaml`,
   from `docs/api/workflows.yaml`) is a second Insomnia collection, with one
   folder per user journey:
   - list the dataflows;
@@ -421,7 +421,7 @@ lands in one commit with its probes, examples, register entries and spec.
 | API-AUTH-04 | A read with a valid token, compared with the anonymous read → OBS-AUTH-01, with the valid-token `POST` | D-62 | C, D | done — 2026-11-09 |
 | API-AUTH-05 | A read with a bad token → probe D-62 | D-62 | C, D | done — 2026-11-09 |
 | API-AUTH-06 | The API key as `x-api-key`, the service's scheme: a read (unchanged), a submit labelled `application/json` (read), a wrong key (`401`) → control API-AUTH-06; the same submit under the SDMX media types (not read) → probe D-65; a keyed `PUT` and `DELETE` (gateway `403`) → probe D-63 | D-63, D-64, D-65 | C, D | done — 2026-11-11 |
-| API-SMAINT-01 | Bulk `POST /structure`: status and submit-result shape | — | C, D | open |
+| API-SMAINT-01 | Bulk `POST /structure`: status and submit-result shape | D-65 | C, D | partial — a four-artefact create, labelled `application/json`, stored all four (2026-11-12); its status and response were not recorded |
 | API-SMAINT-02 | `POST /structure/{artefactType}` | — | C, D | open |
 | API-SMAINT-03 | Accepted structure formats | D-65 | C, D | partial — only `application/json` is read; SDMX-JSON and SDMX-ML under their SDMX media types are not (2026-11-11) |
 | API-SMAINT-04 | Missing references → `409` | — | C, D | open |
@@ -434,7 +434,7 @@ lands in one commit with its probes, examples, register entries and spec.
 | API-SMAINT-11 | `DELETE` an item | — | C, D | open |
 | API-SMAINT-12 | `DELETE` a referenced artefact → `409` | — | C, D | open |
 | API-SMAINT-13 | `DELETE` a stable artefact | — | C, D | open |
-| API-DMAINT-01 | Where data is written; first load | — | C, D | open |
+| API-DMAINT-01 | Where data is written; first load | — | C, D | blocked — `POST /data/dataflow/…` is not a method (`400 Unknown method: post for service: dataV3`, 2026-11-12) and no route names a data load; asked the xcore team |
 | API-DMAINT-02 | Accepted data formats | — | C, D | open |
 | API-DMAINT-03 | Append | — | C, D | open |
 | API-DMAINT-04 | Replace | — | C, D | open |

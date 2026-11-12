@@ -1253,10 +1253,29 @@ a writes run with the key confirmed it: a submission is read only when labelled
 gateway (`D-63`). `openapi.yaml` documents `submitStructures`,
 `replaceStructure` and `deleteStructure` with the responses observed.
 
+**The first successful write** (2026-11-12, the user's run of WF-5 in
+`workflows.yaml`): `POST /structure` with the key, labelled `application/json`,
+carrying a codelist, a concept scheme, a DSD and a dataflow under
+`PYXCORE_TEST`, all `1.0.0-draft`. All four were stored: an anonymous
+`GET /structure/dataflow/PYXCORE_TEST/DF_WF/1.0.0-draft?references=all` returns
+the dataflow, its DSD, codelist and concept scheme as sent. The status and body
+of the response were not recorded. While `D-63` stands, nothing can delete
+them.
+
+**No data-load method is known** (2026-11-12). SDMX-REST v2.0.0 defines no data
+write. The same run tried `POST /data/dataflow/PYXCORE_TEST/DF_WF/1.0.0-draft`
+with the key and an SDMX-CSV 2.0.0 body:
+```
+400 {"message":"Malformed request, Unknown method: post for service: dataV3"}   a5945c01dce75d98-FRA
+```
+`/data` has no `POST`. No route or error names another way in: `/upload`,
+`/import` and `/data/upload` answer as unknown resources or with the read
+side's own validation. The xcore team has been asked (the issue report's asks).
+
 What remains unverified is everything past authentication:
 
-- any successful write, and what the service returns for one — a create
-  labelled `application/json` is the next request to try;
+- what the service returns for a successful write — the 2026-11-12 create was
+  stored, but its response was not recorded;
 - whether SDMX-ML is read under any label: it is not under its SDMX media type
   (`D-65`);
 - every structure-maintenance outcome: create, replace, partial update, delete,
@@ -1264,8 +1283,9 @@ What remains unverified is everything past authentication:
 - every rule of `PUT` and `DELETE`, which never reach the service, with or
   without the key (`D-63`).
 
-Not sent yet: `POST /structure/{artefactType}`, `DELETE` of an item, and
-anything on a data write path, which was not looked for.
+Not sent yet: `POST /structure/{artefactType}` and `DELETE` of an item. On the
+data side, only `POST` to a dataflow's data URL was tried, and it is not a
+method (above).
 
 `OPTIONS` advertises `PUT/PATCH/POST/DELETE`, but that is the Express `cors`
 default and is not evidence of write support (`D-45`).

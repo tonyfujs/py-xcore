@@ -14596,12 +14596,12 @@
               ]
             },
             {
-              "name": "control — nothing exists under the sandbox",
+              "name": "control — no probe has stored the codelist the write probes target",
               "request": {
                 "method": "GET",
                 "header": [],
-                "url": "{{base_url}}/structure/codelist/{{sandbox}}/*/*",
-                "description": "Expected: 404 — no write has stored anything under the sandbox agency\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/*/*'"
+                "url": "{{base_url}}/structure/codelist/{{sandbox}}/PROBE_AUTH_ABSENT/*",
+                "description": "Expected: 404 — the absent codelist the D-63 probes PUT and DELETE still does not exist\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/PROBE_AUTH_ABSENT/*'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true

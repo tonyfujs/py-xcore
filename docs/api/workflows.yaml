@@ -1,6 +1,6 @@
 # Five basic workflows against the xcore SDMX service, as executable checks.
 #
-#   scripts/build_insomnia_workflows.py -> docs/api/insomnia/py-xcore-workflows.insomnia_v4.json
+#   scripts/build_insomnia_workflows.py -> docs/api/insomnia/py-xcore-workflows.insomnia_v5.yaml (Insomnia v5)
 #
 # probes.yaml documents what is broken, one deviation at a time. This manifest
 # walks what a user does -- list the dataflows, fetch one with everything it
@@ -243,7 +243,8 @@ workflows:
           measures: all
           dimensionAtObservation: AllDimensions
           limit: "1000"
-        expect: 200 (206 when the cap truncates), SDMX-JSON data; 97 observations for MILLED_RICE
+          sort: "*"
+        expect: 200 (206 when the cap truncates), SDMX-JSON data; 97 observations for MILLED_RICE, sorted by every dimension (sort is SDMX-REST 2.2 surface, D-23; sort=* observed 2026-11-12)
         checks:
           - basis: normative
             rule: 200, or 206 when the cap truncates the result
@@ -396,27 +397,30 @@ workflows:
       OBS_VALUE) and dataflow DF_WF. All of them are PYXCORE_TEST, version
       1.0.0-draft, and the fixture references nothing outside the sandbox.
 
-      THE DATA WRITES ARE A GUESS. SDMX-REST defines no data-write API, and
-      the service's data-load path has never been probed (docs/api/DEVIATIONS.md,
-      "Unverified surface"). These requests POST SDMX-CSV 2.0.0 to the
-      dataflow's data URL, and let the per-row ACTION column carry the
-      meaning: A appends, R replaces, D deletes. Replace this guess once the
-      write probes reach data loads. Their checks are labelled `none`: no SDMX
-      rule is being tested, only whether the workflow works.
+      THE DATA WRITES CANNOT WORK AS WRITTEN. SDMX-REST defines no data-write
+      API, and these requests guessed one: POST SDMX-CSV 2.0.0 to the
+      dataflow's data URL, the per-row ACTION column carrying the meaning (A
+      appends, R replaces, D deletes). The service has no such method: with
+      the key, the first one got 400 "Malformed request, Unknown method: post
+      for service: dataV3" (2026-11-12, CF-RAY a5945c01dce75d98-FRA). No route
+      names a data load, and the xcore team has been asked for theirs (see
+      the asks in docs/api/probes.yaml). Replace these steps once it is known.
+      Their checks are labelled `none`: no SDMX rule is being tested, only
+      whether the workflow works.
 
       SDMX-CSV 2.0.0 Append and Replace both overwrite an observation that
       already exists, so step 4's test cannot tell them apart and does not
       claim to.
 
-      CANNOT FINISH TODAY, AND LEAVES ITS STRUCTURES BEHIND, like folder 4.
-      The structures create is labelled `application/json` (D-65) and can
-      succeed, but the DELETEs get the gateway's 403, with the key too (D-63,
-      2026-11-11), so the four structures stay in the sandbox. The data writes
-      have never been sent with the key; they are labelled SDMX-CSV, and are
-      likely not read either (D-65 suggests the service reads only
-      `application/json`). Once D-63 is fixed: run the folder in order, and if
-      a run stops part-way, run steps 8-11 to delete what it left. On QA,
-      `make api-probe-cleanup` does the same (it sweeps QA only).
+      CANNOT FINISH TODAY, AND ITS STRUCTURES ARE ALREADY THERE. The
+      structures create is labelled `application/json` (D-65), and on
+      2026-11-12 it stored all four in QA's sandbox: the first write ever seen
+      to succeed on this service. The DELETEs get the gateway's 403, with the
+      key too (D-63), so they stay. Until D-63 is fixed, step 0 finds DF_WF
+      and fails, and so does step 1, since the structures exist. Once it is
+      fixed: run the folder in order, and if a run stops part-way, run steps
+      8-11 to delete what it left. On QA, `make api-probe-cleanup` does the
+      same (it sweeps QA only).
     steps:
       - name: precondition — the dataflow does not exist yet
         path: /structure/dataflow/{sandbox}/DF_WF/1.0.0-draft
@@ -444,7 +448,7 @@ workflows:
         body: workflow-dataset-append-sdmx-csv-2.0.0.csv
         headers:
           Content-Type: "application/vnd.sdmx.data+csv; version=2.0.0"
-        expect: a 2xx (no SDMX rule exists for data writes); not yet sent with the API key
+        expect: 'a 2xx (no SDMX rule exists for data writes); today 400 "Malformed request, Unknown method: post for service: dataV3" (2026-11-12): /data has no POST'
         checks:
           - basis: none
             rule: the load is accepted (2xx)
@@ -471,7 +475,7 @@ workflows:
         body: workflow-dataset-replace-sdmx-csv-2.0.0.csv
         headers:
           Content-Type: "application/vnd.sdmx.data+csv; version=2.0.0"
-        expect: a 2xx (no SDMX rule exists for data writes); not yet sent with the API key
+        expect: 'a 2xx (no SDMX rule exists for data writes); today 400 "Malformed request, Unknown method: post for service: dataV3" (2026-11-12): /data has no POST'
         checks:
           - basis: none
             rule: the update is accepted (2xx)
@@ -499,7 +503,7 @@ workflows:
         body: workflow-dataset-delete-sdmx-csv-2.0.0.csv
         headers:
           Content-Type: "application/vnd.sdmx.data+csv; version=2.0.0"
-        expect: a 2xx (no SDMX rule exists for data writes); not yet sent with the API key
+        expect: 'a 2xx (no SDMX rule exists for data writes); today 400 "Malformed request, Unknown method: post for service: dataV3" (2026-11-12): /data has no POST'
         checks:
           - basis: none
             rule: the delete is accepted (2xx)

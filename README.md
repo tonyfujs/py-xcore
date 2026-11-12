@@ -96,7 +96,7 @@ no other result in the collection means anything.
 
 ### Walk the basic workflows
 
-Import `docs/api/insomnia/py-xcore-workflows.insomnia_v4.json` (in Insomnia:
+Import `docs/api/insomnia/py-xcore-workflows.insomnia_v5.yaml` (in Insomnia:
 **Import**, then **File**) for five everyday workflows, one folder each, run top
 to bottom. Import that file only: the `workflow-*` files in
 `docs/api/examples/publish/` are request bodies the collection already holds, and

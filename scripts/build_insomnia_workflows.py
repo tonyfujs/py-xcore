@@ -1,9 +1,10 @@
 """Generate the Insomnia collection for five basic xcore workflows.
 
 ``make insomnia`` runs this after ``build_insomnia.py``. It reads
-``docs/api/workflows.yaml`` and writes an Insomnia v4 export with one folder per
-workflow: list the dataflows, fetch one with its parents and descendants, fetch
-its data, update a codelist, update a dataset.
+``docs/api/workflows.yaml`` and writes an Insomnia v5 YAML collection -- the
+format Insomnia 13 itself exports -- with one folder per workflow: list the
+dataflows, fetch one with its parents and descendants, fetch its data, update a
+codelist, update a dataset.
 
 The collection has one Insomnia sub-environment per xcore instance (DEV, QA,
 PROD), each with its own ``base_url`` and ``token``, so the same request goes to
@@ -16,7 +17,7 @@ probe runner uses -- and the build fails on any problem. The collection itself
 carries no runtime guard: a request edited by hand in Insomnia is sent as
 edited, to whichever instance is selected.
 
-The output is deterministic (``scripts/_insomnia_export.py`` serialises it)
+The output is deterministic (``scripts/_insomnia_v5.py`` serialises it)
 because ``tests/test_insomnia_workflows.py`` asserts that the committed file
 matches a fresh build.
 """
@@ -28,7 +29,8 @@ from pathlib import Path
 from typing import Any, Final
 
 from _collection_tree import CREDENTIAL_VARIABLE, Folder, Leaf
-from _insomnia_export import SubEnvironment, export_document, render
+from _insomnia_export import SubEnvironment
+from _insomnia_v5 import export_v5, render_v5
 from _probe_manifest import (
     API_DIR,
     JS_PREAMBLE,
@@ -51,7 +53,7 @@ from _workflow_manifest import (
 
 __all__ = ["build_collection", "render", "sub_environments"]
 
-OUTPUT_PATH: Final[Path] = API_DIR / "insomnia" / "py-xcore-workflows.insomnia_v4.json"
+OUTPUT_PATH: Final[Path] = API_DIR / "insomnia" / "py-xcore-workflows.insomnia_v5.yaml"
 
 #: Seeds the workspace and environment ids. Different from the deviation
 #: collection's, so importing one never replaces the other in Insomnia.
@@ -60,7 +62,8 @@ WORKSPACE_KEY: Final[str] = "py-xcore-workflows"
 #: Prefixes every folder and request scope, for the same reason.
 SCOPE_PREFIX: Final[str] = "workflows"
 
-SOURCE: Final[str] = "py-xcore:docs/api/workflows.yaml"
+#: Serialises a collection exactly as it is written to disk.
+render = render_v5
 
 
 def _step_description(
@@ -164,14 +167,14 @@ def build_tree(
 def build_collection(
     manifest: dict[str, Any], *, publish_dir: Path = PUBLISH_DIR
 ) -> dict[str, Any]:
-    """Validate the manifest and build the whole Insomnia v4 export.
+    """Validate the manifest and build the whole Insomnia v5 collection.
 
     Args:
         manifest: Parsed ``workflows.yaml``.
         publish_dir: The folder request bodies are read from.
 
     Returns:
-        The export document, ready to serialise.
+        The collection document, ready to serialise with :func:`render`.
 
     Raises:
         ValueError: If the manifest breaks any rule of
@@ -183,14 +186,13 @@ def build_collection(
         raise ValueError(
             "docs/api/workflows.yaml breaks these rules:\n  " + "\n  ".join(problems)
         )
-    return export_document(
+    return export_v5(
         build_tree(manifest, publish_dir=publish_dir),
         environment_of(manifest),
         workspace_key=WORKSPACE_KEY,
         environment_key=WORKSPACE_KEY,
         name=str(manifest["title"]),
         description=str(manifest["description"]).strip() + "\n",
-        source=SOURCE,
         sub_environments=sub_environments(manifest),
         active_environment=str(manifest["active_environment"]),
     )
@@ -211,9 +213,8 @@ def main() -> int:
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT_PATH.write_text(render(collection), encoding="utf-8", newline="\n")
 
-    resources = collection["resources"]
-    folders = sum(1 for item in resources if item["_type"] == "request_group")
-    requests = sum(1 for item in resources if item["_type"] == "request")
+    folders = len(collection["collection"])
+    requests = sum(len(folder["children"]) for folder in collection["collection"])
     print(
         f"Wrote {OUTPUT_PATH.relative_to(REPO_ROOT)}: "
         f"{folders} workflows, {requests} requests"

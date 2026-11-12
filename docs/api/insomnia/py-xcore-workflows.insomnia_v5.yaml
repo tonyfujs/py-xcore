@@ -1,0 +1,3337 @@
+type: collection.insomnia.rest/5.0
+schema_version: '5.1'
+name: py-xcore — xcore SDMX basic workflows
+meta:
+  id: wrk_833b5a165661e4694819855a
+  created: 0
+  modified: 0
+  description: |
+    Five everyday workflows against the xcore SDMX service, one folder each. Run
+    each folder in order, top to bottom.
+
+    1. List all available dataflows.
+    2. Retrieve a dataflow with all its parents and descendants.
+    3. Retrieve the data of a dataflow.
+    4. Update a codelist.
+    5. Update a dataset.
+
+    Choose the xcore instance from the environment menu: DEV, QA or PROD. QA is
+    selected on import. Each one holds its own service root (`base_url`) and its
+    own API key (`token`), so every request goes to the instance you chose, with
+    that instance's key. Paste each key into its environment (Manage
+    Environments). What the instances share, the dataflow and the sandbox, is in
+    the Base Environment; an instance's environment can override it.
+
+    PROD's `base_url` is committed empty, because its address is not known yet:
+    paste it into the PROD environment. The collection carries no runtime guard,
+    so with PROD selected every request goes to PROD, the writes of folders 4
+    and 5 included.
+
+    Pick the dataflow for folders 1-3 with the `flow_agency`, `flow_id` and
+    `flow_version` variables (default TN1 / MILLED_RICE / 1.0). The tests read
+    those variables when they run, so changing them retargets the requests and
+    the tests alike. Folders 1-3 need no key, and should pass today.
+
+    Folders 4 and 5 write, and only ever to the sandbox agency: the `sandbox`
+    variable, PYXCORE_TEST. They need your xcore API key in the `token`
+    variable, which every write sends as the `x-api-key` header (Auth tab: API
+    Key). Never commit it, and never share an exported environment that holds
+    it. Do not send it as a bearer token: the service answers any
+    `Authorization: Bearer` header with 500 (D-62).
+
+    The SDMX-JSON bodies are labelled `application/json`, the only label the
+    service reads: under SDMX-JSON's own media type the body is ignored and the
+    answer is 400 "Wrong empty message" (D-65, 2026-11-11).
+
+    On today's QA service, folders 4 and 5 cannot finish. A create is read and
+    can succeed, but the gateway answers every PUT and DELETE under /structure
+    with 403, with the key too (D-63, 2026-11-11). So nothing a create stores
+    can be replaced or deleted again: after one run, the folder's artefacts stay
+    in the sandbox, and its step 0 fails on every later run until D-63 is fixed.
+    The tests assert what SDMX-REST v2.0.0 requires, so they turn green once
+    D-63 is fixed. See docs/api/DEVIATIONS.md.
+
+    The curl command in each request's description targets QA, and reads the
+    body from its committed file, where {sandbox} still has to be replaced by
+    hand. For the instance you have selected, use the request's Copy as cURL.
+
+    Do not turn URL encoding back on. Every request disables it on purpose: the
+    service validates path segments before percent-decoding (D-04).
+
+    Generated from docs/api/workflows.yaml by `make insomnia`. Edits here are
+    lost on the next build; change the manifest instead.
+collection:
+- name: WF-1 — List all available dataflows
+  meta:
+    id: fld_12892f501e2f64c523ce5779
+    created: 0
+    modified: 0
+    sortKey: 0
+    description: |-
+      Every dataflow the service publishes, as stubs: agency, id, version and
+      name, without the rest of each definition. The last test checks that the
+      dataflow the next two folders use (the flow_agency, flow_id and
+      flow_version variables) is among them.
+
+      The stubs carry no URN, so the dataflow is matched on its three
+      identifying fields.
+  children:
+  - url: '{{ _.base_url }}/structure/dataflow'
+    name: 0. list every dataflow
+    meta:
+      id: req_0427c58eec4a2a3a9f00655e
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200, an SDMX-JSON structure message listing data.dataflows (three on QA, 2026-11)
+
+        Tests:
+        - [normative] 200 with an SDMX-JSON structure message
+        - [normative] at least one dataflow is listed, with its agency, id and version
+        - [none] the chosen dataflow (flow_agency, flow_id, flow_version) is listed
+
+        curl (QA): curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow?detail=allstubs'
+      sortKey: 0
+    method: GET
+    parameters:
+    - name: detail
+      value: allstubs
+      description: ''
+      disabled: false
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-1 · normative] 200 with an SDMX-JSON structure message", () => { api.expect([200]).to.include(res.code); api.expect((hdr('Content-Type') || '').toLowerCase()).to.match(new RegExp('^' + "application/vnd\\.sdmx\\.structure\\+json")); });
+        api.test("[WF-1 · normative] at least one dataflow is listed, with its agency, id and version", () => { api.expect(at(doc(), "data.dataflows[0].agencyID")).to.not.equal(undefined); api.expect(at(doc(), "data.dataflows[0].id")).to.not.equal(undefined); api.expect(at(doc(), "data.dataflows[0].version")).to.not.equal(undefined); });
+        api.test("[WF-1 · none] the chosen dataflow (flow_agency, flow_id, flow_version) is listed", () => { api.expect(someItem("data.dataflows", {"agencyID": "{flow_agency}", "id": "{flow_id}", "version": "{flow_version}"}), "no element of data.dataflows matches").to.equal(true); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+- name: WF-2 — Retrieve a dataflow with all its parents and descendants
+  meta:
+    id: fld_d7e7edd3b75948a20ecf66f5
+    created: 0
+    modified: 0
+    sortKey: 1
+    description: |-
+      One request. `references=all` returns the dataflow, its parents and
+      siblings (the categorisation that files it, the constraints that
+      restrict it), and its descendants (the DSD, and the codelists and concept
+      schemes the DSD uses). SDMX-REST v2.0.0 defines it as parentsandsiblings
+      plus descendants. Verified correct on QA.
+
+      The DSD's id differs from the dataflow's on the WB.DEC dataflows
+      (DF_WDI_LABOR uses DS_WDI_LABOR), so the DSD test follows the URN the
+      dataflow names rather than assuming the id.
+
+      The constraints arrive as `contentConstraints`, the SDMX-JSON 1.0 name.
+      SDMX-JSON 2.0.0 calls them `dataConstraints` (D-40), so that test checks
+      what the service sends and is labelled `none`, not normative.
+  children:
+  - url: '{{ _.base_url }}/structure/dataflow/{{ _.flow_agency }}/{{ _.flow_id }}/{{ _.flow_version }}'
+    name: 0. the dataflow with references=all
+    meta:
+      id: req_ecfad6ad0489bd49989def2e
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200, the dataflow plus its DSD, codelists, concept schemes, categorisation and constraints (~90 KB for MILLED_RICE, ~1.2 MB for each WB.DEC dataflow)
+
+        Tests:
+        - [normative] 200 with an SDMX-JSON structure message
+        - [normative] the requested dataflow is returned
+        - [normative] descendant: the DSD the dataflow names is included
+        - [normative] descendants: the concept schemes the DSD uses are included
+        - [none] descendants: codelists are included (every QA dataflow uses some)
+        - [none] parent: the categorisation of the dataflow is included (every QA dataflow has one)
+        - [none] parents: its constraints are included, as contentConstraints (D-40)
+
+        curl (QA): curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0?references=all'
+      sortKey: 0
+    method: GET
+    parameters:
+    - name: references
+      value: all
+      description: ''
+      disabled: false
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-2 · normative] 200 with an SDMX-JSON structure message", () => { api.expect([200]).to.include(res.code); api.expect((hdr('Content-Type') || '').toLowerCase()).to.match(new RegExp('^' + "application/vnd\\.sdmx\\.structure\\+json")); });
+        api.test("[WF-2 · normative] the requested dataflow is returned", () => { api.expect(someItem("data.dataflows", {"agencyID": "{flow_agency}", "id": "{flow_id}", "version": "{flow_version}"}), "no element of data.dataflows matches").to.equal(true); });
+        api.test("[WF-2 · normative] descendant: the DSD the dataflow names is included", () => { api.expect(dsdIncluded()).to.equal(true); });
+        api.test("[WF-2 · normative] descendants: the concept schemes the DSD uses are included", () => { api.expect(at(doc(), "data.conceptSchemes[0].id")).to.not.equal(undefined); });
+        api.test("[WF-2 · none] descendants: codelists are included (every QA dataflow uses some)", () => { api.expect(at(doc(), "data.codelists[0].id")).to.not.equal(undefined); });
+        api.test("[WF-2 · none] parent: the categorisation of the dataflow is included (every QA dataflow has one)", () => { api.expect(at(doc(), "data.categorisations[0].id")).to.not.equal(undefined); });
+        api.test("[WF-2 · none] parents: its constraints are included, as contentConstraints (D-40)", () => { api.expect(at(doc(), "data.contentConstraints[0].id")).to.not.equal(undefined); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+- name: WF-3 — Retrieve the data of a dataflow
+  meta:
+    id: fld_dea779caa71b756a16b59671
+    created: 0
+    modified: 0
+    sortKey: 2
+    description: |-
+      The dataflow's observations as SDMX-JSON, flat
+      (dimensionAtObservation=AllDimensions), with every attribute and measure.
+      This is the known-good `data-flat` request of the baseline.
+
+      `limit=1000` caps the response, so pointing this folder at
+      WB.DEC/DF_WDI_POPULATION (~3 M observations) stays safe. `limit` is
+      SDMX-REST 2.2 surface, and the service answers 206 when the cap
+      truncates. MILLED_RICE has 97 observations and comes back whole.
+  children:
+  - url: '{{ _.base_url }}/data/dataflow/{{ _.flow_agency }}/{{ _.flow_id }}/{{ _.flow_version }}'
+    name: 0. the data, flat, capped at 1000 observations
+    meta:
+      id: req_06a13055679fe1fb11ae3452
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200 (206 when the cap truncates), SDMX-JSON data; 97 observations for MILLED_RICE, sorted by every dimension (sort is SDMX-REST 2.2 surface, D-23; sort=* observed 2026-11-12)
+
+        Tests:
+        - [normative] 200, or 206 when the cap truncates the result
+        - [none] the data message holds observations
+        - [none] the data message names the requested dataflow
+
+        curl (QA): curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?attributes=all&measures=all&dimensionAtObservation=AllDimensions&limit=1000&sort=*'
+      sortKey: 0
+    method: GET
+    parameters:
+    - name: attributes
+      value: all
+      description: ''
+      disabled: false
+    - name: measures
+      value: all
+      description: ''
+      disabled: false
+    - name: dimensionAtObservation
+      value: AllDimensions
+      description: ''
+      disabled: false
+    - name: limit
+      value: '1000'
+      description: ''
+      disabled: false
+    - name: sort
+      value: '*'
+      description: ''
+      disabled: false
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-3 · normative] 200, or 206 when the cap truncates the result", () => { api.expect([200, 206]).to.include(res.code); });
+        api.test("[WF-3 · none] the data message holds observations", () => { api.expect(inRange(obsCount(), 1, 2147483648)).to.equal(true); });
+        api.test("[WF-3 · none] the data message names the requested dataflow", () => { api.expect(someItem("data.structures[0].links", {"rel": "dataflow", "urn": "urn:sdmx:org.sdmx.infomodel.datastructure.Dataflow={flow_agency}:{flow_id}({flow_version})"}), "no element of data.structures[0].links matches").to.equal(true); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+- name: WF-4 — Update a codelist (sandbox, needs the API key)
+  meta:
+    id: fld_1d124acf9e26d7bdf907d3b6
+    created: 0
+    modified: 0
+    sortKey: 3
+    description: |-
+      Create a codelist in the sandbox, then update it both ways SDMX-REST
+      v2.0.0 offers, read it back after each change, and delete it. It is
+      PYXCORE_TEST:WF_CODELIST(1.0.0-draft), a draft version, so that it can
+      be deleted.
+
+      1. `POST /structure` creates it with codes A and B.
+      2. `PUT` replaces it in full. The new version renames A and adds C.
+      3. `POST /structure/codelist` with `isPartial: true` adds D and leaves the
+         other codes as they are.
+
+      CANNOT FINISH TODAY, AND LEAVES THE CODELIST BEHIND. The create and
+      the partial update are labelled `application/json`, the only label the
+      service reads (D-65), so they can succeed. But the gateway answers the
+      PUT and the DELETE with 403, with the key too (D-63, 2026-11-11): the
+      full replace fails, and nothing can delete WF_CODELIST afterwards. On
+      the next run step 0 finds it and fails, and so does the create. The
+      tests assert what SDMX-REST v2.0.0 requires; they turn green once D-63
+      is fixed.
+
+      Run the folder in order. Once D-63 is fixed, a failing step 0 means a
+      previous run left the codelist behind: run steps 7 and 8 first (on QA,
+      `make api-probe-cleanup` also removes it; it sweeps QA only).
+  children:
+  - url: '{{ _.base_url }}/structure/codelist/{{ _.sandbox }}/WF_CODELIST/1.0.0-draft'
+    name: 0. precondition — the codelist does not exist yet
+    meta:
+      id: req_a1a06fd34e0e0162f80bd6e8
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 404 — nothing is left from an earlier run
+
+        Tests:
+        - [normative] 404, nothing left from an earlier run
+
+        curl (QA): curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/WF_CODELIST/1.0.0-draft
+      sortKey: 0
+    method: GET
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-4 · normative] 404, nothing left from an earlier run", () => { api.expect([404]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure'
+    name: 1. create the codelist with codes A and B
+    meta:
+      id: req_06b81cd7930a89a9e1b11d82
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 201 with a SubmitStructureResponse (SDMX-REST v2.0.0); labelled application/json because the service reads no other label (D-65)
+
+        Tests:
+        - [normative] 201, the codelist is created
+
+        curl (QA): curl -g -i -X POST -H 'Content-Type: application/json' -H 'x-api-key: ***' --data-binary @docs/api/examples/publish/workflow-codelist-create-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure
+      sortKey: 1
+    method: POST
+    body:
+      mimeType: application/json
+      text: |
+        {
+          "meta": {
+            "schema": "https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json",
+            "id": "WORKFLOW_CODELIST_CREATE",
+            "test": true,
+            "prepared": "2026-11-10T00:00:00Z",
+            "contentLanguages": ["en"],
+            "sender": {"id": "{{ _.sandbox }}"}
+          },
+          "data": {
+            "codelists": [
+              {
+                "id": "WF_CODELIST",
+                "agencyID": "{{ _.sandbox }}",
+                "version": "1.0.0-draft",
+                "name": "py-xcore workflow: the codelist workflow 4 updates",
+                "names": {"en": "py-xcore workflow: the codelist workflow 4 updates"},
+                "isPartial": false,
+                "codes": [
+                  {"id": "A", "name": "Alpha", "names": {"en": "Alpha"}},
+                  {"id": "B", "name": "Beta", "names": {"en": "Beta"}}
+                ]
+              }
+            ]
+          }
+        }
+    headers:
+    - name: Content-Type
+      value: application/json
+      description: ''
+      disabled: false
+    authentication:
+      type: apikey
+      disabled: false
+      key: x-api-key
+      value: '{{ _.token }}'
+      addTo: header
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-4 · normative] 201, the codelist is created", () => { api.expect([201]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure/codelist/{{ _.sandbox }}/WF_CODELIST/1.0.0-draft'
+    name: 2. read it back
+    meta:
+      id: req_7c12e9266fc66cd365be7ffa
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200, the codelist with codes A and B
+
+        Tests:
+        - [normative] 200, the codelist exists
+        - [none] it holds the two codes sent, A then B
+
+        curl (QA): curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/WF_CODELIST/1.0.0-draft
+      sortKey: 2
+    method: GET
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-4 · normative] 200, the codelist exists", () => { api.expect([200]).to.include(res.code); });
+        api.test("[WF-4 · none] it holds the two codes sent, A then B", () => { api.expect((at(doc(), "data.codelists[0].codes") || []).length).to.equal(2); api.expect(at(doc(), "data.codelists[0].codes[0].id")).to.deep.equal("A"); api.expect(at(doc(), "data.codelists[0].codes[1].id")).to.deep.equal("B"); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure/codelist/{{ _.sandbox }}/WF_CODELIST/1.0.0-draft'
+    name: 3. replace it in full — rename A, add C
+    meta:
+      id: req_f9b065247e60987a18c8dd94
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200 with a SubmitStructureResponse (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
+
+        Tests:
+        - [normative] 200, the codelist is replaced
+
+        curl (QA): curl -g -i -X PUT -H 'Content-Type: application/json' -H 'x-api-key: ***' --data-binary @docs/api/examples/publish/workflow-codelist-replace-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/WF_CODELIST/1.0.0-draft
+      sortKey: 3
+    method: PUT
+    body:
+      mimeType: application/json
+      text: |
+        {
+          "meta": {
+            "schema": "https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json",
+            "id": "WORKFLOW_CODELIST_REPLACE",
+            "test": true,
+            "prepared": "2026-11-10T00:00:00Z",
+            "contentLanguages": ["en"],
+            "sender": {"id": "{{ _.sandbox }}"}
+          },
+          "data": {
+            "codelists": [
+              {
+                "id": "WF_CODELIST",
+                "agencyID": "{{ _.sandbox }}",
+                "version": "1.0.0-draft",
+                "name": "py-xcore workflow: the codelist workflow 4 updates",
+                "names": {"en": "py-xcore workflow: the codelist workflow 4 updates"},
+                "isPartial": false,
+                "codes": [
+                  {"id": "A", "name": "Alpha (replaced)", "names": {"en": "Alpha (replaced)"}},
+                  {"id": "B", "name": "Beta", "names": {"en": "Beta"}},
+                  {"id": "C", "name": "Gamma", "names": {"en": "Gamma"}}
+                ]
+              }
+            ]
+          }
+        }
+    headers:
+    - name: Content-Type
+      value: application/json
+      description: ''
+      disabled: false
+    authentication:
+      type: apikey
+      disabled: false
+      key: x-api-key
+      value: '{{ _.token }}'
+      addTo: header
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-4 · normative] 200, the codelist is replaced", () => { api.expect([200]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure/codelist/{{ _.sandbox }}/WF_CODELIST/1.0.0-draft'
+    name: 4. read the replacement back
+    meta:
+      id: req_484aafeb5de1fe056ec29f24
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200, codes A (renamed), B and C
+
+        Tests:
+        - [normative] 200, the codelist exists
+        - [normative] a full replace: exactly the three codes sent, A renamed
+
+        curl (QA): curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/WF_CODELIST/1.0.0-draft
+      sortKey: 4
+    method: GET
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-4 · normative] 200, the codelist exists", () => { api.expect([200]).to.include(res.code); });
+        api.test("[WF-4 · normative] a full replace: exactly the three codes sent, A renamed", () => { api.expect((at(doc(), "data.codelists[0].codes") || []).length).to.equal(3); api.expect(at(doc(), "data.codelists[0].codes[0].name")).to.deep.equal("Alpha (replaced)"); api.expect(at(doc(), "data.codelists[0].codes[2].id")).to.deep.equal("C"); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure/codelist'
+    name: 5. add D with a partial update (isPartial)
+    meta:
+      id: req_8ff87ed690ea21eda0ad0515
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200 with a SubmitStructureResponse (SDMX-REST v2.0.0, partial item-scheme update); labelled application/json (D-65)
+
+        Tests:
+        - [normative] 200, the partial update is applied
+
+        curl (QA): curl -g -i -X POST -H 'Content-Type: application/json' -H 'x-api-key: ***' --data-binary @docs/api/examples/publish/workflow-codelist-partial-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist
+      sortKey: 5
+    method: POST
+    body:
+      mimeType: application/json
+      text: |
+        {
+          "meta": {
+            "schema": "https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json",
+            "id": "WORKFLOW_CODELIST_PARTIAL",
+            "test": true,
+            "prepared": "2026-11-10T00:00:00Z",
+            "contentLanguages": ["en"],
+            "sender": {"id": "{{ _.sandbox }}"}
+          },
+          "data": {
+            "codelists": [
+              {
+                "id": "WF_CODELIST",
+                "agencyID": "{{ _.sandbox }}",
+                "version": "1.0.0-draft",
+                "name": "py-xcore workflow: the codelist workflow 4 updates",
+                "names": {"en": "py-xcore workflow: the codelist workflow 4 updates"},
+                "isPartial": true,
+                "codes": [
+                  {"id": "D", "name": "Delta", "names": {"en": "Delta"}}
+                ]
+              }
+            ]
+          }
+        }
+    headers:
+    - name: Content-Type
+      value: application/json
+      description: ''
+      disabled: false
+    authentication:
+      type: apikey
+      disabled: false
+      key: x-api-key
+      value: '{{ _.token }}'
+      addTo: header
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-4 · normative] 200, the partial update is applied", () => { api.expect([200]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure/codelist/{{ _.sandbox }}/WF_CODELIST/1.0.0-draft'
+    name: 6. read the partial update back
+    meta:
+      id: req_f0e1e0337a75b6ab6360b9e2
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200, codes A (still renamed), B, C and D
+
+        Tests:
+        - [normative] 200, the codelist exists
+        - [normative] a partial update: D is appended and the other codes are kept
+
+        curl (QA): curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/WF_CODELIST/1.0.0-draft
+      sortKey: 6
+    method: GET
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-4 · normative] 200, the codelist exists", () => { api.expect([200]).to.include(res.code); });
+        api.test("[WF-4 · normative] a partial update: D is appended and the other codes are kept", () => { api.expect((at(doc(), "data.codelists[0].codes") || []).length).to.equal(4); api.expect(at(doc(), "data.codelists[0].codes[0].name")).to.deep.equal("Alpha (replaced)"); api.expect(at(doc(), "data.codelists[0].codes[3].id")).to.deep.equal("D"); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure/codelist/{{ _.sandbox }}/WF_CODELIST/1.0.0-draft'
+    name: 7. delete the codelist
+    meta:
+      id: req_1438df82a83b610030d5cf69
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200 with a SubmitStructureResponse (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
+
+        Tests:
+        - [normative] 200, the codelist is deleted
+
+        curl (QA): curl -g -i -X DELETE -H 'x-api-key: ***' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/WF_CODELIST/1.0.0-draft
+      sortKey: 7
+    method: DELETE
+    authentication:
+      type: apikey
+      disabled: false
+      key: x-api-key
+      value: '{{ _.token }}'
+      addTo: header
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-4 · normative] 200, the codelist is deleted", () => { api.expect([200]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure/codelist/{{ _.sandbox }}/WF_CODELIST/1.0.0-draft'
+    name: 8. it is gone
+    meta:
+      id: req_539d02fc295014566dd3318a
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 404
+
+        Tests:
+        - [normative] 404, nothing is left behind
+
+        curl (QA): curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/WF_CODELIST/1.0.0-draft
+      sortKey: 8
+    method: GET
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-4 · normative] 404, nothing is left behind", () => { api.expect([404]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+- name: WF-5 — Update a dataset (sandbox, needs the API key, unverified guess)
+  meta:
+    id: fld_75ab32be77b0df6e47b1354e
+    created: 0
+    modified: 0
+    sortKey: 4
+    description: |-
+      Create a minimal dataflow in the sandbox, load two observations, update
+      them, read the data back after each change, then delete the data and
+      every structure. The structures are codelist CL_WF_AREA (codes X and Y),
+      concept scheme CS_WF, DSD DSD_WF (REF_AREA by TIME_PERIOD, measure
+      OBS_VALUE) and dataflow DF_WF. All of them are PYXCORE_TEST, version
+      1.0.0-draft, and the fixture references nothing outside the sandbox.
+
+      THE DATA WRITES CANNOT WORK AS WRITTEN. SDMX-REST defines no data-write
+      API, and these requests guessed one: POST SDMX-CSV 2.0.0 to the
+      dataflow's data URL, the per-row ACTION column carrying the meaning (A
+      appends, R replaces, D deletes). The service has no such method: with
+      the key, the first one got 400 "Malformed request, Unknown method: post
+      for service: dataV3" (2026-11-12, CF-RAY a5945c01dce75d98-FRA). No route
+      names a data load, and the xcore team has been asked for theirs (see
+      the asks in docs/api/probes.yaml). Replace these steps once it is known.
+      Their checks are labelled `none`: no SDMX rule is being tested, only
+      whether the workflow works.
+
+      SDMX-CSV 2.0.0 Append and Replace both overwrite an observation that
+      already exists, so step 4's test cannot tell them apart and does not
+      claim to.
+
+      CANNOT FINISH TODAY, AND ITS STRUCTURES ARE ALREADY THERE. The
+      structures create is labelled `application/json` (D-65), and on
+      2026-11-12 it stored all four in QA's sandbox: the first write ever seen
+      to succeed on this service. The DELETEs get the gateway's 403, with the
+      key too (D-63), so they stay. Until D-63 is fixed, step 0 finds DF_WF
+      and fails, and so does step 1, since the structures exist. Once it is
+      fixed: run the folder in order, and if a run stops part-way, run steps
+      8-11 to delete what it left. On QA, `make api-probe-cleanup` does the
+      same (it sweeps QA only).
+  children:
+  - url: '{{ _.base_url }}/structure/dataflow/{{ _.sandbox }}/DF_WF/1.0.0-draft'
+    name: 0. precondition — the dataflow does not exist yet
+    meta:
+      id: req_f7f1898465e67e11087554cc
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 404 — nothing is left from an earlier run
+
+        Tests:
+        - [normative] 404, nothing left from an earlier run
+
+        curl (QA): curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/PYXCORE_TEST/DF_WF/1.0.0-draft
+      sortKey: 0
+    method: GET
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-5 · normative] 404, nothing left from an earlier run", () => { api.expect([404]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure'
+    name: 1. create the codelist, concept scheme, DSD and dataflow
+    meta:
+      id: req_a92576f0dc3257b6517d2205
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 201 with a SubmitStructureResponse (SDMX-REST v2.0.0); labelled application/json because the service reads no other label (D-65)
+
+        Tests:
+        - [normative] 201, the four structures are created
+
+        curl (QA): curl -g -i -X POST -H 'Content-Type: application/json' -H 'x-api-key: ***' --data-binary @docs/api/examples/publish/workflow-dataset-structures-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure
+      sortKey: 1
+    method: POST
+    body:
+      mimeType: application/json
+      text: |
+        {
+          "meta": {
+            "schema": "https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json",
+            "id": "WORKFLOW_DATASET_STRUCTURES",
+            "test": true,
+            "prepared": "2026-11-10T00:00:00Z",
+            "contentLanguages": ["en"],
+            "sender": {"id": "{{ _.sandbox }}"}
+          },
+          "data": {
+            "dataStructures": [
+              {
+                "id": "DSD_WF",
+                "agencyID": "{{ _.sandbox }}",
+                "version": "1.0.0-draft",
+                "name": "py-xcore workflow: the DSD of the dataset workflow 5 updates",
+                "names": {"en": "py-xcore workflow: the DSD of the dataset workflow 5 updates"},
+                "dataStructureComponents": {
+                  "dimensionList": {
+                    "id": "DimensionDescriptor",
+                    "dimensions": [
+                      {
+                        "id": "REF_AREA",
+                        "position": 0,
+                        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept={{ _.sandbox }}:CS_WF(1.0.0-draft).REF_AREA",
+                        "localRepresentation": {
+                          "enumeration": "urn:sdmx:org.sdmx.infomodel.codelist.Codelist={{ _.sandbox }}:CL_WF_AREA(1.0.0-draft)"
+                        }
+                      }
+                    ],
+                    "timeDimension": {
+                      "id": "TIME_PERIOD",
+                      "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept={{ _.sandbox }}:CS_WF(1.0.0-draft).TIME_PERIOD",
+                      "localRepresentation": {
+                        "format": {"dataType": "ObservationalTimePeriod"}
+                      }
+                    }
+                  },
+                  "measureList": {
+                    "id": "MeasureDescriptor",
+                    "measures": [
+                      {
+                        "id": "OBS_VALUE",
+                        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept={{ _.sandbox }}:CS_WF(1.0.0-draft).OBS_VALUE",
+                        "localRepresentation": {
+                          "format": {"dataType": "Decimal"}
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "dataflows": [
+              {
+                "id": "DF_WF",
+                "agencyID": "{{ _.sandbox }}",
+                "version": "1.0.0-draft",
+                "name": "py-xcore workflow: the dataset workflow 5 updates",
+                "names": {"en": "py-xcore workflow: the dataset workflow 5 updates"},
+                "structure": "urn:sdmx:org.sdmx.infomodel.datastructure.DataStructure={{ _.sandbox }}:DSD_WF(1.0.0-draft)"
+              }
+            ],
+            "codelists": [
+              {
+                "id": "CL_WF_AREA",
+                "agencyID": "{{ _.sandbox }}",
+                "version": "1.0.0-draft",
+                "name": "py-xcore workflow: reference areas",
+                "names": {"en": "py-xcore workflow: reference areas"},
+                "isPartial": false,
+                "codes": [
+                  {"id": "X", "name": "Area X", "names": {"en": "Area X"}},
+                  {"id": "Y", "name": "Area Y", "names": {"en": "Area Y"}}
+                ]
+              }
+            ],
+            "conceptSchemes": [
+              {
+                "id": "CS_WF",
+                "agencyID": "{{ _.sandbox }}",
+                "version": "1.0.0-draft",
+                "name": "py-xcore workflow: concepts",
+                "names": {"en": "py-xcore workflow: concepts"},
+                "isPartial": false,
+                "concepts": [
+                  {"id": "REF_AREA", "name": "Reference area", "names": {"en": "Reference area"}},
+                  {"id": "TIME_PERIOD", "name": "Time period", "names": {"en": "Time period"}},
+                  {"id": "OBS_VALUE", "name": "Observation value", "names": {"en": "Observation value"}}
+                ]
+              }
+            ]
+          }
+        }
+    headers:
+    - name: Content-Type
+      value: application/json
+      description: ''
+      disabled: false
+    authentication:
+      type: apikey
+      disabled: false
+      key: x-api-key
+      value: '{{ _.token }}'
+      addTo: header
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-5 · normative] 201, the four structures are created", () => { api.expect([201]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/data/dataflow/{{ _.sandbox }}/DF_WF/1.0.0-draft'
+    name: 2. load two observations (ACTION A)
+    meta:
+      id: req_0e70e2f397baaf1f4cba1edd
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: a 2xx (no SDMX rule exists for data writes); today 400 "Malformed request, Unknown method: post for service: dataV3" (2026-11-12): /data has no POST
+
+        Tests:
+        - [none] the load is accepted (2xx)
+
+        curl (QA): curl -g -i -X POST -H 'Content-Type: application/vnd.sdmx.data+csv; version=2.0.0' -H 'x-api-key: ***' --data-binary @docs/api/examples/publish/workflow-dataset-append-sdmx-csv-2.0.0.csv https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/PYXCORE_TEST/DF_WF/1.0.0-draft
+      sortKey: 2
+    method: POST
+    body:
+      mimeType: application/vnd.sdmx.data+csv; version=2.0.0
+      text: |
+        STRUCTURE,STRUCTURE_ID,ACTION,REF_AREA,TIME_PERIOD,OBS_VALUE
+        dataflow,{{ _.sandbox }}:DF_WF(1.0.0-draft),A,X,2020,1
+        dataflow,{{ _.sandbox }}:DF_WF(1.0.0-draft),A,Y,2020,2
+    headers:
+    - name: Content-Type
+      value: application/vnd.sdmx.data+csv; version=2.0.0
+      description: ''
+      disabled: false
+    authentication:
+      type: apikey
+      disabled: false
+      key: x-api-key
+      value: '{{ _.token }}'
+      addTo: header
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-5 · none] the load is accepted (2xx)", () => { api.expect([200, 201, 202, 204, 207]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/data/dataflow/{{ _.sandbox }}/DF_WF/1.0.0-draft'
+    name: 3. read the data back
+    meta:
+      id: req_f3d97833a4e1f1f6227d7a81
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200, SDMX-CSV with X/2020 = 1 and Y/2020 = 2
+
+        Tests:
+        - [normative] 200, the dataflow has data
+        - [none] exactly the two observations loaded
+
+        curl (QA): curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/PYXCORE_TEST/DF_WF/1.0.0-draft?format=csv'
+      sortKey: 3
+    method: GET
+    parameters:
+    - name: format
+      value: csv
+      description: ''
+      disabled: false
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-5 · normative] 200, the dataflow has data", () => { api.expect([200]).to.include(res.code); });
+        api.test("[WF-5 · none] exactly the two observations loaded", () => { api.expect(obsCount()).to.equal(2); api.expect(csvHas({"REF_AREA": "X", "TIME_PERIOD": "2020", "OBS_VALUE": "1"}), "no CSV row has {\"REF_AREA\": \"X\", \"TIME_PERIOD\": \"2020\", \"OBS_VALUE\": \"1\"}").to.equal(true); api.expect(csvHas({"REF_AREA": "Y", "TIME_PERIOD": "2020", "OBS_VALUE": "2"}), "no CSV row has {\"REF_AREA\": \"Y\", \"TIME_PERIOD\": \"2020\", \"OBS_VALUE\": \"2\"}").to.equal(true); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/data/dataflow/{{ _.sandbox }}/DF_WF/1.0.0-draft'
+    name: 4. update — replace X/2020 (ACTION R), append X/2021 (ACTION A)
+    meta:
+      id: req_892dce7ab29dd889a2e24889
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: a 2xx (no SDMX rule exists for data writes); today 400 "Malformed request, Unknown method: post for service: dataV3" (2026-11-12): /data has no POST
+
+        Tests:
+        - [none] the update is accepted (2xx)
+
+        curl (QA): curl -g -i -X POST -H 'Content-Type: application/vnd.sdmx.data+csv; version=2.0.0' -H 'x-api-key: ***' --data-binary @docs/api/examples/publish/workflow-dataset-replace-sdmx-csv-2.0.0.csv https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/PYXCORE_TEST/DF_WF/1.0.0-draft
+      sortKey: 4
+    method: POST
+    body:
+      mimeType: application/vnd.sdmx.data+csv; version=2.0.0
+      text: |
+        STRUCTURE,STRUCTURE_ID,ACTION,REF_AREA,TIME_PERIOD,OBS_VALUE
+        dataflow,{{ _.sandbox }}:DF_WF(1.0.0-draft),R,X,2020,10
+        dataflow,{{ _.sandbox }}:DF_WF(1.0.0-draft),A,X,2021,3
+    headers:
+    - name: Content-Type
+      value: application/vnd.sdmx.data+csv; version=2.0.0
+      description: ''
+      disabled: false
+    authentication:
+      type: apikey
+      disabled: false
+      key: x-api-key
+      value: '{{ _.token }}'
+      addTo: header
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-5 · none] the update is accepted (2xx)", () => { api.expect([200, 201, 202, 204, 207]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/data/dataflow/{{ _.sandbox }}/DF_WF/1.0.0-draft'
+    name: 5. read the update back
+    meta:
+      id: req_97b879d099dd57c2663b79fe
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200, SDMX-CSV with X/2020 = 10, X/2021 = 3 and Y/2020 = 2
+
+        Tests:
+        - [normative] 200, the dataflow has data
+        - [none] the update is visible, and Y/2020 is untouched
+
+        curl (QA): curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/PYXCORE_TEST/DF_WF/1.0.0-draft?format=csv'
+      sortKey: 5
+    method: GET
+    parameters:
+    - name: format
+      value: csv
+      description: ''
+      disabled: false
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-5 · normative] 200, the dataflow has data", () => { api.expect([200]).to.include(res.code); });
+        api.test("[WF-5 · none] the update is visible, and Y/2020 is untouched", () => { api.expect(obsCount()).to.equal(3); api.expect(csvHas({"REF_AREA": "X", "TIME_PERIOD": "2020", "OBS_VALUE": "10"}), "no CSV row has {\"REF_AREA\": \"X\", \"TIME_PERIOD\": \"2020\", \"OBS_VALUE\": \"10\"}").to.equal(true); api.expect(csvHas({"REF_AREA": "X", "TIME_PERIOD": "2021", "OBS_VALUE": "3"}), "no CSV row has {\"REF_AREA\": \"X\", \"TIME_PERIOD\": \"2021\", \"OBS_VALUE\": \"3\"}").to.equal(true); api.expect(csvHas({"REF_AREA": "Y", "TIME_PERIOD": "2020", "OBS_VALUE": "2"}), "no CSV row has {\"REF_AREA\": \"Y\", \"TIME_PERIOD\": \"2020\", \"OBS_VALUE\": \"2\"}").to.equal(true); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/data/dataflow/{{ _.sandbox }}/DF_WF/1.0.0-draft'
+    name: 6. delete all of the dataflow's data (ACTION D)
+    meta:
+      id: req_1219c7a5d5139692f157873c
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: a 2xx (no SDMX rule exists for data writes); today 400 "Malformed request, Unknown method: post for service: dataV3" (2026-11-12): /data has no POST
+
+        Tests:
+        - [none] the delete is accepted (2xx)
+
+        curl (QA): curl -g -i -X POST -H 'Content-Type: application/vnd.sdmx.data+csv; version=2.0.0' -H 'x-api-key: ***' --data-binary @docs/api/examples/publish/workflow-dataset-delete-sdmx-csv-2.0.0.csv https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/PYXCORE_TEST/DF_WF/1.0.0-draft
+      sortKey: 6
+    method: POST
+    body:
+      mimeType: application/vnd.sdmx.data+csv; version=2.0.0
+      text: |
+        STRUCTURE,STRUCTURE_ID,ACTION
+        dataflow,{{ _.sandbox }}:DF_WF(1.0.0-draft),D
+    headers:
+    - name: Content-Type
+      value: application/vnd.sdmx.data+csv; version=2.0.0
+      description: ''
+      disabled: false
+    authentication:
+      type: apikey
+      disabled: false
+      key: x-api-key
+      value: '{{ _.token }}'
+      addTo: header
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-5 · none] the delete is accepted (2xx)", () => { api.expect([200, 201, 202, 204, 207]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/data/dataflow/{{ _.sandbox }}/DF_WF/1.0.0-draft'
+    name: 7. the data is gone
+    meta:
+      id: req_78568c3c451ffee41374d584
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: no observations left (200 with an empty result, as the service answers an empty query today)
+
+        Tests:
+        - [none] no observations are left
+
+        curl (QA): curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/PYXCORE_TEST/DF_WF/1.0.0-draft?format=csv'
+      sortKey: 7
+    method: GET
+    parameters:
+    - name: format
+      value: csv
+      description: ''
+      disabled: false
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-5 · none] no observations are left", () => { api.expect(obsCount()).to.equal(0); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure/dataflow/{{ _.sandbox }}/DF_WF/1.0.0-draft'
+    name: 8. delete the dataflow
+    meta:
+      id: req_8c3a418aeb265238e8971d10
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200 (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
+
+        Tests:
+        - [normative] 200, the dataflow is deleted
+
+        curl (QA): curl -g -i -X DELETE -H 'x-api-key: ***' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/PYXCORE_TEST/DF_WF/1.0.0-draft
+      sortKey: 8
+    method: DELETE
+    authentication:
+      type: apikey
+      disabled: false
+      key: x-api-key
+      value: '{{ _.token }}'
+      addTo: header
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-5 · normative] 200, the dataflow is deleted", () => { api.expect([200]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure/datastructure/{{ _.sandbox }}/DSD_WF/1.0.0-draft'
+    name: 9. delete the DSD
+    meta:
+      id: req_d3d6886ed1fea1033fc01dad
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200 (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
+
+        Tests:
+        - [normative] 200, the DSD is deleted
+
+        curl (QA): curl -g -i -X DELETE -H 'x-api-key: ***' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/datastructure/PYXCORE_TEST/DSD_WF/1.0.0-draft
+      sortKey: 9
+    method: DELETE
+    authentication:
+      type: apikey
+      disabled: false
+      key: x-api-key
+      value: '{{ _.token }}'
+      addTo: header
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-5 · normative] 200, the DSD is deleted", () => { api.expect([200]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure/codelist/{{ _.sandbox }}/CL_WF_AREA/1.0.0-draft'
+    name: 10. delete the codelist
+    meta:
+      id: req_14f183a8f729fae66acd38cc
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200 (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
+
+        Tests:
+        - [normative] 200, the codelist is deleted
+
+        curl (QA): curl -g -i -X DELETE -H 'x-api-key: ***' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/CL_WF_AREA/1.0.0-draft
+      sortKey: 10
+    method: DELETE
+    authentication:
+      type: apikey
+      disabled: false
+      key: x-api-key
+      value: '{{ _.token }}'
+      addTo: header
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-5 · normative] 200, the codelist is deleted", () => { api.expect([200]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure/conceptscheme/{{ _.sandbox }}/CS_WF/1.0.0-draft'
+    name: 11. delete the concept scheme
+    meta:
+      id: req_fd36fc528297153bb954d008
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 200 (SDMX-REST v2.0.0); today 403 from the gateway (D-63)
+
+        Tests:
+        - [normative] 200, the concept scheme is deleted
+
+        curl (QA): curl -g -i -X DELETE -H 'x-api-key: ***' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/conceptscheme/PYXCORE_TEST/CS_WF/1.0.0-draft
+      sortKey: 11
+    method: DELETE
+    authentication:
+      type: apikey
+      disabled: false
+      key: x-api-key
+      value: '{{ _.token }}'
+      addTo: header
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-5 · normative] 200, the concept scheme is deleted", () => { api.expect([200]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/structure/dataflow/{{ _.sandbox }}/DF_WF/1.0.0-draft'
+    name: 12. it is gone
+    meta:
+      id: req_2a1c3bf668d928d63ccfd277
+      created: 0
+      modified: 0
+      isPrivate: false
+      description: |-
+        Expected: 404
+
+        Tests:
+        - [normative] 404, nothing is left behind
+
+        curl (QA): curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/PYXCORE_TEST/DF_WF/1.0.0-draft
+      sortKey: 12
+    method: GET
+    scripts:
+      afterResponse: |-
+        const api = typeof pm !== 'undefined' ? pm : insomnia;
+        const res = api.response;
+        const hdr = (n) => {
+          const v = res.headers.get(n);
+          return v == null ? null : String(v);
+        };
+        const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };
+        const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };
+        const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');
+        const cell = (c) => (c || '').replace(/,$/, '')
+          .replace(/^"|"$/g, '').replace(/""/g, '"');
+        const csvRows = () => {
+          const lines = body().split(/\r?\n/).filter((x) => x.length);
+          const head = (lines[0] || '').split(',');
+          return lines.slice(1).map((line) => {
+            const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+            const row = {};
+            head.forEach((k, i) => { row[k] = cell(cells[i]); });
+            return row;
+          });
+        };
+        const data = () => (doc() || {}).data || {};
+        const sets = () => data().dataSets || [];
+        const setObs = (s) => Object.keys(s.observations || {}).length
+          + Object.values(s.series || {})
+            .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);
+        const obsCount = () => (isCsv()
+          ? csvRows().length
+          : sets().reduce((n, s) => n + setObs(s), 0));
+        const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})
+          .observation || []).map((c) => c.id);
+        const inRange = (v, lo, hi) => v >= lo && v <= hi;
+        const at = (o, p) => {
+          let c = o;
+          for (const part of p.split('.')) {
+            const m = part.match(/^([^\[]*)((\[\d+\])*)$/);
+            if (m[1]) {
+              if (c == null || !(m[1] in c)) return undefined;
+              c = c[m[1]];
+            }
+            for (const i of (m[2].match(/\d+/g) || [])) {
+              if (!Array.isArray(c)) return undefined;
+              c = c[Number(i)];
+            }
+          }
+          return c;
+        };
+
+        const envGet = (n) => {
+          for (const scope of [api.variables, api.environment, api.baseEnvironment]) {
+            try {
+              const v = scope ? scope.get(n) : undefined;
+              if (v !== undefined && v !== null && v !== '') return String(v);
+            } catch (e) { /* try the next scope */ }
+          }
+          return null;
+        };
+        const tpl = (t) => String(t).replace(/\{(\w+)\}/g, (_, n) => {
+          const v = envGet(n);
+          if (v === null) throw new Error('environment variable ' + n + ' is not set');
+          return v;
+        });
+        const same = (want, got) => {
+          const a = String(want).trim();
+          const b = String(got == null ? '' : got).trim();
+          const numeric = a !== '' && b !== '' && !Number.isNaN(Number(a))
+            && !Number.isNaN(Number(b));
+          return numeric ? Number(a) === Number(b) : a === b;
+        };
+        const someItem = (path, match) => {
+          const items = at(doc(), path);
+          return Array.isArray(items) && items.some((item) => item != null
+            && Object.entries(match).every(([k, t]) => String(item[k]) === tpl(t)));
+        };
+        const dsdIncluded = () => {
+          const urn = String(at(doc(), 'data.dataflows[0].structure') || '');
+          const ref = /=([^:=]+):([^(]+)\(([^)]+)\)$/.exec(urn);
+          return ref !== null && (data().dataStructures || []).some((s) => s != null
+            && s.agencyID === ref[1] && s.id === ref[2] && s.version === ref[3]);
+        };
+        const csvHas = (want) => csvRows().some((row) => Object.entries(want)
+          .every(([k, v]) => same(tpl(v), row[k])));
+        api.test("[WF-5 · normative] 404, nothing is left behind", () => { api.expect([404]).to.include(res.code); });
+    settings:
+      renderRequestBody: true
+      encodeUrl: false
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+environments:
+  name: Base Environment
+  meta:
+    id: env_833b5a165661e4694819855a
+    created: 0
+    modified: 0
+    isPrivate: false
+  data:
+    flow_agency: TN1
+    flow_id: MILLED_RICE
+    flow_version: '1.0'
+    sandbox: PYXCORE_TEST
+  subEnvironments:
+  - name: QA
+    meta:
+      id: env_19b204904a6de6fb74fc321e
+      created: 0
+      modified: 0
+      isPrivate: false
+      sortKey: 2
+    data:
+      base_url: https://idpms-qa.worldbank.org/disseminate/sdmx
+      token: ''
+  - name: DEV
+    meta:
+      id: env_2c9879c961e5cd131608875e
+      created: 0
+      modified: 0
+      isPrivate: false
+      sortKey: 1
+    data:
+      base_url: https://idpms-dev.worldbank.org/disseminate/sdmx
+      token: ''
+  - name: PROD
+    meta:
+      id: env_42c63d68d6d8752a9f7a7074
+      created: 0
+      modified: 0
+      isPrivate: false
+      sortKey: 3
+    data:
+      base_url: ''
+      token: ''
+    color: '#d32f2f'

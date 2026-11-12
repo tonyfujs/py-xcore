@@ -1,9 +1,10 @@
 """Guards for the generated Insomnia collection of basic workflows.
 
 The collection is built from ``docs/api/workflows.yaml`` by
-``scripts/build_insomnia_workflows.py``. These tests keep the two in step and
-hold the properties a user relies on when importing it: every write stays in
-the sandbox, the token is never committed, and nothing is URL-encoded.
+``scripts/build_insomnia_workflows.py``, as an Insomnia v5 YAML file. These
+tests keep the two in step and hold the properties a user relies on when
+importing it: every write stays in the sandbox, the token is never committed,
+and nothing is URL-encoded.
 
 Offline by design: nothing here touches the network.
 """
@@ -13,11 +14,13 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+import yaml
 
 from _insomnia_export import dotted_keys
 from _probe_manifest import PUBLISH_DIR, expand, load_manifest, request_body
@@ -27,12 +30,21 @@ from tests.fixtures.fxtr_openapi import REPO_ROOT
 from tests.fixtures.fxtr_workflows import workflow_manifest, write_step
 
 INSOMNIA_DIR = REPO_ROOT / "docs" / "api" / "insomnia"
-COLLECTION_PATH = INSOMNIA_DIR / "py-xcore-workflows.insomnia_v4.json"
+COLLECTION_PATH = INSOMNIA_DIR / "py-xcore-workflows.insomnia_v5.yaml"
 DEVIATIONS_COLLECTION_PATH = INSOMNIA_DIR / "py-xcore-deviations.insomnia_v4.json"
 BUILDER_PATH = REPO_ROOT / "scripts" / "build_insomnia_workflows.py"
 PROBES_PATH = REPO_ROOT / "docs" / "api" / "probes.yaml"
 
 TEMPLATE_RE = re.compile(r"\{\{\s*_\.(\w+)\s*\}\}")
+
+#: How the service authenticates (2026-11-11): the key as `x-api-key`.
+API_KEY_AUTH: dict[str, Any] = {
+    "type": "apikey",
+    "disabled": False,
+    "key": "x-api-key",
+    "value": "{{ _.token }}",
+    "addTo": "header",
+}
 
 
 def _load_builder() -> ModuleType:
@@ -47,6 +59,34 @@ def _load_builder() -> ModuleType:
     return module
 
 
+def _walk(nodes: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    """Every request under some folders, in order."""
+    for node in nodes:
+        if "children" in node:
+            yield from _walk(node["children"])
+        else:
+            yield node
+
+
+def _requests_of(document: dict[str, Any]) -> list[dict[str, Any]]:
+    return list(_walk(document["collection"]))
+
+
+def _ids(document: dict[str, Any]) -> list[str]:
+    """The id of the collection, every environment, folder and request."""
+    environments = document["environments"]
+    ids = [document["meta"]["id"], environments["meta"]["id"]]
+    ids += [sub["meta"]["id"] for sub in environments.get("subEnvironments", [])]
+
+    def folders(nodes: list[dict[str, Any]]) -> Iterator[str]:
+        for node in nodes:
+            yield node["meta"]["id"]
+            if "children" in node:
+                yield from folders(node["children"])
+
+    return ids + list(folders(document["collection"]))
+
+
 @pytest.fixture(scope="session")
 def builder() -> ModuleType:
     return _load_builder()
@@ -54,34 +94,26 @@ def builder() -> ModuleType:
 
 @pytest.fixture(scope="session")
 def collection() -> dict[str, Any]:
-    loaded: dict[str, Any] = json.loads(COLLECTION_PATH.read_text(encoding="utf-8"))
+    loaded: dict[str, Any] = yaml.safe_load(COLLECTION_PATH.read_text(encoding="utf-8"))
     return loaded
 
 
 @pytest.fixture(scope="session")
 def requests(collection: dict[str, Any]) -> list[dict[str, Any]]:
-    return [r for r in collection["resources"] if r["_type"] == "request"]
-
-
-def _environments(collection: dict[str, Any]) -> list[dict[str, Any]]:
-    return [r for r in collection["resources"] if r["_type"] == "environment"]
+    return _requests_of(collection)
 
 
 @pytest.fixture(scope="session")
 def base_environment(collection: dict[str, Any]) -> dict[str, Any]:
-    # The workspace's own environment; the instances are its children.
-    workspace_id = collection["resources"][0]["_id"]
-    return next(e for e in _environments(collection) if e["parentId"] == workspace_id)
+    environments: dict[str, Any] = collection["environments"]
+    return environments
 
 
 @pytest.fixture(scope="session")
-def instances(
-    collection: dict[str, Any], base_environment: dict[str, Any]
-) -> list[dict[str, Any]]:
+def instances(base_environment: dict[str, Any]) -> list[dict[str, Any]]:
     # In file order, which is not menu order: the active one comes first.
-    return [
-        e for e in _environments(collection) if e["parentId"] == base_environment["_id"]
-    ]
+    subs: list[dict[str, Any]] = base_environment["subEnvironments"]
+    return subs
 
 
 def _instance(instances: list[dict[str, Any]], name: str) -> dict[str, str]:
@@ -144,11 +176,22 @@ class TestWorkflowManifest:
         probes_url = load_manifest(PROBES_PATH)["environment"]["base_url"]
         assert environments_of(load_workflows())["QA"]["base_url"] == probes_url
 
+    def test_wf3_sorts_and_keeps_every_attribute_and_measure(self) -> None:
+        # The user's edit (2026-11-12): sort=* added, the baseline query kept.
+        wf3 = next(w for w in load_workflows()["workflows"] if w["id"] == "WF-3")
+        assert wf3["steps"][0]["query"] == {
+            "attributes": "all",
+            "measures": "all",
+            "dimensionAtObservation": "AllDimensions",
+            "limit": "1000",
+            "sort": "*",
+        }
+
 
 class TestInstances:
     def test_menu_order_is_dev_qa_prod(self, instances: list[dict[str, Any]]) -> None:
-        # Insomnia's environment menu sorts by metaSortKey.
-        menu = sorted(instances, key=lambda e: e["metaSortKey"])
+        # Insomnia's environment menu sorts by the sort key.
+        menu = sorted(instances, key=lambda e: e["meta"]["sortKey"])
         assert [e["name"] for e in menu] == ["DEV", "QA", "PROD"]
 
     def test_qa_is_selected_on_import(self, instances: list[dict[str, Any]]) -> None:
@@ -177,6 +220,9 @@ class TestInstances:
         prod = next(e for e in instances if e["name"] == "PROD")
         assert prod["color"] == "#d32f2f"
 
+    def test_only_prod_has_a_colour(self, instances: list[dict[str, Any]]) -> None:
+        assert [e["name"] for e in instances if "color" in e] == ["PROD"]
+
 
 class TestGeneratedCollection:
     def test_committed_file_matches_a_fresh_build(self, builder: ModuleType) -> None:
@@ -185,43 +231,36 @@ class TestGeneratedCollection:
             "docs/api/insomnia/ is stale — run `make insomnia`"
         )
 
-    def test_export_declares_the_v4_format(self, collection: dict[str, Any]) -> None:
-        assert collection["_type"] == "export"
-        assert collection["__export_format"] == 4
+    def test_the_file_is_an_insomnia_v5_collection(
+        self, collection: dict[str, Any]
+    ) -> None:
+        assert (collection["type"], collection["schema_version"]) == (
+            "collection.insomnia.rest/5.0",
+            "5.1",
+        )
+
+    def test_no_cookie_jar_is_committed(self, collection: dict[str, Any]) -> None:
+        # Insomnia's own export carries its cookie jar; a committed file must not.
+        assert "cookieJar" not in collection
 
     def test_no_key_would_make_insomnia_reject_the_file(
         self, collection: dict[str, Any]
     ) -> None:
         assert dotted_keys(collection) == []
 
-    def test_resource_ids_are_unique(self, collection: dict[str, Any]) -> None:
-        ids = [r["_id"] for r in collection["resources"]]
+    def test_ids_are_unique(self, collection: dict[str, Any]) -> None:
+        ids = _ids(collection)
         assert len(ids) == len(set(ids))
 
     def test_no_id_is_shared_with_the_deviation_collection(
         self, collection: dict[str, Any]
     ) -> None:
-        # Insomnia keys resources by id across workspaces: a shared id means
-        # importing one collection overwrites part of the other.
+        # Two collections must never derive the same id for different things.
         deviations = json.loads(DEVIATIONS_COLLECTION_PATH.read_text(encoding="utf-8"))
-        ours = {r["_id"] for r in collection["resources"]}
-        assert not ours & {r["_id"] for r in deviations["resources"]}
-
-    def test_every_resource_has_a_resolvable_parent(
-        self, collection: dict[str, Any]
-    ) -> None:
-        ids = {r["_id"] for r in collection["resources"]}
-        dangling = [
-            r["_id"]
-            for r in collection["resources"]
-            if r.get("parentId") is not None and r["parentId"] not in ids
-        ]
-        assert not dangling
+        assert not set(_ids(collection)) & {r["_id"] for r in deviations["resources"]}
 
     def test_there_is_one_folder_per_workflow(self, collection: dict[str, Any]) -> None:
-        folders = [
-            r["name"] for r in collection["resources"] if r["_type"] == "request_group"
-        ]
+        folders = [folder["name"] for folder in collection["collection"]]
         assert [name.split(" — ")[0] for name in folders] == [
             "WF-1",
             "WF-2",
@@ -235,8 +274,9 @@ class TestRequestSettings:
     def test_url_encoding_is_disabled_everywhere(
         self, requests: list[dict[str, Any]]
     ) -> None:
-        # Load-bearing: the service validates path segments before decoding (D-04).
-        assert all(r["settingEncodeUrl"] is False for r in requests)
+        # Load-bearing: the service validates path segments before decoding
+        # (D-04). Without a settings block Insomnia would default to encoding.
+        assert all(r["settings"]["encodeUrl"] is False for r in requests)
 
     @pytest.mark.parametrize("instance", ["DEV", "QA", "PROD"])
     def test_every_template_variable_is_defined_in_every_instance(
@@ -253,10 +293,10 @@ class TestRequestSettings:
             for r in requests
             for text in (
                 r["url"],
-                r["body"].get("text", ""),
-                r["authentication"].get("token", ""),
-                *(p["value"] for p in r["parameters"]),
-                *(h["value"] for h in r["headers"]),
+                r.get("body", {}).get("text", ""),
+                r.get("authentication", {}).get("value", ""),
+                *(p["value"] for p in r.get("parameters", [])),
+                *(h["value"] for h in r.get("headers", [])),
             )
         ]
         used = {name for text in texts for name in TEMPLATE_RE.findall(text)}
@@ -266,7 +306,9 @@ class TestRequestSettings:
     def test_no_manifest_placeholder_survives(
         self, requests: list[dict[str, Any]]
     ) -> None:
-        texts = [(r["name"], r["url"] + r["body"].get("text", "")) for r in requests]
+        texts = [
+            (r["name"], r["url"] + r.get("body", {}).get("text", "")) for r in requests
+        ]
         assert not [name for name, text in texts if re.search(r"\{\w+\}", text)]
 
     @pytest.mark.parametrize("instance", ["DEV", "QA", "PROD"])
@@ -276,32 +318,44 @@ class TestRequestSettings:
         assert _instance(instances, instance)["token"] == ""
 
     def test_every_write_sends_the_token_template(
-        self, builder: ModuleType, requests: list[dict[str, Any]]
+        self, requests: list[dict[str, Any]]
     ) -> None:
         # The service reads its key from x-api-key (2026-11-11).
-        api_key = {
-            "type": "apikey",
-            "disabled": False,
-            "key": "x-api-key",
-            "value": "{{ _.token }}",
-            "addTo": "header",
-        }
-        assert all(r["authentication"] == api_key for r in _writes(requests))
+        assert all(r.get("authentication") == API_KEY_AUTH for r in _writes(requests))
 
     def test_no_read_carries_authentication(
         self, requests: list[dict[str, Any]]
     ) -> None:
         # Reads are anonymous; a bearer header on one is a 500 (D-62).
-        assert all(r["authentication"] == {} for r in _reads(requests))
+        assert not [r["name"] for r in _reads(requests) if "authentication" in r]
+
+    def test_no_request_runs_a_pre_request_script(
+        self, requests: list[dict[str, Any]]
+    ) -> None:
+        # The collection carries no runtime guard (reviewed, 5ca3bee).
+        assert not [r["name"] for r in requests if "preRequest" in r["scripts"]]
 
     def test_every_request_carries_a_test(self, requests: list[dict[str, Any]]) -> None:
-        assert all("api.test(" in r["afterResponseScript"] for r in requests)
+        assert all("api.test(" in r["scripts"]["afterResponse"] for r in requests)
 
     def test_every_request_carries_its_curl_command(
         self, requests: list[dict[str, Any]]
     ) -> None:
         # Rendered for QA, the instance selected on import.
-        assert all("curl (QA): curl -g -i" in r["description"] for r in requests)
+        assert all(
+            "curl (QA): curl -g -i" in r["meta"]["description"] for r in requests
+        )
+
+    def test_the_sdmx_json_writes_are_labelled_application_json(
+        self, requests: list[dict[str, Any]]
+    ) -> None:
+        # D-65: under its SDMX media type the service does not read the body.
+        labels = {
+            r.get("body", {}).get("mimeType")
+            for r in _writes(requests)
+            if r.get("body", {}).get("text", "").lstrip().startswith("{")
+        }
+        assert labels == {"application/json"}
 
 
 class TestBuilder:
@@ -309,15 +363,14 @@ class TestBuilder:
         self, builder: ModuleType, publish_dir: Path
     ) -> None:
         built = builder.build_collection(workflow_manifest(), publish_dir=publish_dir)
-        write = next(r for r in built["resources"] if r.get("method") == "POST")
+        write = next(r for r in _requests_of(built) if r["method"] == "POST")
         assert 'agencyID="{{ _.sandbox }}"' in write["body"]["text"]
 
     def test_steps_are_numbered_in_order(
         self, builder: ModuleType, publish_dir: Path
     ) -> None:
         built = builder.build_collection(workflow_manifest(), publish_dir=publish_dir)
-        names = [r["name"] for r in built["resources"] if r["_type"] == "request"]
-        assert names == ["0. list", "0. create"]
+        assert [r["name"] for r in _requests_of(built)] == ["0. list", "0. create"]
 
     def test_a_write_outside_the_sandbox_fails_the_build(
         self, builder: ModuleType, publish_dir: Path
@@ -344,3 +397,9 @@ class TestBuilder:
         manifest["environments"]["QA"]["base_url"] = "https://xcore.test/sdmx/"
         with pytest.raises(ValueError, match="base_url must be"):
             builder.build_collection(manifest, publish_dir=publish_dir)
+
+    def test_the_render_reads_back_as_the_document(
+        self, builder: ModuleType, publish_dir: Path
+    ) -> None:
+        built = builder.build_collection(workflow_manifest(), publish_dir=publish_dir)
+        assert yaml.safe_load(builder.render(built)) == built

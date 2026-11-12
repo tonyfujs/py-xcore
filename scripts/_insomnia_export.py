@@ -2,8 +2,11 @@
 
 ``build_insomnia.py`` (the deviation register) and
 ``build_insomnia_workflows.py`` (the basic workflows) both lay out a tree of
-:class:`~_collection_tree.Folder` and :class:`~_collection_tree.Leaf` objects;
-this module is the one place that knows Insomnia's resource format.
+:class:`~_collection_tree.Folder` and :class:`~_collection_tree.Leaf` objects.
+This module writes the deviation collection's v4 JSON, and holds what a
+request means to Insomnia in any format -- its URL, body, authentication, ids
+and sub-environment order -- which ``_insomnia_v5.py`` reuses for the
+workflows collection's v5 YAML.
 
 The output is deterministic -- ids are derived from stable paths and there are
 no timestamps -- because each collection has a test asserting that the
@@ -151,6 +154,91 @@ def to_template(path: str, environment: dict[str, str]) -> str:
     return re.sub(r"\{(\w+)\}", r"{{ _.\1 }}", path)
 
 
+def request_url(leaf: Leaf, environment: dict[str, str]) -> str:
+    """The request's URL as Insomnia renders it: the instance root, then the path.
+
+    Args:
+        leaf: The request.
+        environment: The variables path placeholders must be defined in.
+
+    Returns:
+        The URL template, starting with ``{{ _.base_url }}``.
+
+    Raises:
+        ValueError: If the path uses a placeholder the environment lacks.
+    """
+    return "{{ _.base_url }}" + to_template(str(leaf.request["path"]), environment)
+
+
+def request_body(leaf: Leaf, environment: dict[str, str]) -> dict[str, Any]:
+    """The request's body, placeholders turned into Insomnia variables.
+
+    Args:
+        leaf: The request.
+        environment: The variables body placeholders must be defined in.
+
+    Returns:
+        ``{mimeType, text}``, or an empty mapping for a request without a body.
+
+    Raises:
+        ValueError: If the body uses a placeholder the environment lacks.
+    """
+    if leaf.body is None:
+        return {}
+    return {
+        "mimeType": content_type(leaf.request) or "text/plain",
+        "text": to_template(leaf.body, environment),
+    }
+
+
+def request_authentication(leaf: Leaf) -> dict[str, Any]:
+    """The request's ``authentication`` object, from its manifest ``auth`` mode.
+
+    Args:
+        leaf: The request.
+
+    Returns:
+        The object; empty for a request without credentials.
+    """
+    auth = leaf.request.get("auth")
+    return authentication(None if auth is None else str(auth))
+
+
+def ordered_sub_environments(
+    sub_environments: Sequence[SubEnvironment], active: str | None
+) -> list[tuple[int, SubEnvironment]]:
+    """Order sub-environments for an export: the active one first.
+
+    Insomnia 13.4.0 selects the first sub-environment of an imported file
+    (``importResourcesToNewWorkspace``), in v4 and v5 alike, and its menu sorts
+    them by sort key. So the active one is written first, and each keeps its
+    position in ``sub_environments`` as its sort key.
+
+    Args:
+        sub_environments: The environments, in menu order.
+        active: The one to select on import; the first when ``None``.
+
+    Returns:
+        ``(menu position, sub-environment)`` pairs, the active one first; the
+        position counts from 1.
+
+    Raises:
+        ValueError: If two sub-environments share a name, or ``active`` names
+            none of them.
+    """
+    names = [sub.name for sub in sub_environments]
+    duplicated = sorted({n for n in names if names.count(n) > 1})
+    if duplicated:
+        raise ValueError(f"sub-environment names used twice: {duplicated}")
+    if active is not None and active not in names:
+        raise ValueError(
+            f"the active environment {active!r} is not a sub-environment; "
+            f"expected one of {names}"
+        )
+    positioned = [(index + 1, sub) for index, sub in enumerate(sub_environments)]
+    return sorted(positioned, key=lambda pair: pair[1].name != active)
+
+
 def request_resource(
     leaf: Leaf, *, parent_id: str, sort_key: int, environment: dict[str, str]
 ) -> dict[str, Any]:
@@ -170,14 +258,6 @@ def request_resource(
             lacks.
     """
     request = leaf.request
-    url = "{{ _.base_url }}" + to_template(str(request["path"]), environment)
-    body: dict[str, Any] = {}
-    if leaf.body is not None:
-        body = {
-            "mimeType": content_type(request) or "text/plain",
-            "text": to_template(leaf.body, environment),
-        }
-    auth = request.get("auth")
     return {
         "_id": stable_id("req", leaf.scope, leaf.name),
         "_type": "request",
@@ -187,11 +267,11 @@ def request_resource(
         "name": leaf.name,
         "description": leaf.description,
         "method": str(request.get("method", "GET")),
-        "url": url,
+        "url": request_url(leaf, environment),
         "parameters": _pairs(query_for(request), f"{leaf.scope}/{leaf.name}/q"),
         "headers": _pairs(request_headers(request), f"{leaf.scope}/{leaf.name}/h"),
-        "body": body,
-        "authentication": authentication(None if auth is None else str(auth)),
+        "body": request_body(leaf, environment),
+        "authentication": request_authentication(leaf),
         "preRequestScript": "",
         "afterResponseScript": leaf.script,
         "metaSortKey": sort_key,
@@ -269,21 +349,8 @@ def _sub_environment_resources(
 ) -> list[dict[str, Any]]:
     """Build the sub-environment resources, the active one first.
 
-    Insomnia 13.4.0 (``importResourcesToNewWorkspace``) selects the first
-    sub-environment of an imported file, and its environment menu sorts them by
-    ``metaSortKey``. So the active one is emitted first, and ``metaSortKey``
-    keeps the menu in the order given.
+    See :func:`ordered_sub_environments` for the order and the sort keys.
     """
-    names = [sub.name for sub in sub_environments]
-    duplicated = sorted({n for n in names if names.count(n) > 1})
-    if duplicated:
-        raise ValueError(f"sub-environment names used twice: {duplicated}")
-    if active is not None and active not in names:
-        raise ValueError(
-            f"the active environment {active!r} is not a sub-environment; "
-            f"expected one of {names}"
-        )
-    ordered = sorted(sub_environments, key=lambda sub: sub.name != active)
     return [
         {
             "_id": stable_id("env", environment_key, sub.name),
@@ -296,9 +363,9 @@ def _sub_environment_resources(
             "dataPropertyOrder": {"&": list(sub.data)},
             "color": sub.color,
             "isPrivate": False,
-            "metaSortKey": names.index(sub.name) + 1,
+            "metaSortKey": position,
         }
-        for sub in ordered
+        for position, sub in ordered_sub_environments(sub_environments, active)
     ]
 
 

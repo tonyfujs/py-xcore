@@ -143,7 +143,11 @@ report:
         `application/json`: under its own SDMX media type the body is ignored,
         and the answer is `400 "Wrong empty message"` (D-65). The gateway blocks
         `PUT`, `PATCH` and `DELETE`, with the key too (D-63). So an artefact can
-        be created, but not replaced or deleted again.
+        be created — on 2026-11-12 a workflow stored four in the sandbox, the
+        first write seen to succeed — but not replaced or deleted again. And
+        there is no known way to load data: `POST /data` answers `400
+        "Malformed request, Unknown method: post for service: dataV3"`
+        (2026-11-12), and SDMX-REST defines no data-write API.
   changes: >-
     Since the deviation register was last verified (2026-09): QA gained two
     WB.DEC dataflows, which exposed eight new defects (D-54 to D-61), turned
@@ -161,11 +165,14 @@ report:
     succeed" but "a bearer header, which the service does not use, is a
     `500`", now cosmetic. A writes run that day, with the key, found D-65 (a
     submission labelled with its SDMX media type is not read) and confirmed
-    D-63 with the key.
+    D-63 with the key. On 2026-11-12 a workflow's create stored four
+    structures in the sandbox, which cannot be deleted while D-63 stands, and
+    `POST /data` turned out not to be a method of the service.
   asks:
     - Documentation of the `x-api-key` scheme, and a `401` that names it in a `WWW-Authenticate` challenge (D-64).
     - A WAF exemption for `PUT` and `DELETE` under `/structure` (D-63), so that structure maintenance can be tested in the sandbox agency `PYXCORE_TEST`; with the key, an artefact can now be created there but not deleted.
     - Submissions read under the SDMX media types, and `415` for a format that is not read (D-65).
+    - 'A documented data-load API — `POST /data/dataflow/…` answers `400 "Malformed request, Unknown method: post for service: dataV3"` (2026-11-12), and SDMX-REST defines no data write, so a client cannot guess it.'
     - An `Authorization: Bearer` header ignored, or refused with `401`, instead of answered `500` (D-62).
     - A QA dataflow with revised observations (two or more disseminations), so `includeHistory` and `updatedAfter` revisions can be tested.
     - A dataflow with a series-level attribute, so `attributes=series` can be tested.
@@ -3059,9 +3066,12 @@ controls:
         expect: '401'
         observed: {status: 401}
         standard: {basis: normative, rule: "credentials in an unsupported scheme are 401 (RFC 9110 §11.6.1)", status: 401}
-      - name: control — nothing exists under the sandbox
-        path: /structure/codelist/{sandbox}/*/*
-        expect: 404 — no write has stored anything under the sandbox agency
+      # Until 2026-11-12 this listed the whole sandbox (`{sandbox}/*/*`). A
+      # workflow then stored four structures there, which D-63 keeps from
+      # being deleted, so it now checks the one codelist the probes aim at.
+      - name: control — no probe has stored the codelist the write probes target
+        path: /structure/codelist/{sandbox}/PROBE_AUTH_ABSENT/*
+        expect: 404 — the absent codelist the D-63 probes PUT and DELETE still does not exist
         observed: {status: 404}
         standard: {basis: none}
   - id: API-AUTH-06

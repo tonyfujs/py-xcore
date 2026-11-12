@@ -168,16 +168,20 @@ info:
     are documented, each with exactly the responses observed: `POST /structure`
     (`submitStructures`), and `PUT` (`replaceStructure`) and `DELETE`
     (`deleteStructure`) on
-    `/structure/{artefactType}/{agencyID}/{resourceID}/{version}`. **Their
-    success paths are unverified**: with the API key a create reaches the
-    service, and its body is read only when labelled `application/json`
-    (`D-65`); the gateway blocks `PUT` and `DELETE`, with the key too
-    (`D-63`). `PATCH`
+    `/structure/{artefactType}/{agencyID}/{resourceID}/{version}`. With the
+    API key a create reaches the service, and its body is read only when
+    labelled `application/json` (`D-65`); one such create stored four
+    artefacts (2026-11-12), but its response was not recorded, so the success
+    response stays undocumented. The gateway blocks `PUT` and `DELETE`, with
+    the key too (`D-63`). `PATCH`
     is blocked too, but it is not SDMX-REST v2.0.0 surface and is not
     described. The other SDMX 3.0 maintenance shapes (`POST
-    /structure/{artefactType}`, deleting an item) and any data write path were
-    never probed, so they are absent: documenting an endpoint that was never
-    exercised would be fabrication. See `DEVIATIONS.md`, "Unverified surface".
+    /structure/{artefactType}`, deleting an item) were never probed, so they
+    are absent: documenting an endpoint that was never exercised would be
+    fabrication. No data write path is known: SDMX-REST v2.0.0 defines none,
+    and `POST /data/dataflow/…` is answered
+    `400 {"message":"Malformed request, Unknown method: post for service: dataV3"}`
+    (2026-11-12). See `DEVIATIONS.md`, "Unverified surface".
 
   contact:
     name: py-xcore maintainers

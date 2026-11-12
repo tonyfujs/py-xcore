@@ -56,7 +56,8 @@ commands, and update the `Makefile` rather than inventing new invocations.
   sandbox agency (needs `XCORE_TOKEN`)
 - `make insomnia` / `make postman` — regenerate the request collections in
   `docs/api/insomnia/` and `docs/api/postman/` from `probes.yaml`; `make insomnia`
-  also builds the basic-workflows collection from `docs/api/workflows.yaml` (then
+  also builds the basic-workflows collection, as Insomnia v5 YAML, from
+  `docs/api/workflows.yaml` (then
   `make api-manifest`)
 - `make docs` / `make docs-preview` — build / live-preview the *client* docs site
 - `make api-site` / `make api-site-preview` — build / preview the *API* site
