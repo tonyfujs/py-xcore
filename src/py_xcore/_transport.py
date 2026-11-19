@@ -13,10 +13,13 @@ import httpx
 
 from py_xcore.errors import (
     ServiceBadRequestError,
+    ServiceConflictError,
     ServiceError,
+    ServiceForbiddenError,
     ServiceInternalError,
     ServiceNotFoundError,
     ServiceNotImplementedError,
+    ServiceUnauthorizedError,
     ServiceUnavailableError,
 )
 
@@ -31,6 +34,14 @@ QUERY_ESCAPES: dict[str, str] = {"+": "%2B", "[": "%5B", "]": "%5D", "#": "%23"}
 #: Statuses that mean "try again later" (rate limiting, gateway failures);
 #: every other 5xx is an internal error.
 UNAVAILABLE_STATUSES: frozenset[int] = frozenset({429, 502, 503, 504})
+
+#: 4xx statuses with an error class of their own; any other 4xx is a bad request.
+_CLIENT_ERROR_CLASSES: dict[int, type[ServiceError]] = {
+    401: ServiceUnauthorizedError,
+    403: ServiceForbiddenError,
+    404: ServiceNotFoundError,
+    409: ServiceConflictError,
+}
 
 #: Unquoted pseudo-JSON emitted by xcore's ``/data`` validation layer (D-21).
 _PSEUDO_JSON = re.compile(r"^\s*\{\s*message\s*:\s*(?P<text>.*?)\s*\}\s*$", re.DOTALL)
@@ -143,8 +154,8 @@ def _reason_phrase(status_code: int) -> str:
 
 
 def _error_class(status_code: int) -> type[ServiceError]:
-    if status_code == 404:
-        return ServiceNotFoundError
+    if status_code in _CLIENT_ERROR_CLASSES:
+        return _CLIENT_ERROR_CLASSES[status_code]
     if status_code == 501:
         return ServiceNotImplementedError
     if status_code in UNAVAILABLE_STATUSES:

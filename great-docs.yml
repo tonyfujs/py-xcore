@@ -111,6 +111,10 @@ reference:
         - ServiceError
         - ServiceNotFoundError
         - ServiceBadRequestError
+        - ServiceUnauthorizedError
+        - ServiceForbiddenError
+        - ServiceConflictError
+        - ServicePartialSuccessError
         - ServiceNotImplementedError
         - ServiceInternalError
         - ServiceUnavailableError

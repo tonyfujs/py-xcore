@@ -15,10 +15,14 @@ from py_xcore.availability import Availability
 from py_xcore.client import SdmxClient, XcoreClient
 from py_xcore.errors import (
     ServiceBadRequestError,
+    ServiceConflictError,
     ServiceError,
+    ServiceForbiddenError,
     ServiceInternalError,
     ServiceNotFoundError,
     ServiceNotImplementedError,
+    ServicePartialSuccessError,
+    ServiceUnauthorizedError,
     ServiceUnavailableError,
 )
 
@@ -38,10 +42,14 @@ __all__ = [
     "Schema",
     "SdmxClient",
     "ServiceBadRequestError",
+    "ServiceConflictError",
     "ServiceError",
+    "ServiceForbiddenError",
     "ServiceInternalError",
     "ServiceNotFoundError",
     "ServiceNotImplementedError",
+    "ServicePartialSuccessError",
+    "ServiceUnauthorizedError",
     "ServiceUnavailableError",
     "StructureMessage",
     "XcoreClient",

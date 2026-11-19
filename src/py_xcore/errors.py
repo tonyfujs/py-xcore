@@ -6,7 +6,14 @@ Every class subclasses both :class:`ServiceError` and the matching
 
 from __future__ import annotations
 
-from pysdmx.errors import InternalError, Invalid, NotFound, PysdmxError, Unavailable
+from pysdmx.errors import (
+    InternalError,
+    Invalid,
+    NotFound,
+    PysdmxError,
+    Unauthorized,
+    Unavailable,
+)
 from pysdmx.errors import NotImplemented as PysdmxNotImplemented
 
 
@@ -40,7 +47,40 @@ class ServiceNotFoundError(ServiceError, NotFound):
 
 
 class ServiceBadRequestError(ServiceError, Invalid):
-    """The service rejected the request (``400``, ``406``, ``431``, other 4xx)."""
+    """The service rejected the request (``400``, ``406``, ``431``, other 4xx).
+
+    ``401``, ``403`` and ``409`` raise the subclasses below, so catching this
+    class still catches them.
+    """
+
+
+class ServiceUnauthorizedError(ServiceBadRequestError, Unauthorized):
+    """The service answered ``401``: the credential is missing or not accepted."""
+
+
+class ServiceForbiddenError(ServiceBadRequestError):
+    """The service, or a gateway in front of it, answered ``403``.
+
+    On xcore this is usually the gateway refusing the request whatever its
+    credentials (D-55, D-63), so it is deliberately not a pysdmx
+    ``Unauthorized``: sending a new credential would not help.
+    """
+
+
+class ServiceConflictError(ServiceBadRequestError):
+    """The service answered ``409``: a write conflicts with what it holds.
+
+    SDMX-REST uses it for a submission that breaks the versioning rules, names
+    references that do not exist, or would leave other artefacts dangling.
+    """
+
+
+class ServicePartialSuccessError(ServiceError):
+    """The service answered ``207``: some of the submitted artefacts were stored.
+
+    Read the artefacts back to learn which; ``server_message`` holds what the
+    service said about them.
+    """
 
 
 class ServiceNotImplementedError(ServiceError, PysdmxNotImplemented):

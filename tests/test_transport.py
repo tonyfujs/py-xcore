@@ -13,9 +13,12 @@ from py_xcore._transport import (
 )
 from py_xcore.errors import (
     ServiceBadRequestError,
+    ServiceConflictError,
+    ServiceForbiddenError,
     ServiceInternalError,
     ServiceNotFoundError,
     ServiceNotImplementedError,
+    ServiceUnauthorizedError,
     ServiceUnavailableError,
 )
 from tests.fixtures.fxtr_openapi import EXAMPLES_DIR
@@ -142,6 +145,9 @@ class TestErrorForStatus:
             (503, ServiceUnavailableError),
             (504, ServiceUnavailableError),
             (599, ServiceInternalError),
+            (401, ServiceUnauthorizedError),
+            (403, ServiceForbiddenError),
+            (409, ServiceConflictError),
         ],
     )
     def test_error_for_status_picks_the_class(self, status, cls) -> None:
@@ -152,6 +158,13 @@ class TestErrorForStatus:
             "https://x/y",
             "nope",
         )
+
+    @pytest.mark.parametrize("status", [400, 415, 422])
+    def test_error_for_status_keeps_other_4xx_as_plain_bad_requests(
+        self, status: int
+    ) -> None:
+        err = error_for_status(status, "https://x/y", b"")
+        assert type(err) is ServiceBadRequestError
 
 
 class TestTransportGet:
