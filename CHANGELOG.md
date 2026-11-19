@@ -8,6 +8,37 @@ underneath it.
 
 <!-- version list -->
 
+## v0.3.0 (2026-11-19)
+
+### Bug Fixes
+
+- **transport**: Read an error body through a byte-order mark
+  ([`3d11cb1`](https://github.com/tonyfujs/py-xcore/commit/3d11cb15e21910cc3ccf5f0f79a4d719a6d41aa3))
+
+- **transport**: Reduce an html error page to its title
+  ([`ee8171d`](https://github.com/tonyfujs/py-xcore/commit/ee8171d07c3a856fcbb743d71d03b9668b1bf5ee))
+
+### Features
+
+- **client**: Authenticate xcore writes with an api key
+  ([`c166ed9`](https://github.com/tonyfujs/py-xcore/commit/c166ed96c650695a6cd8a13d27d5194660bbd3d5))
+
+- **client**: Replace xcore structures by post
+  ([`567441c`](https://github.com/tonyfujs/py-xcore/commit/567441c26e617f4c23e6ca4f1c6d8d26dd1b0083))
+
+- **client**: Submit, replace and delete structures
+  ([`e95bc9d`](https://github.com/tonyfujs/py-xcore/commit/e95bc9d7e26667c92ce7c7ca6532d6c85ffecfc5))
+
+- **encode**: Serialise artefacts as an sdmx-json structure message
+  ([`b74520f`](https://github.com/tonyfujs/py-xcore/commit/b74520fde4b24a082912e094e7eee49b0388b42c))
+
+- **errors**: Add unauthorized, forbidden, conflict and partial-success errors
+  ([`14ec17c`](https://github.com/tonyfujs/py-xcore/commit/14ec17c2cac38e8d62ec9c4ad14f473addd432be))
+
+- **transport**: Send writes once, without redirects
+  ([`18314a1`](https://github.com/tonyfujs/py-xcore/commit/18314a147ba7046dc616992e3ce6120cb71e01eb))
+
+
 ## v0.2.0 (2026-09-06)
 
 ### Bug Fixes
