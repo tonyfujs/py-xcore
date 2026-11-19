@@ -31,6 +31,11 @@ deletable.
 | `updated_after` is rejected on `get_availability` | D-17 | `XcoreClient._check_availability_arguments` | the service honours it |
 | `XcoreClient` defaults `api_version` to 2.2.2 although the service targets SDMX-REST 2.0.0 | D-14 (the `limit`/`offset` extension) | `XcoreClient.__init__` | the service declares the API version it implements |
 | The action of an `updated_after` result is documented as informational | D-52, P-07 | docstrings (no marker) | the service emits a 2.0.0 action and pysdmx models `Merge` |
+| An empty `groups` is deleted from every DSD before a structure is submitted | P-13 | `_encode._drop_empty_groups` | pysdmx omits `groups` when a DSD has none |
+| Every submitted message gets an explicit header with a fresh id and the current time | P-14 | `_encode.structure_message` | `Header()` computes its defaults per instance |
+| Artefacts are passed to the writer as a list, and a message holding fewer artefacts than were given is refused | P-15 | `_encode.structure_message` | `write_sdmx` accepts any sequence and raises for what it cannot write |
+| A DSD component with `local_codes` but no `local_enum_ref` is refused before submission | P-17 | `_encode._check_enumerations` | the writer derives the enumeration from `local_codes` |
+| `MaintainableArtefact` is imported from `pysdmx.model.__base` | P-19 | `_encode` imports | `pysdmx.model` exports it |
 
 ## Kept regardless of upstream fixes
 
