@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import re
@@ -34,6 +35,15 @@ UNAVAILABLE_STATUSES: frozenset[int] = frozenset({429, 502, 503, 504})
 #: Unquoted pseudo-JSON emitted by xcore's ``/data`` validation layer (D-21).
 _PSEUDO_JSON = re.compile(r"^\s*\{\s*message\s*:\s*(?P<text>.*?)\s*\}\s*$", re.DOTALL)
 
+#: The start of an HTML document: what a gateway in front of the service sends
+#: when it answers in the service's place (D-55, D-63).
+_HTML_DOCUMENT = re.compile(r"<(?:!doctype\s+html|html)[\s>]", re.IGNORECASE)
+
+#: The title of an HTML document.
+_HTML_TITLE = re.compile(
+    r"<title[^>]*>(?P<title>.*?)</title\s*>", re.IGNORECASE | re.DOTALL
+)
+
 #: Retried once: the service occasionally returns nothing at all (D-35).
 _RETRIED_ERRORS = (httpx.RemoteProtocolError, httpx.ReadError)
 
@@ -65,7 +75,8 @@ def parse_server_message(body: bytes, status_code: int) -> str:
 
     Tries, in order: an SDMX-JSON ``errors[]`` array, a ``{"message": ...}``
     object, the unquoted pseudo-JSON some services emit, the raw text, and
-    finally the HTTP reason phrase for an empty body.
+    finally the HTTP reason phrase for an empty body. An HTML page is reduced
+    to its title, or to the reason phrase when it has none.
 
     Args:
         body: The raw response body.
@@ -79,6 +90,10 @@ def parse_server_message(body: bytes, status_code: int) -> str:
     text = body.decode("utf-8", errors="replace").strip()
     if not text:
         return _reason_phrase(status_code)
+    # WORKAROUND(D-55, D-63): the gateway answers some requests itself, with a
+    # 25 KB HTML page that embeds the caller's IP address; keep only its title.
+    if _HTML_DOCUMENT.match(text):
+        return _html_title(text) or _reason_phrase(status_code)
     try:
         decoded: object = json.loads(text)
     except json.JSONDecodeError:
@@ -91,6 +106,13 @@ def parse_server_message(body: bytes, status_code: int) -> str:
     if match:
         return match.group("text")
     return text
+
+
+def _html_title(text: str) -> str:
+    match = _HTML_TITLE.search(text)
+    if match is None:
+        return ""
+    return " ".join(html.unescape(match.group("title")).split())
 
 
 def _message_from_json(decoded: dict[str, object]) -> str | None:

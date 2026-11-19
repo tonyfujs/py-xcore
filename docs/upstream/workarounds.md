@@ -23,6 +23,7 @@ deletable.
 | Own transport instead of `pysdmx.api.qb.RestService` | P-08, D-04 | `_transport.Transport.__init__` | `RestService` leaves paths raw and accepts an injected `httpx.Client` |
 | One retry on `httpx.RemoteProtocolError` / `httpx.ReadError` | D-35 | `_transport.Transport._send` | the service stops returning empty responses (kept anyway as harmless for idempotent `GET`) |
 | Error bodies parsed tolerantly: JSON, then pseudo-JSON `{ message: … }`, then text, then the status line | D-21 | `_transport.parse_server_message` | the service emits valid JSON, ideally SDMX-JSON `errors[]` |
+| An HTML error page is reduced to its title, so the gateway's 25 KB block page (which embeds the caller's IP address) never reaches an exception | D-55, D-63 | `_transport.parse_server_message` | the gateway stops answering in the service's place, or answers with an SDMX error — the reduction stays, as it is correct for any HTML error page |
 | `offset` without `limit` is rejected | D-14 | `XcoreClient._check_data_arguments` | the service honours `offset` alone |
 | `attributes` restricted to `all`/`dsd`, `measures` to `all` | D-11, D-12 | `XcoreClient._check_data_arguments` | the service implements the full vocabulary |
 | The version token `+` is rejected | D-04 | `XcoreClient._check_version` | the service resolves `+` |

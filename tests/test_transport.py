@@ -22,6 +22,15 @@ from tests.fixtures.fxtr_openapi import EXAMPLES_DIR
 
 BASE_URL = "https://xcore.test/sdmx"
 
+#: A stand-in for the gateway's block page (D-55, D-63). The real page is never
+#: reproduced in this repository: it embeds the requester's IP address.
+GATEWAY_PAGE = (
+    b'<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+    b"<title>Request Blocked by WAF</title>\n</head>\n<body>\n"
+    b"<p>Your request was automatically blocked. Client IP: 203.0.113.7</p>\n"
+    b"</body>\n</html>\n"
+)
+
 Handler = Callable[[httpx.Request], httpx.Response]
 
 
@@ -92,6 +101,29 @@ class TestParseServerMessage:
 
     def test_parse_server_message_handles_unknown_status(self) -> None:
         assert parse_server_message(b"", 599) == "HTTP 599"
+
+    def test_parse_server_message_reduces_an_html_page_to_its_title(self) -> None:
+        assert parse_server_message(GATEWAY_PAGE, 403) == "Request Blocked by WAF"
+
+    def test_parse_server_message_tidies_an_html_title(self) -> None:
+        body = b"<html><head><title>\n  Access &amp; \n denied </title></head></html>"
+        assert parse_server_message(body, 403) == "Access & denied"
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            b"<html><body>Client IP: 203.0.113.7</body></html>",
+            b"<!doctype html><html><head><title>  </title></head></html>",
+        ],
+    )
+    def test_parse_server_message_reports_the_status_for_an_untitled_html_page(
+        self, body: bytes
+    ) -> None:
+        assert parse_server_message(body, 403) == "HTTP 403 Forbidden"
+
+    def test_parse_server_message_leaves_text_that_mentions_markup_alone(self) -> None:
+        body = b"boom <title>x</title>"
+        assert parse_server_message(body, 500) == "boom <title>x</title>"
 
 
 class TestErrorForStatus:
