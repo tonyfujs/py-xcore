@@ -2352,8 +2352,9 @@ probes:
         one `{id, agencyID, version, action, code}` entry per artefact, e.g.
         `{"codelists":[{"id":"WF_CODELIST","agencyID":"PYXCORE_TEST",
         "version":"1.0.0-draft","action":"Replace","code":201}]}`
-        (2026-11-19). It is not a `SubmitStructureResponse`, and carries no
-        status (`Success`/`Failure`/`Warning`) or message text.
+        (2026-11-19). `action` is `Append` for an artefact the service did not
+        hold and `Replace` for one it did. It is not a `SubmitStructureResponse`,
+        and carries no status (`Success`/`Failure`/`Warning`) or message text.
       requires: >-
         SDMX-REST v2.0.0: the server "MUST return a SubmitStructureResponse
         message with the result of the action(s), according to the Accept
@@ -2386,7 +2387,9 @@ probes:
       itself and adds nothing. Nothing it stores could be deleted while D-63
       stands. Observed 2026-11-19, from the client's live write tests:
       a5d0dd1d29a7fc94-FRA (one codelist), a5d1007dfffb360b-FRA (four
-      artefacts, captured in examples/publish/workflow-dataset-structures-response.json).
+      artefacts, captured in examples/publish/workflow-dataset-structures-response.json),
+      a5d1880d1a2e65c9-FRA (a codelist the service did not hold, "Append",
+      captured in examples/publish/workflow-codelist-create-response.json).
 
   - id: D-67
     report:
@@ -2434,7 +2437,8 @@ probes:
       B, C, then A, B, read back as A, B (a5d13b4ecb72d2e7-FRA,
       a5d13b520e49d2e7-FRA). A resubmission a second after the store:
       a5d0dd257c17e8ae-FRA, captured in
-      examples/publish/workflow-codelist-resubmit-response.json.
+      examples/publish/workflow-codelist-resubmit-response.json. A creation is
+      answered 201 too, with "Append" (a5d1880d1a2e65c9-FRA).
 
   # ------------------------------------------------------------------
   # Section F — payload

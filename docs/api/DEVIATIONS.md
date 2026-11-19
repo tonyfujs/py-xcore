@@ -910,8 +910,11 @@ POST /structure     (x-api-key, Content-Type: application/json, four artefacts)
  "dataStructures":[{"id":"DSD_WF",…,"action":"Replace","code":201}]}
 ```
 `a5d1007dfffb360b-FRA`; the same shape for a single codelist
-(`a5d0dd1d29a7fc94-FRA`, and 13 more that day). Captured verbatim in
-[`examples/publish/workflow-dataset-structures-response.json`](./examples/publish/workflow-dataset-structures-response.json)
+(`a5d0dd1d29a7fc94-FRA`, and 13 more that day). An artefact the service did not
+hold is reported `"action":"Append"`, one it held `"action":"Replace"`, both
+with `code: 201` (`D-67`). Captured verbatim in
+[`examples/publish/workflow-dataset-structures-response.json`](./examples/publish/workflow-dataset-structures-response.json),
+[`examples/publish/workflow-codelist-create-response.json`](./examples/publish/workflow-codelist-create-response.json)
 and
 [`examples/publish/workflow-codelist-resubmit-response.json`](./examples/publish/workflow-codelist-resubmit-response.json).
 It carries what a `SubmissionResult` does — the artefact, the action and a
@@ -940,10 +943,17 @@ POST /structure   the same, one second later                 201  a5d0dd257c17e8
 POST /structure   WF_CODELIST codes A (renamed), B, C        201  a5d13b4ecb72d2e7-FRA
 POST /structure   WF_CODELIST codes A, B                     201  a5d13b520e49d2e7-FRA
 GET  /structure/codelist/PYXCORE_TEST/WF_CODELIST/1.0.0-draft  -> codes A, B: C is gone
+
+after WF_CODELIST was deleted by hand (19:13 UTC):
+POST /structure   WF_CODELIST codes A, B                     201  a5d1880d1a2e65c9-FRA
+   body: {"codelists":[{"id":"WF_CODELIST",…,"action":"Append","code":201}]}
+POST /structure   the same, a second later                   201  a5d18812ad96f89e-FRA
+   body: {"codelists":[{"id":"WF_CODELIST",…,"action":"Replace","code":201}]}
 ```
 The four structures of WF-5, stored since 2026-11-12, were answered the same way
-when submitted again (`a5d1007dfffb360b-FRA`, D-66). The body's own `action` says
-`Replace` while both the status and its per-artefact `code` say `201`.
+when submitted again (`a5d1007dfffb360b-FRA`, D-66). The body's own `action`
+tells the two apart, `Append` for a creation and `Replace` for a replacement,
+while the status and the per-artefact `code` say `201` for both.
 
 **Impact:** a client cannot tell a creation from a replacement by the status,
 only by reading `action` in the body (D-66). `py_xcore` relies on the
@@ -1337,9 +1347,11 @@ them.
 **The first recorded responses** (2026-11-19, the client's live write tests):
 a successful submission is answered `201` with the service's own JSON summary
 (`D-66`); a second submission of the same artefact replaces it completely, and
-is answered `201` as well (`D-67`); `PUT` and `DELETE` with the key still stop
-at the gateway (`D-63`). The artefacts in the sandbox now are `WF_CODELIST`,
-`CL_WF_AREA`, `CS_WF`, `DSD_WF` and `DF_WF`, all `1.0.0-draft`.
+is answered `201` as well (`D-67`); the body says `Append` for a creation and
+`Replace` for a replacement; `PUT` and `DELETE` with the key still stop at the
+gateway (`D-63`). The artefacts in the sandbox now are `WF_CODELIST`,
+`CL_WF_AREA`, `CS_WF`, `DSD_WF` and `DF_WF`, all `1.0.0-draft`, and `DF_WF`
+holds two observations, loaded by hand around 2026-11-15.
 
 **No data-load method is known** (2026-11-12). SDMX-REST v2.0.0 defines no data
 write. The same run tried `POST /data/dataflow/PYXCORE_TEST/DF_WF/1.0.0-draft`
@@ -1353,9 +1365,6 @@ side's own validation. The xcore team has been asked (the issue report's asks).
 
 What remains unverified:
 
-- what a submission of an artefact the service does not hold reports: every
-  artefact in the 2026-11-19 runs may already have existed, and all were
-  reported `action: "Replace"`, so whether a creation says `Append` is unknown;
 - whether SDMX-ML is read under any label: it is not under its SDMX media type
   (`D-65`);
 - the remaining structure-maintenance outcomes: partial update (`isPartial`),

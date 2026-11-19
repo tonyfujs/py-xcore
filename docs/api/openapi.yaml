@@ -1888,13 +1888,16 @@ components:
         labelled `application/json`). The body is the service's own summary,
         not a `SubmitStructureResponse` (`D-66`): one array per structure type
         submitted, one entry per artefact. A replacement is answered here too,
-        with `action: Replace` (`D-67`); every artefact observed so far
-        reported `Replace`, so what a creation reports is unverified.
+        with `action: Replace` (`D-67`); a creation reports `action: Append`.
+        Both carry `code: 201`.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/SubmissionSummary'
           examples:
+            createdCodelist:
+              summary: A codelist the service did not hold
+              externalValue: ./examples/publish/workflow-codelist-create-response.json
             fourStructures:
               summary: The four structures of workflow 5, submitted again
               externalValue: ./examples/publish/workflow-dataset-structures-response.json
@@ -2014,8 +2017,8 @@ components:
             action:
               type: string
               description: |
-                What was done. Only `Replace` has been observed, for
-                replacements and possibly for creations too (`D-67`).
+                What was done: `Append` for an artefact the service did not
+                hold, `Replace` for one it did (2026-11-19).
             code:
               type: integer
               description: |
