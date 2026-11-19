@@ -6,6 +6,7 @@ rules live in the client subclasses.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Literal
@@ -330,6 +331,52 @@ def structure_query(
         detail=detail_value,
         references=references_value,
     )
+
+
+#: One concrete id or version: SDMX's id characters, plus the dot of nested
+#: agency ids and of versions. No wildcard, version operator or separator.
+CONCRETE_SEGMENT: re.Pattern[str] = re.compile(r"[A-Za-z0-9_@$.\-]+")
+
+
+def structure_path(
+    artefact_type: str, agency: str, resource_id: str, version: str
+) -> str:
+    """Build the path that addresses exactly one artefact, for a write.
+
+    Unlike :func:`structure_query`, nothing here may be a wildcard or a version
+    operator: a write must never resolve to "the latest" or to several
+    artefacts.
+
+    Args:
+        artefact_type: SDMX artefact type, e.g. ``"codelist"``.
+        agency: Agency id.
+        resource_id: Artefact id.
+        version: The exact version, e.g. ``"1.0.0-draft"``.
+
+    Returns:
+        The path, e.g. ``/structure/codelist/AGENCY/CL_X/1.0.0-draft``.
+
+    Raises:
+        ValueError: If the type is unknown or ``*``, or a segment is not one
+            concrete id or version.
+    """
+    try:
+        artefact = StructureType(artefact_type)
+    except ValueError as exc:
+        raise ValueError(f"unknown artefact type {artefact_type!r}") from exc
+    if artefact is StructureType.ALL:
+        raise ValueError("artefact type '*' does not name one resource")
+    for label, value in (
+        ("agency", agency),
+        ("resource_id", resource_id),
+        ("version", version),
+    ):
+        if not CONCRETE_SEGMENT.fullmatch(value):
+            raise ValueError(
+                f"{label} must name one artefact, with no wildcard, version "
+                f"operator or separator, got {value!r}"
+            )
+    return f"/structure/{artefact.value}/{agency}/{resource_id}/{version}"
 
 
 def data_query(

@@ -91,13 +91,22 @@ Single test: `uv run python -m pytest -k test_name -v`
 ```
 src/py_xcore/
 ├── __init__.py       — public API re-exports, __all__, __version__
-├── client.py         — SdmxClient (generic) and XcoreClient (xcore profile)
+├── client.py         — SdmxClient (generic) and XcoreClient (xcore profile):
+│                       reads, structure writes, the API key
 ├── availability.py   — Availability result type and its decoder
+├── submission.py     — SubmissionReceipt, what a structure write returns
 ├── errors.py         — ServiceError hierarchy (subclasses pysdmx's errors)
-├── _transport.py     — httpx session, retry, query encoding, status mapping
-├── _queries.py       — argument checks and pysdmx query objects
+├── _transport.py     — httpx session, retry on reads, one-shot writes,
+│                       query encoding, status mapping, ApiKeyAuth
+├── _queries.py       — argument checks, pysdmx query objects, write paths
 ├── _decode.py        — bytes → StructureMessage / Schema / PandasDataset
+├── _encode.py        — pysdmx artefacts → an SDMX-JSON structure submission
 └── py.typed          — PEP 561 marker; this package ships its types
+
+There is no dataset write: xcore is not yet configured to load data through its
+API, so dataset create/update/delete helpers come later. Live structure writes
+run only under `make contract-write`, inside the sandbox agency, through the
+guard in `tests/fixtures/fxtr_live_writes.py`.
 
 tests/
 ├── conftest.py           — shared fixtures (NOT pytest_plugins — see the rules)
@@ -109,7 +118,7 @@ tests/
 docs/api/           — as-built description of the upstream xcore SDMX API,
                       and the Posit Connect site that publishes it
 ├── openapi.yaml    — OpenAPI 3.1, what the service actually does
-├── DEVIATIONS.md   — 62 numbered deviations from SDMX 3.0, with evidence
+├── DEVIATIONS.md   — 64 numbered deviations from SDMX 3.0, with evidence
 ├── examples/       — response payloads captured verbatim from the QA service
 ├── schemas/        — vendored normative SDMX-JSON 2.0.0 schemas (the baseline)
 ├── probes.yaml     — every deviation probe; source of the deviation collections

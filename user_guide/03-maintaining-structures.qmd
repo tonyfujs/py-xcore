@@ -1,0 +1,276 @@
+---
+title: "Maintaining structures"
+description: "Authenticate with an API key, then create, replace and delete codelists, concept schemes, DSDs and dataflows."
+tags: [Workflow, Writes]
+---
+
+# Maintaining structures
+
+Reading from xcore needs no credential. Writing needs the API key the xcore team
+issues for the instance you write to. With it, `XcoreClient` can create, replace
+and delete structural artefacts: codelists, concept schemes, data structure
+definitions (DSDs), dataflows, and the other SDMX maintainable artefacts that
+pysdmx models.
+
+::: {.callout-important}
+## Dataset writes are not available yet
+
+xcore is not yet configured to load or update data through its API
+(`POST /data/…` answers `400 Unknown method: post for service: dataV3`, observed
+2026-11-12), so `py_xcore` has no method to create, update or delete datasets.
+Those helpers will be added once the service supports data loads.
+:::
+
+The chunks below are not executed when the site is built: they need the network
+and a key. Try them first against a sandbox agency of your own.
+
+## Authenticate
+
+Pass the key when you create the client. DEV, QA and PROD each issue their own,
+so keep each in your secret store or environment and read it there; never write
+it into a notebook or a script.
+
+```{python}
+#| eval: false
+import os
+
+from py_xcore import XcoreClient
+
+client = XcoreClient(
+    "https://idpms-qa.worldbank.org/disseminate/sdmx",
+    api_key=os.environ["XCORE_TOKEN"],
+)
+```
+
+The key travels only on writes, as the `x-api-key` header that xcore reads;
+reads stay anonymous. The client refuses a key with a base URL that is not
+`https`, other than one on your own machine, and the key never appears in its
+repr, in a log record or in an error message. If you pass your own `http_client`,
+do not give it the key as a default header: it would then travel on every read,
+and follow redirects to other hosts.
+
+A client built without a key reads as before, and refuses to write with pysdmx's
+`Unauthorized` before it sends anything.
+
+## Create artefacts
+
+Build the artefacts with pysdmx and submit them in one call:
+
+```{python}
+#| eval: false
+from pysdmx.model import Code, Codelist
+
+areas = Codelist(
+    id="CL_AREA",
+    agency="MY_SANDBOX",
+    version="1.0.0-draft",
+    name="Reference areas",
+    items=[Code(id="X", name="Area X"), Code(id="Y", name="Area Y")],
+)
+receipt = client.submit_structures([areas])
+receipt.status_code  # 201
+```
+
+`submit_structures` sends one `POST /structure` holding every artefact you pass,
+of any mix of types. The receipt carries the status, the URL and what the service
+answered. Read the artefact back to see what was stored; reads need no key:
+
+```{python}
+#| eval: false
+stored = XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx").get_codelist(
+    "MY_SANDBOX", "CL_AREA", "1.0.0-draft"
+)
+```
+
+SDMX-REST lets a submission replace an artefact the service already holds, so a
+second submission under the same id may overwrite the first rather than fail.
+Read it back first when that matters.
+
+### A dataflow with its structure
+
+A dataflow needs a DSD, the DSD needs its concepts and codelists, and all of them
+can go in one submission. Two details trip pysdmx's writer:
+
+- a component's concept must be an `ItemReference` (or a `Concept` that carries
+  its `urn`), not a bare `Concept`;
+- a coded component must name its codelist in `local_enum_ref`. pysdmx writes the
+  enumeration from that field only, so the client refuses a component that gives
+  the codelist only as `local_codes`, rather than send it uncoded (P-17).
+
+```{python}
+#| eval: false
+from pysdmx.model import (
+    Component,
+    Components,
+    Concept,
+    ConceptScheme,
+    Dataflow,
+    DataStructureDefinition,
+    DataType,
+    ItemReference,
+    Role,
+)
+
+AGENCY, VERSION = "MY_SANDBOX", "1.0.0-draft"
+
+
+def concept(item_id: str) -> ItemReference:
+    """A reference to one concept of CS_MINE."""
+    return ItemReference(
+        sdmx_type="Concept",
+        agency=AGENCY,
+        id="CS_MINE",
+        version=VERSION,
+        item_id=item_id,
+    )
+
+
+concepts = ConceptScheme(
+    id="CS_MINE",
+    agency=AGENCY,
+    version=VERSION,
+    name="Concepts",
+    items=[
+        Concept(id="REF_AREA", name="Reference area"),
+        Concept(id="TIME_PERIOD", name="Time period"),
+        Concept(id="OBS_VALUE", name="Observation value"),
+    ],
+)
+dsd = DataStructureDefinition(
+    id="DSD_MINE",
+    agency=AGENCY,
+    version=VERSION,
+    name="My data structure",
+    components=Components(
+        [
+            Component(
+                id="REF_AREA",
+                required=True,
+                role=Role.DIMENSION,
+                concept=concept("REF_AREA"),
+                local_enum_ref=(
+                    "urn:sdmx:org.sdmx.infomodel.codelist.Codelist="
+                    f"{AGENCY}:CL_AREA({VERSION})"
+                ),
+            ),
+            Component(
+                id="TIME_PERIOD",
+                required=True,
+                role=Role.DIMENSION,
+                concept=concept("TIME_PERIOD"),
+                local_dtype=DataType.PERIOD,
+            ),
+            Component(
+                id="OBS_VALUE",
+                required=False,
+                role=Role.MEASURE,
+                concept=concept("OBS_VALUE"),
+                local_dtype=DataType.DECIMAL,
+            ),
+        ]
+    ),
+)
+dataflow = Dataflow(
+    id="DF_MINE",
+    agency=AGENCY,
+    version=VERSION,
+    name="My dataflow",
+    structure=f"urn:sdmx:org.sdmx.infomodel.datastructure.DataStructure={AGENCY}:DSD_MINE({VERSION})",
+)
+client.submit_structures([concepts, areas, dsd, dataflow])
+```
+
+### From an SDMX-JSON file
+
+The client takes pysdmx objects only. To submit a structure file, read it with
+pysdmx first:
+
+```{python}
+#| eval: false
+from pysdmx.io import read_sdmx
+
+client.submit_structures(read_sdmx("structures.json").structures)
+```
+
+Codelists and concept schemes round-trip this way, and so does anything read
+from xcore itself. A DSD from a file whose concepts carry no `urn` does not:
+pysdmx reads it, then cannot write it back (`Missing concept reference`, P-18).
+Rebuild such a DSD's components with `ItemReference` concepts, as above.
+
+## Replace an artefact
+
+`replace_structure` sends the artefact's new, complete definition. Its type,
+agency, id and version say which artefact it replaces, so the version must be
+exact (`1.0.0-draft`, never `~`):
+
+```{python}
+#| eval: false
+client.replace_structure(areas)
+```
+
+The standard request is `PUT /structure/{type}/{agency}/{id}/{version}`, which
+`SdmxClient` sends. The gateway in front of xcore refuses every `PUT` (`D-63`),
+so `XcoreClient` does it another way: it reads the artefact first, without the
+key, and then submits the new definition by `POST /structure`, which xcore
+treats as a replacement. Codes the new definition leaves out are removed. If the
+artefact does not exist, the method raises `ServiceNotFoundError` and writes
+nothing, as `PUT` would: a `POST` would create it instead, and nothing could
+delete it again.
+
+## Delete an artefact
+
+`delete_structure` takes the same four coordinates as a structure query, every
+one of them exact:
+
+```{python}
+#| eval: false
+client.delete_structure("codelist", "MY_SANDBOX", "CL_AREA", "1.0.0-draft")
+```
+
+::: {.callout-warning}
+## Delete is blocked on today's service
+
+The gateway in front of xcore answers every `DELETE` under `/structure` with its
+own `403` page, whatever the credentials (`D-63` in `docs/api/DEVIATIONS.md`).
+Until it is fixed, `delete_structure` raises `ServiceForbiddenError` with the
+message `Request Blocked by WAF`, and an artefact you create cannot be deleted
+again. Create in a sandbox agency.
+:::
+
+## When a write fails
+
+Every write is sent once and never retried, because a repeated submission is not
+harmless. What the exception tells you:
+
+| Exception | Meaning |
+|---|---|
+| `ValueError` | Nothing was sent: an empty or duplicated list, a wildcard or version operator, an artefact pysdmx cannot write. |
+| `pysdmx.errors.Unauthorized` | Nothing was sent: the client has no API key. |
+| `ServiceUnauthorizedError` | `401`: the key is missing or not accepted. |
+| `ServiceForbiddenError` | `403`: on xcore usually the gateway (`D-63`); a new key will not help. |
+| `ServiceConflictError` | `409`: the submission breaks the versioning rules, or names references that do not exist. |
+| `ServicePartialSuccessError` | `207`: only some artefacts were stored; read them back to learn which. |
+| `ServiceUnavailableError` | The service could not be reached (the message says nothing was sent), or the exchange broke off after the request left (the outcome is unknown). |
+
+`ServiceUnavailableError` is also a pysdmx `RetriableError`. Do not wrap a write
+in a generic retry helper: after an interrupted write, read the artefact back
+before you send it again.
+
+## What `XcoreClient` does differently
+
+Everything above is standard SDMX-REST, and `SdmxClient` behaves the same way on
+any conforming service. On xcore, the profile also:
+
+- labels each submission `application/json`, the only label xcore reads; under
+  the SDMX-JSON media type it answers as if no body was sent (`D-65`);
+- fills in the `names` and `descriptions` maps from each `name` and
+  `description`, under `en`. SDMX-JSON carries a name twice, as one best-match
+  string (`name`) and as every translation keyed by language (`names`), and
+  pysdmx writes only the first (P-16);
+- refuses a partial item scheme (`is_partial=True`): what xcore does with one has
+  not been observed yet, and a service that ignored the flag would replace the
+  whole scheme with the few items sent.
+
+On another service, `SdmxClient` sends no credential of its own. Authenticate
+through the HTTP client instead, for example
+`SdmxClient(url, http_client=httpx.Client(auth=...))`.

@@ -102,7 +102,8 @@ info:
     ## Read this before publishing
 
     The write side was first probed on 2026-11-09, inside the sandbox agency
-    `PYXCORE_TEST`. No write has succeeded yet.
+    `PYXCORE_TEST`. The first create succeeded on 2026-11-12; the first
+    responses to successful writes were recorded on 2026-11-19.
 
     0. **Authenticate with `x-api-key`, never `Bearer`.** The service reads its
        API key from an `x-api-key` header (2026-11-11). Sent as
@@ -117,13 +118,19 @@ info:
 
     2. **Only `POST` reaches the service.** The gateway answers every `PUT`,
        `PATCH` and `DELETE` under `/structure` itself, with `403` and an HTML
-       page, whatever the credentials, the API key included. Nothing can be
-       replaced or deleted through this host — so an artefact you create stays.
-       See `D-63`.
+       page, whatever the credentials, the API key included. To replace an
+       artefact, submit it again with `POST /structure`: that replaces it in
+       full. Nothing can be deleted through this host — so an artefact you
+       create stays. See `D-63`.
 
     3. **A `401` names no scheme.** It carries no `WWW-Authenticate` challenge.
        The scheme is an `x-api-key` header, as **Authentication** below says.
        See `D-64`.
+
+    4. **A success is `201` with the service's own JSON**, listing each
+       artefact with an `action` and a `code`, not a `SubmitStructureResponse`
+       (`D-66`). A replacement is answered `201` too, not `200`: only the
+       body's `action` tells it from a creation (`D-67`).
 
     ## Authentication
 
@@ -170,10 +177,11 @@ info:
     (`deleteStructure`) on
     `/structure/{artefactType}/{agencyID}/{resourceID}/{version}`. With the
     API key a create reaches the service, and its body is read only when
-    labelled `application/json` (`D-65`); one such create stored four
-    artefacts (2026-11-12), but its response was not recorded, so the success
-    response stays undocumented. The gateway blocks `PUT` and `DELETE`, with
-    the key too (`D-63`). `PATCH`
+    labelled `application/json` (`D-65`). One such create stored four
+    artefacts (2026-11-12), and the client's live write tests recorded the
+    success response on 2026-11-19 (`201`, `D-66`), and that a second
+    submission replaces an artefact (`D-67`). The gateway blocks `PUT` and
+    `DELETE`, with the key too (`D-63`). `PATCH`
     is blocked too, but it is not SDMX-REST v2.0.0 surface and is not
     described. The other SDMX 3.0 maintenance shapes (`POST
     /structure/{artefactType}`, deleting an item) were never probed, so they
@@ -219,7 +227,7 @@ tags:
       Not implemented — the whole family is unrouted and returns `400`. Not
       SDMX-REST v2.0.0 surface (it arrives in v2.1.0), so that is defensible.
   - name: Structure maintenance
-    description: "Create, replace and delete structural metadata, with the API key sent as `x-api-key`. No write has succeeded yet (`D-63`)."
+    description: "Create, replace and delete structural metadata, with the API key sent as `x-api-key`. Only `POST` reaches the service: it creates, and replaces an artefact submitted again; `PUT` and `DELETE` are blocked at the gateway (`D-63`)."
 
 paths:
 
@@ -401,9 +409,13 @@ paths:
         Cloudflare WAF answers every `PUT` under `/structure` itself, with `403`
         and an HTML page. Only an anonymous `PUT` was sent (2026-11-09), but the
         `DELETE` beside it was blocked whatever the credentials. With the API
-        key as `x-api-key` it is blocked the same way (2026-11-11). No key
-        requirement can be observed, so `security` is empty: that records the
-        gateway, not the service's rules.
+        key as `x-api-key` it is blocked the same way (2026-11-11, and again on
+        2026-11-19). No key requirement can be observed, so `security` is
+        empty: that records the gateway, not the service's rules.
+
+        To replace an artefact on this host, submit it again with
+        `submitStructures`: the service replaces it in full (2026-11-19), and
+        answers `201` (`D-67`).
 
         The path starts filled with an absent codelist in the sandbox agency
         `PYXCORE_TEST`, the only agency the probes write to.
@@ -507,11 +519,18 @@ paths:
     post:
       tags: [Structure maintenance]
       operationId: submitStructures
-      summary: Submit structural metadata artefacts — no success observed.
+      summary: Submit structural metadata artefacts — creates, or replaces one already held.
       description: |
         SDMX-REST v2.0.0 takes one or more maintainable artefacts here, of any
         type, and answers `201` (`207` for a partial success) with a
-        `SubmitStructureResponse` message. **No success has been observed.**
+        `SubmitStructureResponse` message; an artefact the service already
+        holds is replaced, and that is answered `200`.
+
+        **With the API key and a body labelled `application/json`, a submission
+        succeeds** (2026-11-19): `201`, with the service's own JSON listing each
+        artefact, its `action` and a `code` (`D-66`). An artefact submitted
+        again is replaced in full — codes the new definition omits are removed —
+        and is answered `201` too (`D-67`).
 
         As observed on 2026-11-09 and 2026-11-11:
 
@@ -528,8 +547,8 @@ paths:
           one, or none after the word `Bearer` — it answers `500`,
           `Internal Server Error` (`D-62`).
 
-        Those are the only responses documented. What the service returns on
-        success is unverified.
+        Those, and the `201`, are the only responses documented. A `207`, a
+        `409` and a `422` were never observed.
       security:
         - apiKeyAuth: []
       requestBody:
@@ -581,6 +600,8 @@ paths:
                         names:
                           en: Beta
       responses:
+        '201':
+          $ref: '#/components/responses/SubmitCreated'
         '400':
           $ref: '#/components/responses/SubmitBadRequest'
         '401':
@@ -590,7 +611,7 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
       x-implementation-status: partial
-      x-sdmx-deviation: [D-62, D-64, D-65]
+      x-sdmx-deviation: [D-62, D-64, D-65, D-66, D-67]
 
   # ---------------------------------------------------------- availability ---
   /availability/{context}/{agencyID}/{resourceID}/{version}:
@@ -1861,6 +1882,35 @@ components:
               summary: The same body, as captured on 2026-11-09
               externalValue: ./examples/publish/bearer-failure-response.txt
 
+    SubmitCreated:
+      description: |
+        Every artefact was stored (2026-11-19, with the API key and a body
+        labelled `application/json`). The body is the service's own summary,
+        not a `SubmitStructureResponse` (`D-66`): one array per structure type
+        submitted, one entry per artefact. A replacement is answered here too,
+        with `action: Replace` (`D-67`); a creation reports `action: Append`.
+        Both carry `code: 201`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SubmissionSummary'
+          examples:
+            createdCodelist:
+              summary: A codelist the service did not hold
+              externalValue: ./examples/publish/workflow-codelist-create-response.json
+            fourStructures:
+              summary: The four structures of workflow 5, submitted again
+              externalValue: ./examples/publish/workflow-dataset-structures-response.json
+            resubmittedCodelist:
+              summary: A codelist submitted again a second after it was stored
+              value:
+                codelists:
+                  - id: WF_CODELIST
+                    agencyID: PYXCORE_TEST
+                    version: 1.0.0-draft
+                    action: Replace
+                    code: 201
+
     SubmitBadRequest:
       description: |
         A submit refused before anything is stored, in one of two ways
@@ -1943,6 +1993,37 @@ components:
           type: string
           description: Human-readable, unstable, and not machine-parseable.
       required: [message]
+
+    SubmissionSummary:
+      type: object
+      title: SubmissionSummary
+      description: |
+        The service's answer to a successful submission (`D-66`). Each key is
+        an SDMX-JSON structure array name (`codelists`, `conceptSchemes`,
+        `dataStructures`, `dataflows`, ...), holding one entry per artefact of
+        that type that was submitted. Observed 2026-11-19.
+      minProperties: 1
+      additionalProperties:
+        type: array
+        items:
+          type: object
+          properties:
+            id:
+              type: string
+            agencyID:
+              type: string
+            version:
+              type: string
+            action:
+              type: string
+              description: |
+                What was done: `Append` for an artefact the service did not
+                hold, `Replace` for one it did (2026-11-19).
+            code:
+              type: integer
+              description: |
+                A per-artefact HTTP code; `201` for a replacement too (`D-67`).
+          required: [id, agencyID, version, action, code]
       examples:
         - message: Not Found
 

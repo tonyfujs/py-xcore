@@ -248,6 +248,47 @@ class TestStructureQuery:
             )
 
 
+class TestStructurePath:
+    def test_structure_path_names_one_artefact(self) -> None:
+        assert (
+            _queries.structure_path("codelist", "PYXCORE_TEST", "CL_X", "1.0.0-draft")
+            == "/structure/codelist/PYXCORE_TEST/CL_X/1.0.0-draft"
+        )
+
+    def test_structure_path_accepts_a_nested_agency(self) -> None:
+        assert (
+            _queries.structure_path("dataflow", "WB.DEC", "DF_WDI", "1.0")
+            == "/structure/dataflow/WB.DEC/DF_WDI/1.0"
+        )
+
+    @pytest.mark.parametrize("artefact_type", ["nosuchtype", "*"])
+    def test_structure_path_rejects_an_artefact_type_that_is_not_one_resource(
+        self, artefact_type: str
+    ) -> None:
+        with pytest.raises(ValueError, match="artefact type"):
+            _queries.structure_path(artefact_type, "A", "CL_X", "1.0")
+
+    @pytest.mark.parametrize(
+        ("agency", "resource_id", "version"),
+        [
+            ("*", "CL_X", "1.0"),
+            ("A", "CL_*", "1.0"),
+            ("A", "CL_X", "~"),
+            ("A", "CL_X", "1.0+"),
+            ("A,B", "CL_X", "1.0"),
+            ("A", "CL/X", "1.0"),
+            ("A", "", "1.0"),
+            ("A", "CL_X", ""),
+            ("A", "CL X", "1.0"),
+        ],
+    )
+    def test_structure_path_rejects_anything_but_one_concrete_artefact(
+        self, agency: str, resource_id: str, version: str
+    ) -> None:
+        with pytest.raises(ValueError, match="must name one artefact"):
+            _queries.structure_path("codelist", agency, resource_id, version)
+
+
 class TestDataQuery:
     def test_data_query_minimal(self, schema) -> None:
         assert (

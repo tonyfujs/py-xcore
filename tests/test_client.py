@@ -1,15 +1,36 @@
 """Tests for py_xcore.client."""
 
+import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import pytest
 from pysdmx.api.qb import ApiVersion, DataFormat
-from pysdmx.errors import Invalid
+from pysdmx.errors import Invalid, Unauthorized
 from pysdmx.model import Codelist, Dataflow, DataStructureDefinition
 
 from py_xcore.client import SdmxClient, XcoreClient
-from py_xcore.errors import ServiceInternalError, ServiceNotFoundError
-from tests.fixtures.fxtr_client import BASE_URL, FakeService, example_bytes
+from py_xcore.errors import (
+    ServiceConflictError,
+    ServiceForbiddenError,
+    ServiceInternalError,
+    ServiceNotFoundError,
+    ServicePartialSuccessError,
+    ServiceUnauthorizedError,
+)
+from py_xcore.submission import SubmissionReceipt
+from tests.fixtures.fxtr_client import (
+    BASE_URL,
+    FAKE_API_KEY,
+    FakeService,
+    example_bytes,
+)
+from tests.fixtures.fxtr_structures import (
+    DRAFT,
+    SANDBOX,
+    workflow_codelist,
+    workflow_structures,
+)
 
 
 class TestSdmxClientInit:
@@ -289,11 +310,334 @@ class TestGetAvailability:
             )
 
 
+WF_CODELIST_PATH = f"/structure/codelist/{SANDBOX}/WF_CODELIST/{DRAFT}"
+
+
+class TestSubmitStructures:
+    def test_submit_structures_posts_one_message(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.submit_structures(workflow_structures())
+        (request,) = fake_service.writes
+        assert (request.method, str(request.url)) == ("POST", f"{BASE_URL}/structure")
+
+    def test_submit_structures_sends_every_artefact(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.submit_structures(workflow_structures())
+        data = json.loads(fake_service.writes[0].content)["data"]
+        assert sorted(data) == [
+            "codelists",
+            "conceptSchemes",
+            "dataStructures",
+            "dataflows",
+        ]
+
+    def test_submit_structures_labels_the_body_with_its_sdmx_media_type(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.submit_structures([workflow_codelist()])
+        assert fake_service.writes[0].headers["content-type"] == (
+            "application/vnd.sdmx.structure+json;version=2.0.0"
+        )
+
+    def test_submit_structures_sends_no_credential_on_a_generic_client(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.submit_structures([workflow_codelist()])
+        assert "x-api-key" not in fake_service.writes[0].headers
+
+    def test_submit_structures_returns_a_receipt(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_body = b'{"message":"stored"}'
+        receipt = sdmx_client.submit_structures([workflow_codelist()])
+        assert receipt == SubmissionReceipt(
+            status_code=201, url=f"{BASE_URL}/structure", server_message="stored"
+        )
+
+    def test_submit_structures_receipt_has_no_message_for_an_empty_body(
+        self, sdmx_client
+    ) -> None:
+        receipt = sdmx_client.submit_structures([workflow_codelist()])
+        assert receipt.server_message is None
+
+    def test_submit_structures_raises_on_partial_success(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_status = 207
+        with pytest.raises(ServicePartialSuccessError, match="only some"):
+            sdmx_client.submit_structures(workflow_structures())
+
+    def test_submit_structures_raises_on_a_conflict(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_status = 409
+        fake_service.write_body = b'{"message":"versioning rules"}'
+        with pytest.raises(ServiceConflictError, match="versioning rules"):
+            sdmx_client.submit_structures([workflow_codelist()])
+
+    def test_submit_structures_sends_nothing_for_an_empty_list(
+        self, sdmx_client, fake_service
+    ) -> None:
+        with pytest.raises(ValueError, match="at least one artefact"):
+            sdmx_client.submit_structures([])
+        assert fake_service.requests == []
+
+    def test_submit_structures_forgets_cached_schemas(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        sdmx_client.submit_structures([workflow_codelist()])
+        sdmx_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        assert [request.method for request in fake_service.requests] == [
+            "GET",
+            "POST",
+            "GET",
+        ]
+
+    def test_submit_structures_forgets_cached_schemas_when_it_fails(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        fake_service.write_status = 500
+        with pytest.raises(ServiceInternalError):
+            sdmx_client.submit_structures([workflow_codelist()])
+        sdmx_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        assert len(fake_service.requests) == 3
+
+
+class TestReplaceStructure:
+    def test_replace_structure_puts_the_artefact_on_its_own_path(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_status = 200
+        sdmx_client.replace_structure(workflow_codelist())
+        (request,) = fake_service.writes
+        assert (request.method, str(request.url)) == (
+            "PUT",
+            f"{BASE_URL}{WF_CODELIST_PATH}",
+        )
+
+    def test_replace_structure_sends_the_artefact(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.replace_structure(workflow_codelist())
+        codelists = json.loads(fake_service.writes[0].content)["data"]["codelists"]
+        assert [codelist["id"] for codelist in codelists] == ["WF_CODELIST"]
+
+    def test_replace_structure_addresses_a_dsd_as_a_datastructure(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.replace_structure(workflow_structures()[0])
+        assert fake_service.writes[0].url.path == (
+            f"/sdmx/structure/datastructure/{SANDBOX}/DSD_WF/{DRAFT}"
+        )
+
+    def test_replace_structure_returns_a_receipt(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_status = 200
+        receipt = sdmx_client.replace_structure(workflow_codelist())
+        assert (receipt.status_code, receipt.url) == (
+            200,
+            f"{BASE_URL}{WF_CODELIST_PATH}",
+        )
+
+    def test_replace_structure_sends_nothing_for_a_version_operator(
+        self, sdmx_client, fake_service
+    ) -> None:
+        codelist = Codelist(id="CL_X", agency=SANDBOX, version="~", name="X")
+        with pytest.raises(ValueError, match="must name one artefact"):
+            sdmx_client.replace_structure(codelist)
+        assert fake_service.requests == []
+
+    def test_replace_structure_surfaces_a_gateway_block_as_forbidden(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_status = 403
+        fake_service.write_content_type = "text/html"
+        fake_service.write_body = (
+            b"<!DOCTYPE html><html><head><title>Request Blocked by WAF</title>"
+            b"</head><body>Client IP: 203.0.113.7</body></html>"
+        )
+        with pytest.raises(
+            ServiceForbiddenError, match="Request Blocked by WAF"
+        ) as info:
+            sdmx_client.replace_structure(workflow_codelist())
+        assert "203.0.113.7" not in str(info.value)
+
+
+class TestDeleteStructure:
+    def test_delete_structure_deletes_one_artefact(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_status = 200
+        sdmx_client.delete_structure("codelist", SANDBOX, "WF_CODELIST", DRAFT)
+        (request,) = fake_service.writes
+        assert (request.method, str(request.url), request.content) == (
+            "DELETE",
+            f"{BASE_URL}{WF_CODELIST_PATH}",
+            b"",
+        )
+
+    def test_delete_structure_sends_no_content_type(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.delete_structure("codelist", SANDBOX, "WF_CODELIST", DRAFT)
+        assert "content-type" not in fake_service.writes[0].headers
+
+    @pytest.mark.parametrize(
+        ("agency", "resource_id", "version"),
+        [("*", "WF_CODELIST", DRAFT), (SANDBOX, "*", DRAFT), (SANDBOX, "CL", "~")],
+    )
+    def test_delete_structure_sends_nothing_for_a_wildcard(
+        self, sdmx_client, fake_service, agency, resource_id, version
+    ) -> None:
+        with pytest.raises(ValueError, match="must name one artefact"):
+            sdmx_client.delete_structure("codelist", agency, resource_id, version)
+        assert fake_service.requests == []
+
+    def test_delete_structure_raises_not_found(self, sdmx_client, fake_service) -> None:
+        fake_service.write_status = 404
+        fake_service.write_body = b'{"message":"Not Found"}'
+        with pytest.raises(ServiceNotFoundError, match="Not Found"):
+            sdmx_client.delete_structure("codelist", SANDBOX, "WF_CODELIST", DRAFT)
+
+
 class TestXcoreClientInit:
     def test_defaults_to_api_version_2_2_2(self) -> None:
         with XcoreClient(BASE_URL) as client:
             assert client.api_version is ApiVersion.V2_2_2
             assert isinstance(client, SdmxClient)
+
+    @pytest.mark.parametrize(
+        "api_key",
+        ["", f" {FAKE_API_KEY}", f"{FAKE_API_KEY}\n", f"{FAKE_API_KEY}\t", "clé-1"],
+    )
+    def test_rejects_a_malformed_api_key_without_echoing_it(self, api_key: str) -> None:
+        with pytest.raises(ValueError, match="printable ASCII") as info:
+            XcoreClient(BASE_URL, api_key=api_key)
+        assert not api_key or api_key not in str(info.value)
+
+    def test_rejects_an_api_key_over_plain_http(self) -> None:
+        with pytest.raises(ValueError, match="only over https"):
+            XcoreClient("http://xcore.test/sdmx", api_key=FAKE_API_KEY)
+
+    @pytest.mark.parametrize(
+        "base_url",
+        ["http://localhost:8080/sdmx", "http://127.0.0.1/sdmx", "http://[::1]/sdmx"],
+    )
+    def test_accepts_an_api_key_over_http_to_this_machine(self, base_url: str) -> None:
+        with XcoreClient(base_url, api_key=FAKE_API_KEY) as client:
+            assert isinstance(client, XcoreClient)
+
+    def test_keeps_the_api_key_out_of_its_representation(self) -> None:
+        with XcoreClient(BASE_URL, api_key=FAKE_API_KEY) as client:
+            shown = f"{client!r} {vars(client)!r}"
+        assert FAKE_API_KEY not in shown
+
+
+class TestXcoreWrites:
+    def test_a_write_carries_the_api_key(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.submit_structures([workflow_codelist()])
+        assert fake_service.writes[0].headers["x-api-key"] == FAKE_API_KEY
+
+    def test_a_read_carries_no_api_key(self, keyed_xcore_client, fake_service) -> None:
+        keyed_xcore_client.get_dataflows("TN1")
+        assert "x-api-key" not in fake_service.requests[0].headers
+
+    def test_a_read_after_a_write_carries_no_api_key(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.submit_structures([workflow_codelist()])
+        keyed_xcore_client.get_codelist(SANDBOX, "CL_PROVINCES")
+        assert "x-api-key" not in fake_service.requests[-1].headers
+
+    def test_a_delete_carries_the_api_key(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.delete_structure("codelist", SANDBOX, "WF_CODELIST", DRAFT)
+        assert fake_service.writes[0].headers["x-api-key"] == FAKE_API_KEY
+
+    def test_a_submission_is_labelled_application_json(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.submit_structures([workflow_codelist()])
+        assert fake_service.writes[0].headers["content-type"] == "application/json"
+
+    def test_a_submission_carries_localised_names(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.replace_structure(workflow_codelist())
+        codelist = json.loads(fake_service.writes[0].content)["data"]["codelists"][0]
+        assert codelist["names"] == {
+            "en": "py-xcore workflow: the codelist workflow 4 updates"
+        }
+
+    def test_a_replacement_is_submitted_by_post(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.replace_structure(workflow_codelist())
+        (request,) = fake_service.writes
+        assert (request.method, str(request.url)) == ("POST", f"{BASE_URL}/structure")
+
+    def test_a_replacement_first_reads_the_artefact_anonymously(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.replace_structure(workflow_codelist())
+        read = fake_service.requests[0]
+        assert (read.method, str(read.url), "x-api-key" in read.headers) == (
+            "GET",
+            f"{BASE_URL}{WF_CODELIST_PATH}",
+            False,
+        )
+
+    def test_a_replacement_of_an_absent_artefact_sends_no_write(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        absent = Codelist(id="CL_X", agency="NOPE", version=DRAFT, name="X")
+        with pytest.raises(ServiceNotFoundError, match="nothing to replace"):
+            keyed_xcore_client.replace_structure(absent)
+        assert fake_service.writes == []
+
+    def test_a_partial_item_scheme_is_refused(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        partial = Codelist(
+            id="WF_CODELIST", agency=SANDBOX, version=DRAFT, name="X", is_partial=True
+        )
+        with pytest.raises(ValueError, match="partial"):
+            keyed_xcore_client.submit_structures([partial])
+        assert fake_service.requests == []
+
+    @pytest.mark.parametrize(
+        "write",
+        [
+            lambda client: client.submit_structures([workflow_codelist()]),
+            lambda client: client.replace_structure(workflow_codelist()),
+            lambda client: client.delete_structure(
+                "codelist", SANDBOX, "WF_CODELIST", DRAFT
+            ),
+        ],
+        ids=["submit", "replace", "delete"],
+    )
+    def test_a_client_without_a_key_sends_no_write(
+        self, xcore_client, fake_service, write: Callable[[XcoreClient], object]
+    ) -> None:
+        with pytest.raises(Unauthorized, match="no API key"):
+            write(xcore_client)
+        assert fake_service.requests == []
+
+    def test_a_refused_key_raises_unauthorized_without_echoing_it(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        fake_service.required_key = "another-key"
+        with pytest.raises(ServiceUnauthorizedError, match="Unauthorized") as info:
+            keyed_xcore_client.submit_structures([workflow_codelist()])
+        assert FAKE_API_KEY not in str(info.value)
 
 
 class TestXcorePrepareStructureMessage:

@@ -62,6 +62,9 @@ EXAMPLE_SCHEMA_MAP: dict[str, str] = {
     "error-vocabulary.json": "Error",
     "error-notimplemented.json": "Error",
     "publish/write-unauthorized-response.json": "Error",
+    "publish/workflow-dataset-structures-response.json": "SubmissionSummary",
+    "publish/workflow-codelist-resubmit-response.json": "SubmissionSummary",
+    "publish/workflow-codelist-create-response.json": "SubmissionSummary",
 }
 
 #: Captured payload -> the normative SDMX-JSON 2.0.0 schema it must satisfy.

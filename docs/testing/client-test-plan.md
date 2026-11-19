@@ -15,13 +15,20 @@ the design it tests is
 
 ## 1. Scope
 
-**In scope.** The public API: the 18 names in `__all__`
-(`src/py_xcore/__init__.py:30-49`), chiefly `SdmxClient` (generic SDMX-REST)
-and `XcoreClient` (the xcore profile) in `client.py`, the `Availability` result
-type, and the `ServiceError` hierarchy — plus the private modules behind them
-(`_transport`, `_queries`, `_decode`, `availability`).
+**In scope.** The public API: the 23 names in `__all__`
+(`src/py_xcore/__init__.py`), chiefly `SdmxClient` (generic SDMX-REST) and
+`XcoreClient` (the xcore profile) in `client.py`, the `Availability` and
+`SubmissionReceipt` result types, and the `ServiceError` hierarchy — plus the
+private modules behind them (`_transport`, `_queries`, `_decode`, `_encode`,
+`availability`). Since 2026-11-19 that includes the structure writes
+(`submit_structures`, `replace_structure`, `delete_structure`) and the API key;
+§5.8 lists their tests.
 
 **Out of scope.**
+
+- **Dataset writes.** The client has none: xcore is not yet configured to load
+  or update data through its API, so dataset create, update and delete helpers
+  come later, with their tests.
 
 - **The service itself.** Whether xcore behaves as documented is the API plan's
   job. This plan assumes `docs/api/` is accurate and tests the client against
@@ -194,7 +201,7 @@ error propagation and the profile checks are covered.
 
 | ID | Test | Pri |
 |---|---|---|
-| CL-PUB-01 | `__all__` equals the documented list, is sorted, and every name imports | P1 |
+| CL-PUB-01 | `__all__` equals the documented list — `great-docs.yml`'s `reference.sections` (the package's own 14 names) plus the 8 pysdmx re-exports and `__version__` — is sorted, and every name imports | P1 |
 | CL-PUB-02 | `__version__` is a non-empty string | P1 |
 | CL-PUB-03 | The built wheel contains `py_xcore/py.typed` (added to the CI build job that already imports the wheel) | P2 |
 | CL-PUB-04 | `typing.assert_type` on the return type of every public method, in a test module mypy checks — the annotations are part of the public contract (`py.typed`) | P2 |
@@ -213,10 +220,31 @@ workaround to retire (`tests/test_decode.py:77-86`).
 | CL-WA-01 | Register a `workaround(id)` pytest marker; tag each test that exercises a workaround | P2 |
 | CL-WA-02 | Extend `tests/test_workarounds.py`: every id in the Active table has at least one tagged test | P2 |
 | CL-WA-03 | A canary for each pysdmx issue the client works around, calling pysdmx directly on the captured payload that triggers it, with a docstring naming the workaround to retire. Missing today: P-02, P-03, P-05, P-06, P-11. Implicit today, to make explicit: P-01 (`tests/test_decode.py:212`, which also lacks a `match=`) and P-07 (`tests/test_decode.py:208`, which fails once pysdmx models `Merge`) | P2 |
-| CL-WA-04 | The "Kept regardless" rules: only `GET` is ever sent; nothing dispatches on `Content-Type`; no conditional request headers; `dimensionAtObservation=AllDimensions` is always sent | P2 |
+| CL-WA-04 | The "Kept regardless" rules: reads send only `GET`, and only the three structure writes send anything else; a write is never retried or redirected; the API key travels on writes only; nothing dispatches on `Content-Type`; no conditional request headers; `dimensionAtObservation=AllDimensions` is always sent | P2 |
 
 The service-side counterpart — a drift test that fails when *xcore* fixes a
-`D-nn` — is the API plan's retirement map (API plan §5-I).
+`D-nn` — is the API plan's retirement map (API plan §5-I). The canaries for
+P-13 to P-17 exist (`tests/test_encode.py`, `TestPysdmxCanaries`).
+
+### 5.8 Structure writes and the API key
+
+Existing (2026-11-19): every write path is unit-tested offline against
+`FakeService`, which records writes and answers them with a configurable status
+and body, and can require a key.
+
+| Where | What it covers |
+|---|---|
+| `tests/test_transport.py` (`TestTransportSend`, `TestApiKeyAuth`) | one attempt; no redirect followed; "nothing was sent" vs "outcome unknown"; the key absent from logs, errors and tracebacks |
+| `tests/test_encode.py` | the message validates against SDMX-JSON 2.0.0; parity with the workflow 4 and 5 bodies proven on QA, as an enumerated difference set; the P-13 to P-17 guards and canaries |
+| `tests/test_queries.py` (`TestStructurePath`) | a write path names exactly one artefact |
+| `tests/test_client.py` (`TestSubmitStructures`, `TestReplaceStructure`, `TestDeleteStructure`, `TestXcoreWrites`) | request shape per method; `207` raises; nothing is sent on a local failure; the cache is cleared on success and failure; the key on writes only; `application/json` (D-65); `names` filled in (P-16); partial item schemes refused |
+| `tests/test_fxtr_live_writes.py` | the sandbox guard the live tests send through, offline |
+| `tests/test_client_write_live.py` | live, `integration` and `writes`, run only by `make contract-write` with `XCORE_TOKEN` set; a resubmission replaces (it drops omitted codes), replace goes by `POST` and refuses an absent artefact, delete is a strict xfail citing D-63 |
+
+| ID | Test | Pri |
+|---|---|---|
+| CL-WR-01 | Record the success body of `POST /structure` from the first live run, add it to `docs/api/examples/publish/`, and parse per-artefact results from it into the receipt | P1 |
+| CL-WR-02 | When D-63 is fixed (`tests/test_openapi_write_contract.py`'s raw `PUT` and `DELETE` checks fail, and the delete xfail flips): retire `XcoreClient._replace_target` if the service implements `PUT` | P1 |
 
 ---
 

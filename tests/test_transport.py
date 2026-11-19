@@ -1,11 +1,13 @@
 """Tests for py_xcore._transport."""
 
+import logging
 from collections.abc import Callable
 
 import httpx
 import pytest
 
 from py_xcore._transport import (
+    ApiKeyAuth,
     Transport,
     encode_query,
     error_for_status,
@@ -13,14 +15,29 @@ from py_xcore._transport import (
 )
 from py_xcore.errors import (
     ServiceBadRequestError,
+    ServiceConflictError,
+    ServiceForbiddenError,
     ServiceInternalError,
     ServiceNotFoundError,
     ServiceNotImplementedError,
+    ServiceUnauthorizedError,
     ServiceUnavailableError,
 )
 from tests.fixtures.fxtr_openapi import EXAMPLES_DIR
 
 BASE_URL = "https://xcore.test/sdmx"
+
+#: A made-up key; no test sends it anywhere but a MockTransport.
+FAKE_API_KEY = "pyxcore-unit-test-key-0123456789"
+
+#: A stand-in for the gateway's block page (D-55, D-63). The real page is never
+#: reproduced in this repository: it embeds the requester's IP address.
+GATEWAY_PAGE = (
+    b'<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+    b"<title>Request Blocked by WAF</title>\n</head>\n<body>\n"
+    b"<p>Your request was automatically blocked. Client IP: 203.0.113.7</p>\n"
+    b"</body>\n</html>\n"
+)
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -93,6 +110,37 @@ class TestParseServerMessage:
     def test_parse_server_message_handles_unknown_status(self) -> None:
         assert parse_server_message(b"", 599) == "HTTP 599"
 
+    def test_parse_server_message_reduces_an_html_page_to_its_title(self) -> None:
+        assert parse_server_message(GATEWAY_PAGE, 403) == "Request Blocked by WAF"
+
+    def test_parse_server_message_reads_through_a_byte_order_mark(self) -> None:
+        # The real gateway page starts with a UTF-8 byte-order mark.
+        body = b"\xef\xbb\xbf" + GATEWAY_PAGE
+        assert parse_server_message(body, 403) == "Request Blocked by WAF"
+
+    def test_parse_server_message_reads_json_through_a_byte_order_mark(self) -> None:
+        assert parse_server_message(b'\xef\xbb\xbf{"message":"nope"}', 400) == "nope"
+
+    def test_parse_server_message_tidies_an_html_title(self) -> None:
+        body = b"<html><head><title>\n  Access &amp; \n denied </title></head></html>"
+        assert parse_server_message(body, 403) == "Access & denied"
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            b"<html><body>Client IP: 203.0.113.7</body></html>",
+            b"<!doctype html><html><head><title>  </title></head></html>",
+        ],
+    )
+    def test_parse_server_message_reports_the_status_for_an_untitled_html_page(
+        self, body: bytes
+    ) -> None:
+        assert parse_server_message(body, 403) == "HTTP 403 Forbidden"
+
+    def test_parse_server_message_leaves_text_that_mentions_markup_alone(self) -> None:
+        body = b"boom <title>x</title>"
+        assert parse_server_message(body, 500) == "boom <title>x</title>"
+
 
 class TestErrorForStatus:
     @pytest.mark.parametrize(
@@ -110,6 +158,9 @@ class TestErrorForStatus:
             (503, ServiceUnavailableError),
             (504, ServiceUnavailableError),
             (599, ServiceInternalError),
+            (401, ServiceUnauthorizedError),
+            (403, ServiceForbiddenError),
+            (409, ServiceConflictError),
         ],
     )
     def test_error_for_status_picks_the_class(self, status, cls) -> None:
@@ -120,6 +171,13 @@ class TestErrorForStatus:
             "https://x/y",
             "nope",
         )
+
+    @pytest.mark.parametrize("status", [400, 415, 422])
+    def test_error_for_status_keeps_other_4xx_as_plain_bad_requests(
+        self, status: int
+    ) -> None:
+        err = error_for_status(status, "https://x/y", b"")
+        assert type(err) is ServiceBadRequestError
 
 
 class TestTransportGet:
@@ -234,3 +292,190 @@ class TestTransportGet:
         transport.close()
         with pytest.raises(RuntimeError, match="py_xcore client has been closed"):
             transport.get("/structure/dataflow")
+
+
+class TestApiKeyAuth:
+    def test_api_key_auth_sets_the_header(self) -> None:
+        request = httpx.Request("POST", f"{BASE_URL}/structure")
+        flow = ApiKeyAuth("x-api-key", FAKE_API_KEY).auth_flow(request)
+        assert next(flow).headers["x-api-key"] == FAKE_API_KEY
+
+    def test_api_key_auth_repr_names_the_header_only(self) -> None:
+        auth = ApiKeyAuth("x-api-key", FAKE_API_KEY)
+        assert repr(auth) == "ApiKeyAuth(header='x-api-key')"
+
+
+def record_writes(
+    status: int = 201, content: bytes = b"", headers: dict[str, str] | None = None
+) -> tuple[list[httpx.Request], Handler]:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(status, content=content, headers=headers)
+
+    return seen, handler
+
+
+class TestTransportSend:
+    def test_send_posts_the_body_with_its_content_type(self) -> None:
+        seen, handler = record_writes()
+        transport, client = make_transport(handler)
+        try:
+            transport.send(
+                "POST", "/structure", content=b"{}", content_type="application/json"
+            )
+        finally:
+            client.close()
+        assert (seen[0].method, str(seen[0].url), seen[0].content) == (
+            "POST",
+            f"{BASE_URL}/structure",
+            b"{}",
+        )
+        assert seen[0].headers["content-type"] == "application/json"
+
+    def test_send_returns_the_status_and_body(self) -> None:
+        _, handler = record_writes(201, b'{"ok":true}')
+        transport, client = make_transport(handler)
+        try:
+            result = transport.send("POST", "/structure", content=b"{}")
+        finally:
+            client.close()
+        assert result == (201, b'{"ok":true}')
+
+    def test_send_a_delete_carries_no_body_and_no_content_type(self) -> None:
+        seen, handler = record_writes(200)
+        transport, client = make_transport(handler)
+        try:
+            transport.send("DELETE", "/structure/codelist/A/CL/1.0")
+        finally:
+            client.close()
+        assert (seen[0].content, "content-type" in seen[0].headers) == (b"", False)
+
+    def test_send_applies_the_auth_it_is_given(self) -> None:
+        seen, handler = record_writes()
+        transport, client = make_transport(handler)
+        try:
+            transport.send(
+                "POST",
+                "/structure",
+                content=b"{}",
+                auth=ApiKeyAuth("x-api-key", FAKE_API_KEY),
+            )
+        finally:
+            client.close()
+        assert seen[0].headers["x-api-key"] == FAKE_API_KEY
+
+    def test_send_without_auth_keeps_the_injected_clients_own_auth(self) -> None:
+        seen, handler = record_writes()
+        client = httpx.Client(
+            transport=httpx.MockTransport(handler),
+            auth=ApiKeyAuth("x-api-key", FAKE_API_KEY),
+        )
+        try:
+            Transport(BASE_URL, http_client=client).send("DELETE", "/structure/x")
+        finally:
+            client.close()
+        assert seen[0].headers["x-api-key"] == FAKE_API_KEY
+
+    def test_send_raises_a_typed_error_with_the_page_title(self) -> None:
+        _, handler = record_writes(403, GATEWAY_PAGE, {"content-type": "text/html"})
+        transport, client = make_transport(handler)
+        try:
+            with pytest.raises(ServiceForbiddenError, match="Request Blocked by WAF"):
+                transport.send("DELETE", "/structure/codelist/A/CL/1.0")
+        finally:
+            client.close()
+
+    def test_send_does_not_follow_a_redirect(self) -> None:
+        seen, handler = record_writes(307, headers={"location": "https://other.test/"})
+        client = httpx.Client(
+            transport=httpx.MockTransport(handler), follow_redirects=True
+        )
+        try:
+            with pytest.raises(ServiceInternalError, match="never redirected"):
+                Transport(BASE_URL, http_client=client).send("POST", "/structure")
+        finally:
+            client.close()
+        assert len(seen) == 1
+
+    def test_send_does_not_retry_an_interrupted_write(self) -> None:
+        calls = 0
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal calls
+            calls += 1
+            raise httpx.ReadError("boom", request=request)
+
+        transport, client = make_transport(handler)
+        try:
+            with pytest.raises(ServiceUnavailableError, match="outcome is unknown"):
+                transport.send("POST", "/structure", content=b"{}")
+        finally:
+            client.close()
+        assert calls == 1
+
+    @pytest.mark.parametrize(
+        "error", [httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout]
+    )
+    def test_send_reports_a_connection_failure_as_nothing_sent(
+        self, error: type[httpx.TransportError]
+    ) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise error("refused", request=request)
+
+        transport, client = make_transport(handler)
+        try:
+            with pytest.raises(ServiceUnavailableError, match="nothing was sent"):
+                transport.send("POST", "/structure", content=b"{}")
+        finally:
+            client.close()
+
+    def test_send_keeps_exception_text_out_of_its_errors(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ReadError(f"echo {FAKE_API_KEY}", request=request)
+
+        transport, client = make_transport(handler)
+        try:
+            with pytest.raises(ServiceUnavailableError) as info:
+                transport.send("POST", "/structure", content=b"{}")
+        finally:
+            client.close()
+        assert FAKE_API_KEY not in str(info.value)
+
+    def test_send_keeps_a_header_encoding_error_out_of_the_traceback(self) -> None:
+        def handler(_request: httpx.Request) -> httpx.Response:
+            raise httpx.LocalProtocolError(f"Illegal header value b'{FAKE_API_KEY} '")
+
+        transport, client = make_transport(handler)
+        try:
+            with pytest.raises(ValueError, match="could not be encoded") as info:
+                transport.send("POST", "/structure", content=b"{}")
+        finally:
+            client.close()
+        assert (FAKE_API_KEY in str(info.value), info.value.__suppress_context__) == (
+            False,
+            True,
+        )
+
+    def test_send_never_logs_the_key(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.DEBUG)
+        _, handler = record_writes(201)
+        transport, client = make_transport(handler)
+        try:
+            transport.send(
+                "POST",
+                "/structure",
+                content=b"{}",
+                auth=ApiKeyAuth("x-api-key", FAKE_API_KEY),
+            )
+        finally:
+            client.close()
+        assert "POST" in caplog.text
+        assert FAKE_API_KEY not in caplog.text
+
+    def test_send_rejects_a_closed_client(self) -> None:
+        transport = Transport(BASE_URL)
+        transport.close()
+        with pytest.raises(RuntimeError, match="py_xcore client has been closed"):
+            transport.send("POST", "/structure")

@@ -15,12 +15,17 @@ from py_xcore.availability import Availability
 from py_xcore.client import SdmxClient, XcoreClient
 from py_xcore.errors import (
     ServiceBadRequestError,
+    ServiceConflictError,
     ServiceError,
+    ServiceForbiddenError,
     ServiceInternalError,
     ServiceNotFoundError,
     ServiceNotImplementedError,
+    ServicePartialSuccessError,
+    ServiceUnauthorizedError,
     ServiceUnavailableError,
 )
+from py_xcore.submission import SubmissionReceipt
 
 try:
     __version__ = version("py-xcore")
@@ -38,12 +43,17 @@ __all__ = [
     "Schema",
     "SdmxClient",
     "ServiceBadRequestError",
+    "ServiceConflictError",
     "ServiceError",
+    "ServiceForbiddenError",
     "ServiceInternalError",
     "ServiceNotFoundError",
     "ServiceNotImplementedError",
+    "ServicePartialSuccessError",
+    "ServiceUnauthorizedError",
     "ServiceUnavailableError",
     "StructureMessage",
+    "SubmissionReceipt",
     "XcoreClient",
     "__version__",
 ]

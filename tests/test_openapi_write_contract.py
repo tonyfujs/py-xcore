@@ -149,6 +149,17 @@ class TestAuthentication:
         response = _write("DELETE", ABSENT, headers=_api_key())
         assert response.headers["content-type"].startswith("text/html")
 
+    def test_put_is_blocked_at_the_gateway_with_the_api_key_too(self) -> None:
+        # D-63. XcoreClient replaces by POST while this holds, so this is the
+        # test that notices the fix: then retire XcoreClient._replace_target.
+        response = _write(
+            "PUT",
+            ABSENT,
+            body=UNSTORABLE_BODY,
+            headers={"Content-Type": "application/json", **_api_key()},
+        )
+        assert response.status_code == 403
+
 
 class TestSubmitMediaTypes:
     def test_a_submit_labelled_application_json_is_read(self) -> None:

@@ -16,6 +16,9 @@ from tests.fixtures.fxtr_openapi import EXAMPLES_DIR
 #: Base URL used by the fake service; nothing is ever sent to it.
 BASE_URL: str = "https://xcore.test/sdmx"
 
+#: A made-up API key; it only ever reaches the fake service.
+FAKE_API_KEY: str = "pyxcore-unit-test-key-0123456789"
+
 #: The arrays a conforming service returns for ``references=descendants``.
 DESCENDANT_ARRAYS: frozenset[str] = frozenset(
     {"dataflows", "dataStructures", "codelists", "conceptSchemes", "agencySchemes"}
@@ -61,11 +64,15 @@ def header_only_csv() -> bytes:
 class FakeService:
     """An ``httpx.MockTransport`` handler serving captured payloads.
 
-    Routes on the request path: ``/structure/codelist/`` gets the codelist
-    message, ``/structure/datastructure/`` the DSD capture, any other
+    A read routes on the request path: ``/structure/codelist/`` gets the
+    codelist message, ``/structure/datastructure/`` the DSD capture, any other
     ``/structure/`` path ``structure_body``; ``/availability/`` gets
     ``availability_body``; ``/data/`` gets ``data_body``. A path containing
-    ``/NOPE/`` answers ``404`` with the captured body. Every request is recorded.
+    ``/NOPE/`` answers ``404`` with the captured body.
+
+    Any other method is a write, answered with ``write_status`` and
+    ``write_body``. When ``required_key`` is set, a write that does not carry
+    it in ``x-api-key`` gets xcore's ``401`` instead. Every request is recorded.
     """
 
     def __init__(self) -> None:
@@ -73,11 +80,34 @@ class FakeService:
         self.structure_body: bytes = descendants_message()
         self.data_body: bytes = example_bytes("data.csv")
         self.availability_body: bytes = example_bytes("availability-exact.json")
+        self.write_status: int = 201
+        self.write_body: bytes = b""
+        self.write_content_type: str = "application/json"
+        self.required_key: str | None = None
 
     @property
     def urls(self) -> list[str]:
         """Every URL requested so far, in order."""
         return [str(request.url) for request in self.requests]
+
+    @property
+    def writes(self) -> list[httpx.Request]:
+        """Every request that was not a ``GET``, in order."""
+        return [request for request in self.requests if request.method != "GET"]
+
+    def _answer_write(self, request: httpx.Request) -> httpx.Response:
+        if (
+            self.required_key is not None
+            and request.headers.get("x-api-key") != self.required_key
+        ):
+            return _json_response(
+                401, example_bytes("publish/write-unauthorized-response.json")
+            )
+        return httpx.Response(
+            self.write_status,
+            content=self.write_body,
+            headers={"content-type": self.write_content_type},
+        )
 
     def client(self) -> httpx.Client:
         """A client whose transport is this fake; the caller closes it."""
@@ -85,6 +115,8 @@ class FakeService:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
+        if request.method != "GET":
+            return self._answer_write(request)
         path = request.url.path
         if "/NOPE/" in path:
             return _json_response(404, example_bytes("error-notfound.json"))

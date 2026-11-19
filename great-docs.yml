@@ -105,12 +105,17 @@ reference:
       desc: Result types of this package's own.
       contents:
         - Availability
+        - SubmissionReceipt
     - title: Errors
       desc: Raised when the service, or the network, fails a request.
       contents:
         - ServiceError
         - ServiceNotFoundError
         - ServiceBadRequestError
+        - ServiceUnauthorizedError
+        - ServiceForbiddenError
+        - ServiceConflictError
+        - ServicePartialSuccessError
         - ServiceNotImplementedError
         - ServiceInternalError
         - ServiceUnavailableError

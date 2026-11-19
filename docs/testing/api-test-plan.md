@@ -56,9 +56,11 @@ integrity across requests, and light non-functional characterisation.
 
 - **Write verbs, beyond §5 K.** `POST`/`PUT`/`DELETE` on `/structure` are probed
   only by the write slices in §5 K, inside the sandbox agency, on the user's
-  go-ahead. Slice 1 (2026-11-09) reached them and found every success path
-  blocked (D-62, D-63); what remains is listed under "Unverified surface" in
-  `DEVIATIONS.md`, not tested and not guessed.
+  go-ahead. Slice 1 (2026-11-09) reached them. Since then a keyed `POST`
+  labelled `application/json` creates and replaces (2026-11-12 and 2026-11-19,
+  D-65 to D-67), while `PUT` and `DELETE` stay blocked (D-63); what remains is
+  listed under "Unverified surface" in `DEVIATIONS.md`, not tested and not
+  guessed.
 - **Load, soak and stress testing.** QA is a shared instance. Section 5-J covers
   the light characterisation that is in scope. The runner enforces it: requests
   are sequential with a delay, identical requests are cached within a run, the
@@ -172,10 +174,10 @@ The multi-request checks live in `scripts/_probe_invariants.py` and run in
   `base_url` and API key, so the same requests run against any of them. Only
   QA and DEV are verified, and PROD's URL is not known yet. Its writes send the
   key as `x-api-key`. Its tests read the chosen dataflow from the environment
-  at run time. The build refuses any write outside the sandbox. The two write
-  folders fail on today's QA service: the create body is not read
-  (API-AUTH-06), and `PUT` and `DELETE` were blocked when last checked
-  (`D-63`).
+  at run time. The build refuses any write outside the sandbox. On today's QA
+  service the two write folders' creates succeed, but their `PUT` and `DELETE`
+  steps are blocked (`D-63`), and folder 5's data writes guess at a route that
+  does not exist.
   `tests/test_workflow_manifest.py` holds the read checks against the captured
   responses in `docs/api/examples/`.
 - **Not yet confirmed:** the Inso CLI headless path, and whether it is blocked
@@ -421,11 +423,11 @@ lands in one commit with its probes, examples, register entries and spec.
 | API-AUTH-04 | A read with a valid token, compared with the anonymous read → OBS-AUTH-01, with the valid-token `POST` | D-62 | C, D | done — 2026-11-09 |
 | API-AUTH-05 | A read with a bad token → probe D-62 | D-62 | C, D | done — 2026-11-09 |
 | API-AUTH-06 | The API key as `x-api-key`, the service's scheme: a read (unchanged), a submit labelled `application/json` (read), a wrong key (`401`) → control API-AUTH-06; the same submit under the SDMX media types (not read) → probe D-65; a keyed `PUT` and `DELETE` (gateway `403`) → probe D-63 | D-63, D-64, D-65 | C, D | done — 2026-11-11 |
-| API-SMAINT-01 | Bulk `POST /structure`: status and submit-result shape | D-65 | C, D | partial — a four-artefact create, labelled `application/json`, stored all four (2026-11-12); its status and response were not recorded |
+| API-SMAINT-01 | Bulk `POST /structure`: status and submit-result shape | D-65, D-66 | C, D | done — `201` with the service's own JSON summary, recorded by the client's live write tests (2026-11-19) → probe D-66 |
 | API-SMAINT-02 | `POST /structure/{artefactType}` | — | C, D | open |
 | API-SMAINT-03 | Accepted structure formats | D-65 | C, D | partial — only `application/json` is read; SDMX-JSON and SDMX-ML under their SDMX media types are not (2026-11-11) |
 | API-SMAINT-04 | Missing references → `409` | — | C, D | open |
-| API-SMAINT-05 | `PUT` replaces an artefact in full | — | C, D | open |
+| API-SMAINT-05 | `PUT` replaces an artefact in full | D-63, D-67 | C, D | blocked for `PUT` (D-63); a second `POST` replaces in full, answered `201` (2026-11-19) → probe D-67 |
 | API-SMAINT-06 | `isPartial` item-scheme update | — | C, D | open |
 | API-SMAINT-07 | Versioning violation → `409` | — | C, D | open |
 | API-SMAINT-08 | Resource type that does not match the body → `422` | — | C, D | open |

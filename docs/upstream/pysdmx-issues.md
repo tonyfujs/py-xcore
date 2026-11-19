@@ -25,6 +25,13 @@ xcore QA service and validate against those schemas
 | P-10 | `RegistryClient.get_dataflow_details` requires `/schema` | improvement | own `get_schema` |
 | P-11 | `get_datasets` hoists dataset-level attributes by taking the first distinct value, without checking uniqueness | bug | attaches the schema itself; hoists only constant values |
 | P-12 | SDMX-CSV 2.0 attribute-only rows are returned as observations | gap | documents it |
+| P-13 | The SDMX-JSON writer emits `"groups": []` for a DSD without groups, which the schema forbids | bug | drops the empty list |
+| P-14 | `Header()` defaults are evaluated once, at import | bug | builds every header explicitly |
+| P-15 | `write_sdmx` refuses a tuple, and silently drops an artefact it cannot serialise | bug | passes a list; counts what was written |
+| P-16 | The SDMX-JSON writer emits `name` but never `names`, so the language of every name is lost | gap | `XcoreClient` fills in `names` |
+| P-17 | The DSD writer ignores `Component.local_codes`; only `local_enum_ref` reaches the message | bug | refuses such a component |
+| P-18 | A DSD read from a message whose concepts carry no URN cannot be written back | bug | documents it |
+| P-19 | `MaintainableArtefact` is not exported from `pysdmx.model` | improvement | imports it from `pysdmx.model.__base` |
 
 ---
 
@@ -403,3 +410,273 @@ Related, not a pysdmx defect: BIS emits the time dimension under a
 non-normative `timeDimensions` key (the 2.0.0 schema defines `timeDimension`,
 singular), which pysdmx does not read, so a schema derived from BIS's DSD has no
 `TIME_PERIOD` component. A tolerant reader would accept both spellings.
+
+### P-13 — the SDMX-JSON writer emits `"groups": []` for a DSD without groups, which the schema forbids · bug
+
+**Reproduction** (offline):
+
+```python
+import json
+
+from pysdmx.io import write_sdmx
+from pysdmx.io.format import Format
+from pysdmx.model import (
+    Component,
+    Components,
+    DataStructureDefinition,
+    ItemReference,
+    Role,
+)
+
+concept = ItemReference(
+    sdmx_type="Concept", agency="A", id="CS", version="1.0", item_id="REF_AREA"
+)
+dsd = DataStructureDefinition(
+    id="DSD",
+    agency="A",
+    name="A DSD",
+    components=Components(
+        [
+            Component(
+                id="REF_AREA", required=True, role=Role.DIMENSION, concept=concept
+            ),
+        ]
+    ),
+)
+body = json.loads(write_sdmx([dsd], Format.STRUCTURE_SDMX_JSON_2_0_0))
+body["data"]["dataStructures"][0]["dataStructureComponents"]["groups"]  # []
+```
+
+**Observed:** a DSD whose `groups` is `None` is written with `"groups": []`.
+SDMX-JSON 2.0.0 gives `DataStructureComponentsType.groups` `minItems: 1`
+(`docs/api/schemas/sdmx-json-structure-schema-2.0.0.json`), so the message
+fails validation against the schema it names in `meta.schema`.
+
+**Expected:** omit `groups` when there are none, as the writer already does for
+every other optional array.
+
+**Impact on py_xcore:** the client deletes an empty `groups` before submitting
+(`_encode.structure_message`).
+
+### P-14 — `Header()` defaults are evaluated once, at import · bug
+
+**Reproduction** (offline):
+
+```python
+from pysdmx.model.message import Header
+
+Header().id == Header().id  # True
+Header().prepared == Header().prepared  # True
+```
+
+**Observed:** `pysdmx/model/message.py` lines 101 and 103 declare
+`id: str = str(uuid.uuid4())` and `prepared: datetime = datetime.now(timezone.utc)`
+as plain field defaults, computed once when the module is imported. Every
+message written with a default header in one process shares one id and one
+preparation time, however far apart the messages are written. `write_sdmx` uses
+a default header when none is passed.
+
+**Expected:** per-instance defaults (a `default_factory`), so that each header
+gets a fresh id and the time it was built.
+
+**Impact on py_xcore:** the client passes an explicit header with a fresh
+`uuid4` and the current time (`_encode.structure_message`).
+
+### P-15 — `write_sdmx` refuses a tuple, and silently drops an artefact it cannot serialise · bug
+
+**Reproduction** (offline):
+
+```python
+import json
+
+from pysdmx.io import write_sdmx
+from pysdmx.io.format import Format
+from pysdmx.model import Code, Codelist, MetadataReport
+
+codelist = Codelist(id="CL_X", agency="A", name="X", items=[Code(id="A", name="Alpha")])
+write_sdmx((codelist,), Format.STRUCTURE_SDMX_JSON_2_0_0)
+# Invalid: Only maintainable artefacts can be written to structure formats.
+
+report = MetadataReport(
+    id="R",
+    agency="A",
+    targets=[],
+    attributes=[],
+    metadataflow="urn:sdmx:org.sdmx.infomodel.metadatastructure.Metadataflow=A:MDF(1.0)",
+)
+body = json.loads(write_sdmx([codelist, report], Format.STRUCTURE_SDMX_JSON_2_0_0))
+{key: len(items) for key, items in body["data"].items()}  # {'codelists': 1}
+```
+
+**Observed:** two defects in one call path.
+
+- `pysdmx/io/writer.py` line 142 wraps anything that is not a `list` in a new
+  list, so a tuple of codelists becomes a list holding one tuple, and the
+  "maintainable artefacts" check on line 145 blames the artefacts.
+- `MetadataReport` passes that check, because it is a `MaintainableArtefact`,
+  but `JsonStructures.from_model`
+  (`pysdmx/io/json/sdmxjson2/messages/structure.py` lines 163–335) gathers
+  artefacts through a fixed list of `get_*` getters, none of which returns it.
+  Two artefacts go in, one comes out, and nothing says so.
+
+**Expected:** accept any `Sequence`; and raise for an artefact the format
+cannot carry, rather than drop it.
+
+**Impact on py_xcore:** the client passes `list(artefacts)` and raises
+`ValueError` when the message holds fewer artefacts than it was given
+(`_encode.structure_message`).
+
+### P-16 — the SDMX-JSON writer emits `name` but never `names`, so the language of every name is lost · gap
+
+**Reproduction** (offline):
+
+```python
+import json
+
+from pysdmx.io import write_sdmx
+from pysdmx.io.format import Format
+from pysdmx.model import Code, Codelist
+
+codelist = Codelist(
+    id="CL_X", agency="A", name="Areas", items=[Code(id="X", name="Area X")]
+)
+json.loads(write_sdmx([codelist], Format.STRUCTURE_SDMX_JSON_2_0_0))["data"][
+    "codelists"
+][0]
+# {'agencyID': 'A', 'id': 'CL_X', 'name': 'Areas', 'version': '1.0',
+#  'codes': [{'id': 'X', 'name': 'Area X'}]}
+```
+
+**Observed:** SDMX-JSON 2.0.0 carries a name twice: `name`, one string in the
+reader's best-matching language (`localisedBestMatchText`), and `names`, an
+object keyed by language code holding every translation (`localisedText`).
+Descriptions work the same way. The pysdmx model holds one `name: str` with no
+language, so the writer emits `name` only, and on reading, every translation but
+one is discarded.
+
+**Expected:** a model that keeps names per language; failing that, a writer
+that also emits `names`, filed under the header's content language. A message
+sent to a registry is where the language of a name matters most.
+
+**Impact on py_xcore:** `XcoreClient` copies each `name` into `names`, and
+each `description` into `descriptions`, under `en`, which reproduces the
+request bodies proven on xcore (`_encode.add_localised_text`).
+
+### P-17 — the DSD writer ignores `Component.local_codes`; only `local_enum_ref` reaches the message · bug
+
+**Reproduction** (offline):
+
+```python
+import json
+
+from pysdmx.io import write_sdmx
+from pysdmx.io.format import Format
+from pysdmx.model import (
+    Code,
+    Codelist,
+    Component,
+    Components,
+    DataStructureDefinition,
+    ItemReference,
+    Role,
+)
+
+areas = Codelist(
+    id="CL_AREA", agency="A", name="Areas", items=[Code(id="X", name="Area X")]
+)
+concept = ItemReference(
+    sdmx_type="Concept", agency="A", id="CS", version="1.0", item_id="REF_AREA"
+)
+dsd = DataStructureDefinition(
+    id="DSD",
+    agency="A",
+    name="A DSD",
+    components=Components(
+        [
+            Component(
+                id="REF_AREA",
+                required=True,
+                role=Role.DIMENSION,
+                concept=concept,
+                local_codes=areas,
+            ),
+        ]
+    ),
+)
+body = json.loads(write_sdmx([dsd], Format.STRUCTURE_SDMX_JSON_2_0_0))
+body["data"]["dataStructures"][0]["dataStructureComponents"]["dimensionList"][
+    "dimensions"
+][0]
+# {'id': 'REF_AREA', 'conceptIdentity': 'urn:...Concept=A:CS(1.0).REF_AREA'}
+```
+
+**Observed:** the dimension is written with no `localRepresentation`: a coded
+dimension becomes an uncoded one, with no error.
+`pysdmx/io/json/sdmxjson2/messages/dsd.py` lines 106–112
+(`_get_json_representation`) read `comp.local_enum_ref` only. A DSD read from a
+message has both fields set, so a round trip works; a DSD built in Python with
+the natural `local_codes=codelist` does not.
+
+**Expected:** derive the enumeration from `local_codes` when `local_enum_ref`
+is absent (a `Codelist`, `ValueList` or `Hierarchy` knows its own URN), or
+refuse the component.
+
+**Impact on py_xcore:** the client refuses to submit a DSD with such a
+component, naming the component and the codelist whose URN to set
+(`_encode.structure_message`).
+
+### P-18 — a DSD read from a message whose concepts carry no URN cannot be written back · bug
+
+**Reproduction** (offline):
+
+```python
+from io import BytesIO
+
+from pysdmx.io import read_sdmx, write_sdmx
+from pysdmx.io.format import Format
+
+path = "docs/api/examples/publish/workflow-dataset-structures-sdmx-json-2.0.0.json"
+text = open(path, encoding="utf-8").read().replace("{sandbox}", "A")
+message = read_sdmx(BytesIO(text.encode()), validate=False)
+write_sdmx(list(message.structures), Format.STRUCTURE_SDMX_JSON_2_0_0)
+# Invalid: Missing concept reference: The full reference to the concept must be
+# available but could not be found. ...
+```
+
+**Observed:** the message is valid SDMX-JSON 2.0.0, and each dimension's
+`conceptIdentity` is a full URN. The reader resolves that URN to the `Concept`
+object in the message's own concept scheme; the concept, as written in the
+message, has no `urn` field, so the reference is lost. The writer
+(`pysdmx/io/json/sdmxjson2/messages/dsd.py` lines 83–103,
+`_get_concept_reference`) needs either an `ItemReference` or a concept with a
+`urn`, and raises. A DSD read from xcore's own responses round-trips, because
+xcore writes every concept's URN.
+
+**Expected:** a reader that keeps the reference it resolved (set the concept's
+`urn` from the `conceptIdentity` it matched), so that read-then-write
+reproduces any valid message.
+
+**Impact on py_xcore:** documented in the user guide. A DSD read from such a
+file must have its components rebuilt with `ItemReference` concepts before it
+can be submitted.
+
+### P-19 — `MaintainableArtefact` is not exported from `pysdmx.model` · improvement
+
+**Reproduction** (offline):
+
+```python
+from pysdmx.model import MaintainableArtefact
+# ImportError: cannot import name 'MaintainableArtefact' from 'pysdmx.model'
+```
+
+**Observed:** the class every artefact of a structure message derives from, and
+the one `write_sdmx` checks against (`pysdmx/io/writer.py` line 145), lives in
+`pysdmx.model.__base` and is absent from `pysdmx.model.__all__`. A typed caller
+that accepts "any artefact that can be written" has to import it from a private
+module.
+
+**Expected:** export it from `pysdmx.model`, as `ItemReference` and the other
+base types already are.
+
+**Impact on py_xcore:** the client imports it from `pysdmx.model.__base`, which
+any pysdmx release may move.

@@ -5,10 +5,14 @@ from pysdmx import errors as pysdmx_errors
 
 from py_xcore.errors import (
     ServiceBadRequestError,
+    ServiceConflictError,
     ServiceError,
+    ServiceForbiddenError,
     ServiceInternalError,
     ServiceNotFoundError,
     ServiceNotImplementedError,
+    ServicePartialSuccessError,
+    ServiceUnauthorizedError,
     ServiceUnavailableError,
 )
 
@@ -41,9 +45,34 @@ class TestServiceError:
             (ServiceNotImplementedError, pysdmx_errors.NotImplemented),
             (ServiceInternalError, pysdmx_errors.InternalError),
             (ServiceUnavailableError, pysdmx_errors.Unavailable),
+            (ServiceUnauthorizedError, pysdmx_errors.Unauthorized),
+            (ServiceForbiddenError, pysdmx_errors.Invalid),
+            (ServiceConflictError, pysdmx_errors.Invalid),
+            (ServicePartialSuccessError, pysdmx_errors.PysdmxError),
         ],
     )
     def test_service_error_subclasses_both_hierarchies(self, cls, pysdmx_base) -> None:
         assert issubclass(cls, ServiceError)
         assert issubclass(cls, pysdmx_base)
         assert issubclass(cls, pysdmx_errors.PysdmxError)
+
+    @pytest.mark.parametrize(
+        "cls",
+        [ServiceUnauthorizedError, ServiceForbiddenError, ServiceConflictError],
+    )
+    def test_refused_request_errors_are_still_bad_request_errors(
+        self, cls: type[ServiceError]
+    ) -> None:
+        assert issubclass(cls, ServiceBadRequestError)
+
+    def test_forbidden_error_is_not_an_authentication_failure(self) -> None:
+        assert not issubclass(ServiceForbiddenError, pysdmx_errors.Unauthorized)
+
+    def test_partial_success_error_is_not_a_bad_request_error(self) -> None:
+        assert not issubclass(ServicePartialSuccessError, ServiceBadRequestError)
+
+    def test_unauthorized_error_can_be_raised_with_request_context(self) -> None:
+        err = ServiceUnauthorizedError(
+            "HTTP 401 from https://x", url="https://x", status_code=401
+        )
+        assert (str(err), err.status_code) == ("HTTP 401 from https://x", 401)
