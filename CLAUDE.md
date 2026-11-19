@@ -12,6 +12,16 @@ top-level package and listed in `src/py_xcore/__init__.py`'s `__all__`.
 @.claude/rules/python-conventions.md
 @.claude/rules/testing-conventions.md
 @.claude/rules/commit-conventions.md
+@.claude/rules/dotstat-ecosystem.md
+
+## Where This Repo Sits
+
+This repository holds **two units**: the client (`src/`, its tests, the client
+docs) and the as-built API spec (`docs/api/` and the probe tooling in
+`scripts/`). The spec will move to its own repository. Until then, keep the two
+apart as `.claude/rules/dotstat-ecosystem.md` describes, and keep each PR to one
+of them. The handbook (`WB-DECIS/wb-dotstat-handbook`) pins this package by
+release tag, so a breaking change here lands there at its next bump.
 
 ## Python Environment
 

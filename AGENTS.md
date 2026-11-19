@@ -13,3 +13,5 @@ Detailed conventions are in `.claude/rules/`:
 - `python-conventions.md` — function design, naming, docstrings, error handling
 - `testing-conventions.md` — test structure, markers, fixtures, coverage
 - `commit-conventions.md` — Conventional Commits and how they map to releases
+- `dotstat-ecosystem.md` — terms, the sibling handbook repository, and why the
+  API spec is kept as a separate unit (shared with wb-dotstat-handbook)
