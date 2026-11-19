@@ -122,6 +122,20 @@ class TestSubmitStructures:
             ("C", "Gamma"),
         ]
 
+    def test_a_second_submission_drops_the_codes_it_omits(
+        self, writer: XcoreClient, reader: XcoreClient
+    ) -> None:
+        # The test above cannot tell a replacement from a merge: its second
+        # codelist holds every code of the first. This one drops code C, which
+        # a merge would keep. It ends with the codelist as workflow 4 creates it.
+        writer.submit_structures([workflow_codelist_replacement()])
+        writer.submit_structures([workflow_codelist()])
+        codelist = reader.get_codelist(SANDBOX, "WF_CODELIST", DRAFT)
+        assert [(code.id, code.name) for code in codelist] == [
+            ("A", "Alpha"),
+            ("B", "Beta"),
+        ]
+
     def test_the_dataset_structures_resolve_as_a_schema(
         self, writer: XcoreClient, reader: XcoreClient
     ) -> None:
