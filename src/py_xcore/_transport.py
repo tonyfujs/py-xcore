@@ -143,7 +143,9 @@ def parse_server_message(body: bytes, status_code: int) -> str:
     """
     # WORKAROUND(D-21): error bodies are not always JSON, and are sometimes
     # empty under CSV negotiation; never call ``response.json()`` on them.
-    text = body.decode("utf-8", errors="replace").strip()
+    # utf-8-sig drops a leading byte-order mark, which the gateway's page
+    # carries and which str.strip() keeps.
+    text = body.decode("utf-8-sig", errors="replace").strip()
     if not text:
         return _reason_phrase(status_code)
     # WORKAROUND(D-55, D-63): the gateway answers some requests itself, with a

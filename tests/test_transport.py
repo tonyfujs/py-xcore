@@ -113,6 +113,14 @@ class TestParseServerMessage:
     def test_parse_server_message_reduces_an_html_page_to_its_title(self) -> None:
         assert parse_server_message(GATEWAY_PAGE, 403) == "Request Blocked by WAF"
 
+    def test_parse_server_message_reads_through_a_byte_order_mark(self) -> None:
+        # The real gateway page starts with a UTF-8 byte-order mark.
+        body = b"\xef\xbb\xbf" + GATEWAY_PAGE
+        assert parse_server_message(body, 403) == "Request Blocked by WAF"
+
+    def test_parse_server_message_reads_json_through_a_byte_order_mark(self) -> None:
+        assert parse_server_message(b'\xef\xbb\xbf{"message":"nope"}', 400) == "nope"
+
     def test_parse_server_message_tidies_an_html_title(self) -> None:
         body = b"<html><head><title>\n  Access &amp; \n denied </title></head></html>"
         assert parse_server_message(body, 403) == "Access & denied"
