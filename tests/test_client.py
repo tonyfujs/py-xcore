@@ -1,5 +1,6 @@
 """Tests for py_xcore.client."""
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -8,8 +9,21 @@ from pysdmx.errors import Invalid
 from pysdmx.model import Codelist, Dataflow, DataStructureDefinition
 
 from py_xcore.client import SdmxClient, XcoreClient
-from py_xcore.errors import ServiceInternalError, ServiceNotFoundError
+from py_xcore.errors import (
+    ServiceConflictError,
+    ServiceForbiddenError,
+    ServiceInternalError,
+    ServiceNotFoundError,
+    ServicePartialSuccessError,
+)
+from py_xcore.submission import SubmissionReceipt
 from tests.fixtures.fxtr_client import BASE_URL, FakeService, example_bytes
+from tests.fixtures.fxtr_structures import (
+    DRAFT,
+    SANDBOX,
+    workflow_codelist,
+    workflow_structures,
+)
 
 
 class TestSdmxClientInit:
@@ -287,6 +301,201 @@ class TestGetAvailability:
             sdmx_client.get_availability(
                 "TN1", "MILLED_RICE", "1.0", component_id="NOSUCH"
             )
+
+
+WF_CODELIST_PATH = f"/structure/codelist/{SANDBOX}/WF_CODELIST/{DRAFT}"
+
+
+class TestSubmitStructures:
+    def test_submit_structures_posts_one_message(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.submit_structures(workflow_structures())
+        (request,) = fake_service.writes
+        assert (request.method, str(request.url)) == ("POST", f"{BASE_URL}/structure")
+
+    def test_submit_structures_sends_every_artefact(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.submit_structures(workflow_structures())
+        data = json.loads(fake_service.writes[0].content)["data"]
+        assert sorted(data) == [
+            "codelists",
+            "conceptSchemes",
+            "dataStructures",
+            "dataflows",
+        ]
+
+    def test_submit_structures_labels_the_body_with_its_sdmx_media_type(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.submit_structures([workflow_codelist()])
+        assert fake_service.writes[0].headers["content-type"] == (
+            "application/vnd.sdmx.structure+json;version=2.0.0"
+        )
+
+    def test_submit_structures_sends_no_credential_on_a_generic_client(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.submit_structures([workflow_codelist()])
+        assert "x-api-key" not in fake_service.writes[0].headers
+
+    def test_submit_structures_returns_a_receipt(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_body = b'{"message":"stored"}'
+        receipt = sdmx_client.submit_structures([workflow_codelist()])
+        assert receipt == SubmissionReceipt(
+            status_code=201, url=f"{BASE_URL}/structure", server_message="stored"
+        )
+
+    def test_submit_structures_receipt_has_no_message_for_an_empty_body(
+        self, sdmx_client
+    ) -> None:
+        receipt = sdmx_client.submit_structures([workflow_codelist()])
+        assert receipt.server_message is None
+
+    def test_submit_structures_raises_on_partial_success(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_status = 207
+        with pytest.raises(ServicePartialSuccessError, match="only some"):
+            sdmx_client.submit_structures(workflow_structures())
+
+    def test_submit_structures_raises_on_a_conflict(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_status = 409
+        fake_service.write_body = b'{"message":"versioning rules"}'
+        with pytest.raises(ServiceConflictError, match="versioning rules"):
+            sdmx_client.submit_structures([workflow_codelist()])
+
+    def test_submit_structures_sends_nothing_for_an_empty_list(
+        self, sdmx_client, fake_service
+    ) -> None:
+        with pytest.raises(ValueError, match="at least one artefact"):
+            sdmx_client.submit_structures([])
+        assert fake_service.requests == []
+
+    def test_submit_structures_forgets_cached_schemas(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        sdmx_client.submit_structures([workflow_codelist()])
+        sdmx_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        assert [request.method for request in fake_service.requests] == [
+            "GET",
+            "POST",
+            "GET",
+        ]
+
+    def test_submit_structures_forgets_cached_schemas_when_it_fails(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        fake_service.write_status = 500
+        with pytest.raises(ServiceInternalError):
+            sdmx_client.submit_structures([workflow_codelist()])
+        sdmx_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        assert len(fake_service.requests) == 3
+
+
+class TestReplaceStructure:
+    def test_replace_structure_puts_the_artefact_on_its_own_path(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_status = 200
+        sdmx_client.replace_structure(workflow_codelist())
+        (request,) = fake_service.writes
+        assert (request.method, str(request.url)) == (
+            "PUT",
+            f"{BASE_URL}{WF_CODELIST_PATH}",
+        )
+
+    def test_replace_structure_sends_the_artefact(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.replace_structure(workflow_codelist())
+        codelists = json.loads(fake_service.writes[0].content)["data"]["codelists"]
+        assert [codelist["id"] for codelist in codelists] == ["WF_CODELIST"]
+
+    def test_replace_structure_addresses_a_dsd_as_a_datastructure(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.replace_structure(workflow_structures()[0])
+        assert fake_service.writes[0].url.path == (
+            f"/sdmx/structure/datastructure/{SANDBOX}/DSD_WF/{DRAFT}"
+        )
+
+    def test_replace_structure_returns_a_receipt(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_status = 200
+        receipt = sdmx_client.replace_structure(workflow_codelist())
+        assert (receipt.status_code, receipt.url) == (
+            200,
+            f"{BASE_URL}{WF_CODELIST_PATH}",
+        )
+
+    def test_replace_structure_sends_nothing_for_a_version_operator(
+        self, sdmx_client, fake_service
+    ) -> None:
+        codelist = Codelist(id="CL_X", agency=SANDBOX, version="~", name="X")
+        with pytest.raises(ValueError, match="must name one artefact"):
+            sdmx_client.replace_structure(codelist)
+        assert fake_service.requests == []
+
+    def test_replace_structure_surfaces_a_gateway_block_as_forbidden(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_status = 403
+        fake_service.write_content_type = "text/html"
+        fake_service.write_body = (
+            b"<!DOCTYPE html><html><head><title>Request Blocked by WAF</title>"
+            b"</head><body>Client IP: 203.0.113.7</body></html>"
+        )
+        with pytest.raises(
+            ServiceForbiddenError, match="Request Blocked by WAF"
+        ) as info:
+            sdmx_client.replace_structure(workflow_codelist())
+        assert "203.0.113.7" not in str(info.value)
+
+
+class TestDeleteStructure:
+    def test_delete_structure_deletes_one_artefact(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.write_status = 200
+        sdmx_client.delete_structure("codelist", SANDBOX, "WF_CODELIST", DRAFT)
+        (request,) = fake_service.writes
+        assert (request.method, str(request.url), request.content) == (
+            "DELETE",
+            f"{BASE_URL}{WF_CODELIST_PATH}",
+            b"",
+        )
+
+    def test_delete_structure_sends_no_content_type(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.delete_structure("codelist", SANDBOX, "WF_CODELIST", DRAFT)
+        assert "content-type" not in fake_service.writes[0].headers
+
+    @pytest.mark.parametrize(
+        ("agency", "resource_id", "version"),
+        [("*", "WF_CODELIST", DRAFT), (SANDBOX, "*", DRAFT), (SANDBOX, "CL", "~")],
+    )
+    def test_delete_structure_sends_nothing_for_a_wildcard(
+        self, sdmx_client, fake_service, agency, resource_id, version
+    ) -> None:
+        with pytest.raises(ValueError, match="must name one artefact"):
+            sdmx_client.delete_structure("codelist", agency, resource_id, version)
+        assert fake_service.requests == []
+
+    def test_delete_structure_raises_not_found(self, sdmx_client, fake_service) -> None:
+        fake_service.write_status = 404
+        fake_service.write_body = b'{"message":"Not Found"}'
+        with pytest.raises(ServiceNotFoundError, match="Not Found"):
+            sdmx_client.delete_structure("codelist", SANDBOX, "WF_CODELIST", DRAFT)
 
 
 class TestXcoreClientInit:

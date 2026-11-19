@@ -15,14 +15,23 @@ from pysdmx.io.pd import PandasDataset
 from pysdmx.model import Codelist, Dataflow, DataStructureDefinition, Schema
 from pysdmx.model.message import StructureMessage
 
-from py_xcore import _decode, _queries
+from py_xcore import _decode, _encode, _queries
+from py_xcore._encode import MaintainableArtefact
 from py_xcore._queries import Filters
-from py_xcore._transport import Transport
+from py_xcore._transport import Transport, parse_server_message
 from py_xcore.availability import Availability, parse_availability
-from py_xcore.errors import ServiceInternalError, ServiceNotFoundError
+from py_xcore.errors import (
+    ServiceInternalError,
+    ServiceNotFoundError,
+    ServicePartialSuccessError,
+)
+from py_xcore.submission import SubmissionReceipt
 
 #: ``Accept`` header for structure and availability queries.
 STRUCTURE_ACCEPT: str = StructureFormat.SDMX_JSON_2_0_0.value
+
+#: ``Content-Type`` of a structure submission: SDMX-JSON 2.0.0.
+STRUCTURE_CONTENT_TYPE: str = _encode.STRUCTURE_FORMAT.value
 
 T = TypeVar("T")
 
@@ -424,11 +433,119 @@ class SdmxClient:
 
         return self._decode(url, decode)
 
+    # -- structure maintenance ----------------------------------------------
+
+    def submit_structures(
+        self, artefacts: Sequence[MaintainableArtefact]
+    ) -> SubmissionReceipt:
+        """Submit artefacts to the service in one message (``POST /structure``).
+
+        This is how artefacts are created. SDMX-REST also lets a submission
+        replace an artefact the service already holds, so a service may
+        overwrite rather than refuse one that exists; read it back first when
+        that matters. The request is sent once and never retried: if it breaks
+        off, read the artefacts back before submitting again.
+
+        Args:
+            artefacts: pysdmx artefacts of any structure type: codelists,
+                concept schemes, DSDs, dataflows, and so on. A DSD component
+                coded by a codelist must name it in ``local_enum_ref``.
+
+        Returns:
+            The service's answer.
+
+        Raises:
+            ValueError: If nothing can be sent: ``artefacts`` is empty, names
+                one artefact twice, or cannot be serialised by pysdmx.
+            ServicePartialSuccessError: If the service stored only some of
+                the artefacts (``207``).
+            ServiceError: A subclass matching any other failure, such as
+                ``ServiceConflictError`` for a submission that breaks the
+                versioning rules or names missing references.
+        """
+        self._check_submission(artefacts)
+        body = self._prepare_structure_submission(_encode.structure_message(artefacts))
+        return self._write("POST", "/structure", body)
+
+    def replace_structure(self, artefact: MaintainableArtefact) -> SubmissionReceipt:
+        """Replace one artefact with a new definition (``PUT``).
+
+        The artefact's type, agency, id and version decide the path, so the
+        version must be exact: ``1.0.0-draft``, never ``~`` or a wildcard. The
+        request is sent once and never retried.
+
+        Args:
+            artefact: The artefact's new, complete definition.
+
+        Returns:
+            The service's answer.
+
+        Raises:
+            ValueError: If nothing can be sent: the artefact's type has no
+                SDMX-REST resource, a path segment is not one concrete id or
+                version, or pysdmx cannot serialise it.
+            ServiceError: A subclass matching the failure, such as
+                ``ServiceNotFoundError`` when the service holds no such
+                artefact.
+        """
+        self._check_submission([artefact])
+        path = _queries.structure_path(
+            _encode.resource_type(artefact),
+            _encode.agency_id(artefact),
+            artefact.id,
+            artefact.version,
+        )
+        body = self._prepare_structure_submission(_encode.structure_message([artefact]))
+        return self._write("PUT", path, body)
+
+    def delete_structure(
+        self, artefact_type: str, agency: str, resource_id: str, version: str
+    ) -> SubmissionReceipt:
+        """Delete one artefact (``DELETE``).
+
+        Every argument must name exactly one artefact: no wildcard, and an
+        exact version rather than ``~`` or ``+``. The request is sent once and
+        never retried.
+
+        Args:
+            artefact_type: The artefact type, e.g. ``"codelist"``.
+            agency: The agency id.
+            resource_id: The artefact id.
+            version: The exact version, e.g. ``"1.0.0-draft"``.
+
+        Returns:
+            The service's answer.
+
+        Raises:
+            ValueError: If nothing can be sent because an argument does not
+                name one artefact.
+            ServiceError: A subclass matching the failure, such as
+                ``ServiceNotFoundError`` for an artefact the service does not
+                hold, or ``ServiceConflictError`` for one others reference.
+        """
+        path = _queries.structure_path(artefact_type, agency, resource_id, version)
+        return self._write("DELETE", path, None)
+
     # -- hooks overridden by profiles ------------------------------------------
 
     def _prepare_structure_message(self, body: bytes) -> bytes:
         """Adjust a structure message before pysdmx decodes it. Identity here."""
         return body
+
+    def _check_submission(self, artefacts: Sequence[MaintainableArtefact]) -> None:
+        """Profile rules for the artefacts of a write. Accepts all here."""
+
+    def _prepare_structure_submission(self, body: bytes) -> bytes:
+        """Adjust a structure message before it is submitted. Identity here."""
+        return body
+
+    def _structure_content_type(self) -> str:
+        """The ``Content-Type`` a structure submission is labelled with."""
+        return STRUCTURE_CONTENT_TYPE
+
+    def _write_auth(self) -> httpx.Auth | None:
+        """Credentials for a write; ``None`` keeps the HTTP client's own."""
+        return None
 
     def _check_version(self, version: str | None) -> None:
         """Reject version tokens the service cannot resolve. Accepts all here."""
@@ -482,6 +599,33 @@ class SdmxClient:
         self._cache[cache_key] = resolved
         self._cache[(agency, resource_id, dataflow.version)] = resolved
         return resolved
+
+    def _write(self, method: str, path: str, body: bytes | None) -> SubmissionReceipt:
+        auth = self._write_auth()
+        content_type = self._structure_content_type() if body is not None else None
+        try:
+            status, answer = self._transport.send(
+                method, path, content=body, content_type=content_type, auth=auth
+            )
+        finally:
+            # Whatever happened, the service may now hold other structures
+            # than the cached schemas were built from.
+            self._cache.clear()
+        url = f"{self._transport.base_url}{path}"
+        server_message = (
+            parse_server_message(answer, status) if answer.strip() else None
+        )
+        if status == 207:
+            raise ServicePartialSuccessError(
+                f"HTTP 207 from {url}: the service stored only some of the "
+                "artefacts; read them back to learn which",
+                url=url,
+                status_code=status,
+                server_message=server_message,
+            )
+        return SubmissionReceipt(
+            status_code=status, url=url, server_message=server_message
+        )
 
     def _decode(self, url: str, decode: Callable[[], T]) -> T:
         try:

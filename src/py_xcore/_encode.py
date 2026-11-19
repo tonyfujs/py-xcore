@@ -20,8 +20,8 @@ from pysdmx.io.format import Format
 from pysdmx.model import Agency, DataStructureDefinition, Organisation
 
 # WORKAROUND(P-19): the base class of every artefact a structure message can
-# carry is not exported from pysdmx.model.
-from pysdmx.model.__base import MaintainableArtefact
+# carry is not exported from pysdmx.model; the client imports it from here.
+from pysdmx.model.__base import MaintainableArtefact as MaintainableArtefact
 from pysdmx.model.message import Header
 
 #: The format structures are submitted in.
@@ -57,7 +57,7 @@ def structure_message(artefacts: Sequence[MaintainableArtefact]) -> bytes:
     header = Header(
         id=str(uuid.uuid4()),
         prepared=datetime.now(UTC),
-        sender=Organisation(id=_agency_id(artefacts[0])),
+        sender=Organisation(id=agency_id(artefacts[0])),
     )
     try:
         # WORKAROUND(P-15): the writer refuses a tuple, with a message that
@@ -144,7 +144,15 @@ def _check_enumerations(artefact: MaintainableArtefact) -> None:
             )
 
 
-def _agency_id(artefact: MaintainableArtefact) -> str:
+def agency_id(artefact: MaintainableArtefact) -> str:
+    """The id of an artefact's maintenance agency, whether held as text or object.
+
+    Args:
+        artefact: The artefact.
+
+    Returns:
+        The agency id, e.g. ``PYXCORE_TEST``.
+    """
     agency = artefact.agency
     return agency.id if isinstance(agency, Agency) else agency
 

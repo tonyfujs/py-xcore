@@ -25,6 +25,7 @@ from py_xcore.errors import (
     ServiceUnauthorizedError,
     ServiceUnavailableError,
 )
+from py_xcore.submission import SubmissionReceipt
 
 try:
     __version__ = version("py-xcore")
@@ -52,6 +53,7 @@ __all__ = [
     "ServiceUnauthorizedError",
     "ServiceUnavailableError",
     "StructureMessage",
+    "SubmissionReceipt",
     "XcoreClient",
     "__version__",
 ]
