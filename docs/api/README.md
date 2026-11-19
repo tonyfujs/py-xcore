@@ -187,11 +187,13 @@ documented because the service answers the path. Three work:
 
 **Structure maintenance** was probed on 2026-11-09: `POST /structure`,
 and `PUT` and `DELETE` on an artefact, are documented with exactly the responses
-observed. None has succeeded. Writes authenticate with an `x-api-key` header
-(2026-11-11); with it a create reaches the service, but its body was not read.
-A bearer token makes the service answer `500` (`D-62`), and the gateway blocked
-`PUT` and `DELETE` when last checked (`D-63`). What was not
-exercised is not documented — see "Unverified surface" in `DEVIATIONS.md`.
+observed. Writes authenticate with an `x-api-key` header (2026-11-11), and a
+submission is read only when labelled `application/json` (`D-65`). With both, a
+`POST /structure` creates, and replaces an artefact submitted again, answered
+`201` with the service's own JSON (2026-11-19, `D-66`, `D-67`). A bearer token
+makes the service answer `500` (`D-62`), and the gateway blocks `PUT` and
+`DELETE`, with the key too (`D-63`). What was not exercised is not documented —
+see "Unverified surface" in `DEVIATIONS.md`.
 
 ## How schema depth was chosen
 

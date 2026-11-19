@@ -2344,6 +2344,98 @@ probes:
       Observed 2026-11-11: a58eb2150df0555f-LHR (SDMX-JSON),
       a58eb21aab9eaebb-LHR (application/json), a58eb220cc52ecf8-LHR (SDMX-ML).
 
+  - id: D-66
+    report:
+      summary: >-
+        With the API key, a successful structure submission is answered `201`
+        with the service's own JSON: one array per structure type submitted,
+        one `{id, agencyID, version, action, code}` entry per artefact, e.g.
+        `{"codelists":[{"id":"WF_CODELIST","agencyID":"PYXCORE_TEST",
+        "version":"1.0.0-draft","action":"Replace","code":201}]}`
+        (2026-11-19). It is not a `SubmitStructureResponse`, and carries no
+        status (`Success`/`Failure`/`Warning`) or message text.
+      requires: >-
+        SDMX-REST v2.0.0: the server "MUST return a SubmitStructureResponse
+        message with the result of the action(s), according to the Accept
+        header, or the default, if the Accept type is not supported (currently
+        available only in SDMX-ML format)", in every case (doc/maintenance.md,
+        "Response" and ANNEX II). That message is part of the SDMX-ML
+        RegistryInterface, `application/vnd.sdmx.registry+xml`.
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/maintenance.md
+      impact: >-
+        Harmless to a client that checks the status code. A client that reads
+        the per-artefact results, which a partial success (`207`) would need,
+        must parse this format for this service alone.
+      fix: >-
+        Return a `SubmitStructureResponse`, in SDMX-ML by default. Until then,
+        document the summary format.
+    requests:
+      - name: deviation — a successful submission is answered with the service's own JSON
+        path: /structure
+        method: POST
+        auth: api_key
+        body: workflow-codelist-create-sdmx-json-2.0.0.json
+        headers: {Content-Type: application/json}
+        expect: '201 application/json {"codelists":[{"id":"WF_CODELIST",...,"action":"Replace","code":201}]}'
+        observed: {status: 201, content_type: application/json, json_path: [{path: "codelists[0].id", equals: WF_CODELIST}]}
+        standard: {basis: normative, rule: "a submission is answered with a SubmitStructureResponse, SDMX-ML by default (SDMX-REST v2.0.0 maintenance)", content_type: application/vnd.sdmx.registry+xml}
+    note: |
+      The body is workflow 4's codelist, PYXCORE_TEST:WF_CODELIST(1.0.0-draft),
+      which the sandbox has held since 2026-11-19: the probe replaces it with
+      itself and adds nothing. Nothing it stores could be deleted while D-63
+      stands. Observed 2026-11-19, from the client's live write tests:
+      a5d0dd1d29a7fc94-FRA (one codelist), a5d1007dfffb360b-FRA (four
+      artefacts, captured in examples/publish/workflow-dataset-structures-response.json).
+
+  - id: D-67
+    report:
+      summary: >-
+        A second submission of an artefact replaces it, as SDMX-REST allows,
+        and replaces it in full: codes the new definition omits are removed.
+        But the replacement is answered `201 Created`, and the body reports it
+        with `"action":"Replace","code":201` (2026-11-19). SDMX-REST answers an
+        update with `200`.
+      requires: >-
+        SDMX-REST v2.0.0: `POST` "may also be used" to replace artefacts, and
+        the server "MUST respond with 200 in case of successful update"; `201`
+        is for a creation (doc/maintenance.md, "Replace full Artefacts" and its
+        response-code matrix).
+      refs:
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/maintenance.md
+      impact: >-
+        A client cannot tell a creation from a replacement by the status, only
+        by reading each artefact's `action` in the body (D-66).
+      fix: >-
+        Answer a replacement with `200`, and give each artefact's `code` the
+        same rule.
+    setup:
+      - name: store workflow 4's codelist, so that the request below replaces it
+        path: /structure
+        method: POST
+        auth: api_key
+        body: workflow-codelist-create-sdmx-json-2.0.0.json
+        headers: {Content-Type: application/json}
+        status: [200, 201]
+    requests:
+      - name: deviation — submitting the same codelist again is answered 201
+        path: /structure
+        method: POST
+        auth: api_key
+        body: workflow-codelist-create-sdmx-json-2.0.0.json
+        headers: {Content-Type: application/json}
+        expect: '201 {"codelists":[{"id":"WF_CODELIST",...,"action":"Replace","code":201}]}'
+        observed: {status: 201, json_path: [{path: "codelists[0].action", equals: Replace}]}
+        standard: {basis: normative, rule: "a replacement is answered 200 (SDMX-REST v2.0.0 maintenance)", status: 200}
+    note: |
+      Both requests submit workflow 4's codelist, which the sandbox already
+      holds, so nothing new is stored. That the replacement is complete was
+      shown by the client's live write tests (2026-11-19): codes A (renamed),
+      B, C, then A, B, read back as A, B (a5d13b4ecb72d2e7-FRA,
+      a5d13b520e49d2e7-FRA). A resubmission a second after the store:
+      a5d0dd257c17e8ae-FRA, captured in
+      examples/publish/workflow-codelist-resubmit-response.json.
+
   # ------------------------------------------------------------------
   # Section F — payload
   # ------------------------------------------------------------------

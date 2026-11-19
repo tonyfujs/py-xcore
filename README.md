@@ -94,7 +94,7 @@ output, publishing — measured gap by gap against two runnable pipelines.
 The service this package wraps ships no documentation of its own.
 [`docs/api/`](docs/api/) is that documentation, reconstructed by probing — an
 OpenAPI 3.1 description of what the service **actually does**, plus a register of
-62 numbered deviations from SDMX 3.0.
+64 numbered deviations from SDMX 3.0.
 
 ### Browse it, and fire requests from it
 

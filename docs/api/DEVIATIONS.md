@@ -55,6 +55,14 @@ reframed accordingly. A writes run that day (16:32 UTC, 25 requests, the key as
 `x-api-key`) confirmed the key, found `D-65` and confirmed `D-63` with the key,
 and created nothing: `xcore-api-results-2026-11-11-writes.json`.
 
+**The client's writes, 2026-11-19.** The live write tests of `py_xcore`
+(`tests/test_client_write_live.py`, run by the user with the key, 17:16–18:20
+UTC, every write through the sandbox guard) recorded the first responses to
+successful writes: 16 submissions to `POST /structure`, all `201` (`D-66`,
+`D-67`), and blocked `PUT` and `DELETE` (`D-63`). Each response's status,
+content type, `CF-RAY` and body (an HTML page reduced to its title) went to a
+gitignored evidence file; the key appears nowhere in it.
+
 **Entry ids are stable, not ordered.** A `D-nn` id is assigned once and never
 reused, so entries appear in the section where they belong rather than in numeric
 order, and a relocated or withdrawn entry leaves its number retired. Do not read a
@@ -87,9 +95,9 @@ matters.
 | **data-loss** | 7 | D-08, D-11, D-12, D-13, D-14, D-24, D-54 |
 | **breaking** | 25 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52, D-53, D-55, D-56, D-57, D-60, D-61, D-63, D-65 |
 | **unimplemented** | 6 | D-01, D-02, D-03, D-15, D-17, D-30 |
-| **cosmetic** | 24 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, D-58, D-59, D-62, D-64 |
+| **cosmetic** | 26 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, D-58, D-59, D-62, D-64, D-66, D-67 |
 
-62 entries. **Fix these seven first** — they are the only ones that corrupt
+64 entries. **Fix these seven first** — they are the only ones that corrupt
 results silently: `D-54` (a multi-dataflow query truncates every data set to the
 first dataflow's size), `D-11`, `D-12` (parameters that fail open to discarding
 data), `D-13` (a typo'd dimension broadens the query to everything), `D-14`
@@ -97,8 +105,8 @@ data), `D-13` (a typo'd dimension broadens the query to everything), `D-14`
 `D-24` (index instability across pages). On the write side, writes
 authenticate with an `x-api-key` header; only `POST` reaches the service, with
 the key too (`D-63`); and a submission is read only when labelled
-`application/json` (`D-65`). So an artefact can be created but not replaced or
-deleted.
+`application/json` (`D-65`). So an artefact can be created, and replaced by
+submitting it again (answered `201`, `D-67`), but not deleted.
 
 `D-20` was withdrawn on 2026-10-19 — see [What is *not* a
 deviation](#what-is-not-a-deviation).
@@ -880,6 +888,69 @@ unknown. **Fix:** read the SDMX media types (for Express,
 `express.json({type: ['application/json', 'application/*+json']})`), and answer
 a format the service does not read with `415`.
 
+### D-66 — a structure submission is answered with the service's own JSON summary, not a `SubmitStructureResponse` · cosmetic
+**SDMX 3.0:** the server "MUST return a `SubmitStructureResponse` message with
+the result of the action(s), according to the `Accept` header, or the default,
+if the `Accept` type is not supported (currently available only in SDMX-ML
+format)", in every case: success, partial success and failure
+([`doc/maintenance.md`](https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/maintenance.md),
+"Response" and ANNEX II). That message is part of the SDMX-ML `RegistryInterface`,
+`application/vnd.sdmx.registry+xml;version=3.0.0`.
+**Observed** (2026-11-19, the client's live write tests, `py_xcore`'s
+`XcoreClient.submit_structures`, no `Accept` header): every successful
+submission is answered with a JSON object that lists each artefact under the
+name of its structure array.
+```
+POST /structure     (x-api-key, Content-Type: application/json, four artefacts)
+
+201  Content-Type: application/json; charset=utf-8
+{"codelists":[{"id":"CL_WF_AREA","agencyID":"PYXCORE_TEST","version":"1.0.0-draft","action":"Replace","code":201}],
+ "conceptSchemes":[{"id":"CS_WF",…,"action":"Replace","code":201}],
+ "dataflows":[{"id":"DF_WF",…,"action":"Replace","code":201}],
+ "dataStructures":[{"id":"DSD_WF",…,"action":"Replace","code":201}]}
+```
+`a5d1007dfffb360b-FRA`; the same shape for a single codelist
+(`a5d0dd1d29a7fc94-FRA`, and 13 more that day). Captured verbatim in
+[`examples/publish/workflow-dataset-structures-response.json`](./examples/publish/workflow-dataset-structures-response.json)
+and
+[`examples/publish/workflow-codelist-resubmit-response.json`](./examples/publish/workflow-codelist-resubmit-response.json).
+It carries what a `SubmissionResult` does — the artefact, the action and a
+per-artefact code — but in no SDMX format, and without a status
+(`Success`/`Failure`/`Warning`) or a message text.
+
+**Impact:** harmless to a client that checks the status code, as `py_xcore`
+does; a client that reads the per-artefact results, which a `207` would need,
+must parse this format for this service alone. **Fix:** return a
+`SubmitStructureResponse`, in SDMX-ML by default; while that is pending, document
+this format.
+
+### D-67 — a submission that replaces an artefact is answered `201 Created`, and reports the replacement as code `201` · cosmetic
+**SDMX 3.0:** a submission may replace an artefact the service holds — "`POST`
+may also be used in case more than one resources need to be updated" — and the
+server "MUST respond with `200` in case of successful update"; `201` is for a
+creation ([`doc/maintenance.md`](https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/maintenance.md),
+"Replace full Artefacts" and its response-code matrix).
+**Observed** (2026-11-19): the service does replace on a second `POST`, as the
+standard allows, and replaces in full — but answers it as a creation.
+```
+POST /structure   WF_CODELIST codes A, B                     201  a5d0dd1d29a7fc94-FRA
+POST /structure   the same, one second later                 201  a5d0dd257c17e8ae-FRA
+   body: {"codelists":[{"id":"WF_CODELIST",…,"action":"Replace","code":201}]}
+
+POST /structure   WF_CODELIST codes A (renamed), B, C        201  a5d13b4ecb72d2e7-FRA
+POST /structure   WF_CODELIST codes A, B                     201  a5d13b520e49d2e7-FRA
+GET  /structure/codelist/PYXCORE_TEST/WF_CODELIST/1.0.0-draft  -> codes A, B: C is gone
+```
+The four structures of WF-5, stored since 2026-11-12, were answered the same way
+when submitted again (`a5d1007dfffb360b-FRA`, D-66). The body's own `action` says
+`Replace` while both the status and its per-artefact `code` say `201`.
+
+**Impact:** a client cannot tell a creation from a replacement by the status,
+only by reading `action` in the body (D-66). `py_xcore` relies on the
+replacement itself: its `XcoreClient.replace_structure` sends a `POST`, because
+`PUT` is blocked (`D-63`). **Fix:** answer a replacement with `200`, and give
+each artefact's `code` the same rule.
+
 ### D-25 — `/data` never returns an SDMX media type · breaking
 **SDMX 3.0:** `application/vnd.sdmx.data+json;version=2.0.0`.
 **Observed:** always bare `application/json`, even when that exact type is
@@ -1229,6 +1300,7 @@ not, against the SDMX 3.0 baseline.
 | `references` on `/structure` | Fully correct: `parentsandsiblings ⊃ parents`, `descendants ⊃ children`, `all = parentsandsiblings ∪ descendants`. |
 | CORS | Correct end to end: `Access-Control-Allow-Origin: *`, and preflights are answered. |
 | Writes without credentials | **Refused** (2026-11-09): an anonymous `POST /structure`, and one carrying credentials in another scheme (`Authorization: Token …`), get `401` whatever the body (`API-AUTH-02`). The service reads its API key from an `x-api-key` header (2026-11-11). The defects are around it: the `401` names no scheme (`D-64`), and a bearer token, which it does not use, gets `500` instead (`D-62`). |
+| A second `POST` of an artefact replacing it | **Conformant** (2026-11-19): SDMX-REST v2.0.0 lets `POST` replace as well as create. The replacement is complete: codes the new definition omits are removed. Only its status is wrong (`D-67`). |
 | gzip | Correct on `/data`, `/availability` and the wildcard `/structure/*/*/*/*`. **Not** on single-type `/structure` responses (the ones labelled with the SDMX media type) since the Cloudflare edge appeared: with `Accept-Encoding: gzip` the body comes back uncompressed (brotli works). A performance problem, not a conformance one — the issue report lists it as `OBS-01`. |
 
 The SDMX 3.0 `/data` parameter set is exactly
@@ -1262,6 +1334,13 @@ the dataflow, its DSD, codelist and concept scheme as sent. The status and body
 of the response were not recorded. While `D-63` stands, nothing can delete
 them.
 
+**The first recorded responses** (2026-11-19, the client's live write tests):
+a successful submission is answered `201` with the service's own JSON summary
+(`D-66`); a second submission of the same artefact replaces it completely, and
+is answered `201` as well (`D-67`); `PUT` and `DELETE` with the key still stop
+at the gateway (`D-63`). The artefacts in the sandbox now are `WF_CODELIST`,
+`CL_WF_AREA`, `CS_WF`, `DSD_WF` and `DF_WF`, all `1.0.0-draft`.
+
 **No data-load method is known** (2026-11-12). SDMX-REST v2.0.0 defines no data
 write. The same run tried `POST /data/dataflow/PYXCORE_TEST/DF_WF/1.0.0-draft`
 with the key and an SDMX-CSV 2.0.0 body:
@@ -1272,14 +1351,16 @@ with the key and an SDMX-CSV 2.0.0 body:
 `/import` and `/data/upload` answer as unknown resources or with the read
 side's own validation. The xcore team has been asked (the issue report's asks).
 
-What remains unverified is everything past authentication:
+What remains unverified:
 
-- what the service returns for a successful write — the 2026-11-12 create was
-  stored, but its response was not recorded;
+- what a submission of an artefact the service does not hold reports: every
+  artefact in the 2026-11-19 runs may already have existed, and all were
+  reported `action: "Replace"`, so whether a creation says `Append` is unknown;
 - whether SDMX-ML is read under any label: it is not under its SDMX media type
   (`D-65`);
-- every structure-maintenance outcome: create, replace, partial update, delete,
-  item delete, missing references, versioning rules and resource-type mismatch;
+- the remaining structure-maintenance outcomes: partial update (`isPartial`),
+  delete, item delete, missing references, versioning rules, resource-type
+  mismatch, and what a failed or partly failed submission (`207`) returns;
 - every rule of `PUT` and `DELETE`, which never reach the service, with or
   without the key (`D-63`).
 
