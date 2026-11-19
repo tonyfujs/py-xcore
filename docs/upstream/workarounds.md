@@ -36,6 +36,7 @@ deletable.
 | Artefacts are passed to the writer as a list, and a message holding fewer artefacts than were given is refused | P-15 | `_encode.structure_message` | `write_sdmx` accepts any sequence and raises for what it cannot write |
 | A DSD component with `local_codes` but no `local_enum_ref` is refused before submission | P-17 | `_encode._check_enumerations` | the writer derives the enumeration from `local_codes` |
 | `MaintainableArtefact` is imported from `pysdmx.model.__base` | P-19 | `_encode` imports | `pysdmx.model` exports it |
+| A DSD read from a file whose concepts carry no URN must be rebuilt with `ItemReference` concepts before it is submitted | P-18 | `user_guide/03-maintaining-structures.qmd` (documented, no marker) | the reader keeps the concept reference it resolved |
 | Structure submissions are labelled `application/json` rather than the SDMX-JSON media type | D-65 | `XcoreClient._structure_content_type` | the service reads a body labelled `application/vnd.sdmx.structure+json` |
 | Every `name` and `description` of a submission is copied into `names` and `descriptions` under `en` | P-16 | `XcoreClient._prepare_structure_submission` | pysdmx writes `names` |
 

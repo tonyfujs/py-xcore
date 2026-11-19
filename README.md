@@ -37,6 +37,43 @@ dataset.data.head()
 `XcoreClient` is the profile for the xcore service; `SdmxClient` targets any
 conforming SDMX-REST 2.x service. See the [quick start](https://wb-decis.github.io/py-xcore/user-guide/quick-start.html).
 
+### Maintaining structures
+
+Reads are anonymous. With the instance's API key, `XcoreClient` also creates,
+replaces and deletes structural artefacts, built as pysdmx objects:
+
+```python
+import os
+
+from pysdmx.model import Code, Codelist
+from py_xcore import XcoreClient
+
+areas = Codelist(
+    id="CL_AREA",
+    agency="MY_SANDBOX",
+    version="1.0.0-draft",
+    name="Areas",
+    items=[Code(id="X", name="Area X")],
+)
+with XcoreClient(
+    "https://idpms-qa.worldbank.org/disseminate/sdmx",
+    api_key=os.environ["XCORE_TOKEN"],
+) as client:
+    client.submit_structures([areas])  # POST /structure
+    client.replace_structure(areas)  # PUT; blocked by the gateway today (D-63)
+    client.delete_structure("codelist", "MY_SANDBOX", "CL_AREA", "1.0.0-draft")
+```
+
+On today's service, replace and delete raise `ServiceForbiddenError`: the gateway
+in front of xcore refuses `PUT` and `DELETE` whatever the credentials (`D-63`).
+See [Maintaining structures](https://wb-decis.github.io/py-xcore/user-guide/maintaining-structures.html).
+
+Dataset writes are not available yet. xcore is not yet configured to load or
+update data through its API (`POST /data/…` answers `400 Unknown method: post for
+service: dataV3`, observed 2026-11-12), so `py_xcore` has no method to create,
+update or delete datasets. Those helpers will be added once the service supports
+data loads.
+
 ## Documentation
 
 Full documentation, including the API reference, is at
@@ -68,7 +105,8 @@ The first run downloads Swagger UI (pinned and checksum-verified) into a
 gitignored cache; later runs start straight away. `make openapi` validates the
 same description offline, and is part of `make check`.
 
-The QA instance publishes three dataflows and needs no authentication. The API
+The QA instance publishes three dataflows, and reading them needs no
+authentication; writing needs an API key sent as `x-api-key`. The API
 description was probed against `TN1` / `MILLED_RICE` / `1.0` — 97 observations,
 key order `REF_AREA.UNIT_MEASURE.FREQ` — when it was the only one, and its
 examples still use it.
@@ -121,12 +159,17 @@ Folders 1–3 need no key and pass today on QA and DEV. Folders 4–5 write, onl
 ever to the sandbox agency, and need your xcore API key in the instance's
 `token` variable: every write sends it as the `x-api-key` header, the scheme the
 service reads. Never send it as `Authorization: Bearer`, which the service
-answers with `500` (`D-62`). They fail on today's
-service by design (`D-62`, `D-63`), and turn green when those are fixed. The data
-writes in folder 5 are a best guess, because SDMX-REST defines no data-write API.
+answers with `500` (`D-62`). Their creates succeed, but their replaces and
+deletes fail on today's service by design (`D-63`) and turn green when the
+gateway is fixed; until then, what they create stays in the sandbox. The data
+writes in folder 5 are a best guess, because SDMX-REST defines no data-write API,
+and fail today.
 The source is [`docs/api/workflows.yaml`](docs/api/workflows.yaml).
 
 `make contract` asserts the same behaviours from Python, and also needs network.
+`make contract-write` replays the writes, the client's own included
+(`tests/test_client_write_live.py`), inside the sandbox agency only; it needs your
+key in `XCORE_TOKEN`.
 
 ## Development
 

@@ -154,8 +154,15 @@ Then the transfer service: `validate/sdmxFileImport` as a dry run first, then
 `import/sdmxFile`, with dataspaces and Keycloak tokens. Settle the format question before
 building it: 15 assumes the transfer service accepts SDMX-CSV 2.0 with `STRUCTURE=dataflow`,
 unverified; the .Stat Suite reference used for this review lists SDMX-ML 2.0/2.1, SDMX-CSV
-1.0 and Excel+EDD for data. One `validate/sdmxFileImport` call answers it. Writes to xcore
-wait for its write surface to be probed (design spec, follow-up 1).
+1.0 and Excel+EDD for data. One `validate/sdmxFileImport` call answers it.
+
+Structure writes to xcore are now in the client: `submit_structures`, `replace_structure`
+and `delete_structure`, authenticated with `XcoreClient(..., api_key=...)`
+(`docs/superpowers/specs/2026-11-19-structure-write-client-design.md`). Dataset writes are
+not available yet. xcore is not yet configured to load or update data through its API
+(`POST /data/…` answers `400 Unknown method: post for service: dataV3`, observed
+2026-11-12), so `py_xcore` has no method to create, update or delete datasets. Those
+helpers will be added once the service supports data loads, and belong with G10 and G12.
 
 **Concept-level queries and named services (G13, G14).**
 `client.dataflow("WB.DEC", "DF_WDI_POPULATION")` with `.dimensions`, `.codes("REF_AREA")`,

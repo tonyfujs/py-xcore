@@ -697,7 +697,7 @@ class XcoreClient(SdmxClient):
     and ``DELETE`` whatever the credentials (D-63).
 
     Dataset writes are not available yet. xcore is not yet configured to load
-    or update data through its API (``POST /data/…`` answers ``400 Unknown
+    or update data through its API (``POST /data/...`` answers ``400 Unknown
     method: post for service: dataV3``, observed 2026-11-12), so ``py_xcore``
     has no method to create, update or delete datasets. Those helpers will be
     added once the service supports data loads.
