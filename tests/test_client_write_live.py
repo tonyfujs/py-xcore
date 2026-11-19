@@ -146,7 +146,10 @@ class TestGatewayBlocks:
     def test_the_gateway_block_is_reported_by_its_title(
         self, writer: XcoreClient
     ) -> None:
-        # The parser met the real page here, not the stand-in of the unit tests.
+        # The parser meets the real page here, not the stand-in of the unit
+        # tests. The comparison is reduced to a bool first, so that a failure
+        # cannot print the page: it embeds the caller's IP address.
         with pytest.raises(ServiceForbiddenError) as info:
             writer.delete_structure("codelist", SANDBOX, "PROBE_AUTH_ABSENT", DRAFT)
-        assert info.value.server_message == "Request Blocked by WAF"
+        reduced = info.value.server_message == "Request Blocked by WAF"
+        assert reduced, "the gateway page was not reduced to its title"
