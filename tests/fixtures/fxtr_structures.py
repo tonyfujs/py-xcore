@@ -51,6 +51,21 @@ def workflow_codelist() -> Codelist:
     )
 
 
+def workflow_codelist_replacement() -> Codelist:
+    """Workflow 4's replacement: A renamed, B kept, C added."""
+    return Codelist(
+        id="WF_CODELIST",
+        agency=SANDBOX,
+        version=DRAFT,
+        name="py-xcore workflow: the codelist workflow 4 updates",
+        items=[
+            Code(id="A", name="Alpha (replaced)"),
+            Code(id="B", name="Beta"),
+            Code(id="C", name="Gamma"),
+        ],
+    )
+
+
 def _concept(item_id: str) -> ItemReference:
     return ItemReference(
         sdmx_type="Concept", agency=SANDBOX, id="CS_WF", version=DRAFT, item_id=item_id
