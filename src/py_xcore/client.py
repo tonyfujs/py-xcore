@@ -10,7 +10,7 @@ from typing import Literal, Self, TypeVar
 
 import httpx
 from pysdmx.api.qb import ApiVersion, DataFormat, StructureFormat, StructureQuery
-from pysdmx.errors import PysdmxError
+from pysdmx.errors import PysdmxError, Unauthorized
 from pysdmx.io.pd import PandasDataset
 from pysdmx.model import Codelist, Dataflow, DataStructureDefinition, Schema
 from pysdmx.model.message import StructureMessage
@@ -18,7 +18,7 @@ from pysdmx.model.message import StructureMessage
 from py_xcore import _decode, _encode, _queries
 from py_xcore._encode import MaintainableArtefact
 from py_xcore._queries import Filters
-from py_xcore._transport import Transport, parse_server_message
+from py_xcore._transport import ApiKeyAuth, Transport, parse_server_message
 from py_xcore.availability import Availability, parse_availability
 from py_xcore.errors import (
     ServiceInternalError,
@@ -33,7 +33,36 @@ STRUCTURE_ACCEPT: str = StructureFormat.SDMX_JSON_2_0_0.value
 #: ``Content-Type`` of a structure submission: SDMX-JSON 2.0.0.
 STRUCTURE_CONTENT_TYPE: str = _encode.STRUCTURE_FORMAT.value
 
+#: The header xcore reads its API key from.
+API_KEY_HEADER: str = "x-api-key"
+
+#: The language xcore submissions file names under. pysdmx hands the client
+#: one name per artefact with no language attached (P-16).
+NAME_LANGUAGE: str = "en"
+
+#: Hosts a key may be sent to over plain ``http``: this machine only.
+LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
+
 T = TypeVar("T")
+
+
+def _check_api_key(api_key: str, base_url: str) -> None:
+    # The messages never repeat the key: an error is the first place it leaks.
+    if not api_key or not (api_key.isascii() and api_key.isprintable()):
+        raise ValueError(
+            "api_key must be non-empty printable ASCII, and this one is not "
+            f"({len(api_key)} characters); check how it was read"
+        )
+    if api_key != api_key.strip():
+        raise ValueError(
+            "api_key must be non-empty printable ASCII with no surrounding "
+            "whitespace, and this one has some; strip it where it is read"
+        )
+    url = httpx.URL(base_url)
+    if url.scheme != "https" and url.host not in LOOPBACK_HOSTS:
+        raise ValueError(
+            f"an api_key is sent only over https, and base_url uses {url.scheme}"
+        )
 
 
 @dataclass(frozen=True)
@@ -655,11 +684,43 @@ class XcoreClient(SdmxClient):
     Every difference from the base class answers an entry in
     ``docs/api/DEVIATIONS.md`` or ``docs/upstream/pysdmx-issues.md`` and is
     listed in ``docs/upstream/workarounds.md`` with the condition for its
-    removal. Arguments are those of :class:`SdmxClient`; ``api_version``
-    defaults to SDMX-REST 2.2.2 because xcore implements the ``limit`` and
-    ``offset`` parameters that arrived in that revision. ``get_structures``
-    returns only the artefact arrays the client consumes; the others are
-    dropped before decoding (P-04).
+    removal. Arguments are those of :class:`SdmxClient`, plus ``api_key``;
+    ``api_version`` defaults to SDMX-REST 2.2.2 because xcore implements the
+    ``limit`` and ``offset`` parameters that arrived in that revision.
+    ``get_structures`` returns only the artefact arrays the client consumes;
+    the others are dropped before decoding (P-04).
+
+    Reads are anonymous. Writes need the API key the xcore team issues for the
+    instance, which is sent as an ``x-api-key`` header on writes only. On
+    today's service, ``replace_structure`` and ``delete_structure`` raise
+    ``ServiceForbiddenError``: the gateway in front of xcore refuses ``PUT``
+    and ``DELETE`` whatever the credentials (D-63).
+
+    Dataset writes are not available yet. xcore is not yet configured to load
+    or update data through its API (``POST /data/…`` answers ``400 Unknown
+    method: post for service: dataV3``, observed 2026-11-12), so ``py_xcore``
+    has no method to create, update or delete datasets. Those helpers will be
+    added once the service supports data loads.
+
+    Args:
+        base_url: The service root, e.g.
+            ``https://idpms-qa.worldbank.org/disseminate/sdmx``.
+        api_version: The SDMX-REST version whose URL grammar to use.
+        data_format: The format data is requested in.
+        validate: Run pysdmx's JSON-schema validation on structure messages.
+        timeout: Seconds to wait for a response.
+        http_client: An existing ``httpx.Client`` to send through. Do not give
+            it the key as a default header: it would then travel on every read,
+            and across redirects.
+        api_key: The key for this instance, needed only to write. Each
+            instance (DEV, QA, PROD) has its own, so read it from where you keep
+            secrets, e.g. ``api_key=os.environ["XCORE_TOKEN"]``.
+
+    Raises:
+        ValueError: If ``data_format`` is an SDMX-JSON format, if ``api_key``
+            is empty, is not printable ASCII or has surrounding whitespace, or
+            if a key is given with a base URL that is not ``https`` (this
+            machine excepted).
     """
 
     def __init__(
@@ -671,7 +732,10 @@ class XcoreClient(SdmxClient):
         validate: bool = False,
         timeout: float = 60.0,
         http_client: httpx.Client | None = None,
+        api_key: str | None = None,
     ) -> None:
+        if api_key is not None:
+            _check_api_key(api_key, base_url)
         # WORKAROUND(D-14): limit/offset are SDMX-REST 2.2 surface that xcore
         # implements on an otherwise 2.0.0 service.
         super().__init__(
@@ -682,6 +746,59 @@ class XcoreClient(SdmxClient):
             timeout=timeout,
             http_client=http_client,
         )
+        self._auth = None if api_key is None else ApiKeyAuth(API_KEY_HEADER, api_key)
+
+    def _write_auth(self) -> httpx.Auth:
+        """The key, or a refusal before anything is sent.
+
+        Returns:
+            The credential for this instance.
+
+        Raises:
+            Unauthorized: If the client was built without ``api_key``.
+        """
+        if self._auth is None:
+            raise Unauthorized(
+                "This XcoreClient has no API key",
+                "writes need one; pass api_key=... when creating the client",
+            )
+        return self._auth
+
+    def _structure_content_type(self) -> str:
+        """Label submissions so that the service reads them."""
+        # WORKAROUND(D-65): xcore reads a submitted body only when it is
+        # labelled application/json; under the SDMX-JSON media type it answers
+        # as if nothing had been sent.
+        return "application/json"
+
+    def _prepare_structure_submission(self, body: bytes) -> bytes:
+        """Give every name and description its localised map."""
+        # WORKAROUND(P-16): pysdmx writes `name` without `names`; the bodies
+        # proven on xcore carry both.
+        return _encode.add_localised_text(body, NAME_LANGUAGE)
+
+    def _check_submission(self, artefacts: Sequence[MaintainableArtefact]) -> None:
+        """Refuse what xcore has not been observed to handle safely.
+
+        Args:
+            artefacts: The artefacts about to be written.
+
+        Raises:
+            ValueError: If one is a partial item scheme.
+        """
+        # Not a workaround: what xcore does with `isPartial: true` is listed as
+        # unverified in DEVIATIONS.md, and a service that ignored the flag would
+        # replace the whole scheme with the few items sent.
+        partial = [
+            artefact.short_urn
+            for artefact in artefacts
+            if getattr(artefact, "is_partial", False)
+        ]
+        if partial:
+            raise ValueError(
+                f"{', '.join(partial)} is a partial item scheme; xcore has not "
+                "been observed to update one in place, so send the full scheme"
+            )
 
     def _prepare_structure_message(self, body: bytes) -> bytes:
         """Keep only the artefact arrays the client consumes."""

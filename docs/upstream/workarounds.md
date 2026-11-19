@@ -36,6 +36,8 @@ deletable.
 | Artefacts are passed to the writer as a list, and a message holding fewer artefacts than were given is refused | P-15 | `_encode.structure_message` | `write_sdmx` accepts any sequence and raises for what it cannot write |
 | A DSD component with `local_codes` but no `local_enum_ref` is refused before submission | P-17 | `_encode._check_enumerations` | the writer derives the enumeration from `local_codes` |
 | `MaintainableArtefact` is imported from `pysdmx.model.__base` | P-19 | `_encode` imports | `pysdmx.model` exports it |
+| Structure submissions are labelled `application/json` rather than the SDMX-JSON media type | D-65 | `XcoreClient._structure_content_type` | the service reads a body labelled `application/vnd.sdmx.structure+json` |
+| Every `name` and `description` of a submission is copied into `names` and `descriptions` under `en` | P-16 | `XcoreClient._prepare_structure_submission` | pysdmx writes `names` |
 
 ## Kept regardless of upstream fixes
 
@@ -49,7 +51,11 @@ so they carry no marker and no removal condition.
 | `limit < 1` and `offset < 0` are rejected | D-14 |
 | `dimensionAtObservation=AllDimensions` is always sent explicitly | D-06, D-51 |
 | The version of a data or availability query is resolved through the schema first and sent explicitly | D-04, D-09 |
-| Only `GET` is ever sent | D-44, D-45 |
+| Reads send only `GET`; nothing is sent with `HEAD`, `OPTIONS` or `PATCH`, and only the three structure-write methods send `POST`, `PUT` or `DELETE` | D-44, D-45 |
+| A write is sent once: never retried, and never redirected | D-35 (the retry stays on reads only), D-63 |
+| The API key travels only on writes, only over `https` (this machine excepted), and never in a log record, a repr or an error message | D-62, D-64 |
+| A write addresses exactly one artefact: no wildcard, no `~` or `+` version | D-04 |
+| `XcoreClient` refuses a partial item scheme (`is_partial=True`) | DEVIATIONS.md, "Unverified surface" |
 | Nothing is dispatched on `Content-Type`; the payload decides | D-25, D-26, D-27, D-47 |
 | No conditional requests | D-37 |
 

@@ -18,7 +18,12 @@ from pysdmx.model import Schema
 from _probe_manifest import Response
 from py_xcore import _decode
 from py_xcore.client import SdmxClient, XcoreClient
-from tests.fixtures.fxtr_client import BASE_URL, FakeService, descendants_message
+from tests.fixtures.fxtr_client import (
+    BASE_URL,
+    FAKE_API_KEY,
+    FakeService,
+    descendants_message,
+)
 from tests.fixtures.fxtr_openapi import load_spec
 from tests.fixtures.fxtr_probes import (
     AVAILABILITY_URL,
@@ -71,6 +76,16 @@ def xcore_client(fake_service: FakeService) -> Iterator[XcoreClient]:
     """An xcore-profile client wired to the fake service, closed after the test."""
     http_client = fake_service.client()
     with XcoreClient(BASE_URL, http_client=http_client) as client:
+        yield client
+    http_client.close()
+
+
+@pytest.fixture
+def keyed_xcore_client(fake_service: FakeService) -> Iterator[XcoreClient]:
+    """An xcore-profile client holding the fake key, which the fake requires."""
+    fake_service.required_key = FAKE_API_KEY
+    http_client = fake_service.client()
+    with XcoreClient(BASE_URL, http_client=http_client, api_key=FAKE_API_KEY) as client:
         yield client
     http_client.close()
 

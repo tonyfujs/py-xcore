@@ -16,6 +16,9 @@ from tests.fixtures.fxtr_openapi import EXAMPLES_DIR
 #: Base URL used by the fake service; nothing is ever sent to it.
 BASE_URL: str = "https://xcore.test/sdmx"
 
+#: A made-up API key; it only ever reaches the fake service.
+FAKE_API_KEY: str = "pyxcore-unit-test-key-0123456789"
+
 #: The arrays a conforming service returns for ``references=descendants``.
 DESCENDANT_ARRAYS: frozenset[str] = frozenset(
     {"dataflows", "dataStructures", "codelists", "conceptSchemes", "agencySchemes"}

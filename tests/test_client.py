@@ -1,11 +1,12 @@
 """Tests for py_xcore.client."""
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import pytest
 from pysdmx.api.qb import ApiVersion, DataFormat
-from pysdmx.errors import Invalid
+from pysdmx.errors import Invalid, Unauthorized
 from pysdmx.model import Codelist, Dataflow, DataStructureDefinition
 
 from py_xcore.client import SdmxClient, XcoreClient
@@ -15,9 +16,15 @@ from py_xcore.errors import (
     ServiceInternalError,
     ServiceNotFoundError,
     ServicePartialSuccessError,
+    ServiceUnauthorizedError,
 )
 from py_xcore.submission import SubmissionReceipt
-from tests.fixtures.fxtr_client import BASE_URL, FakeService, example_bytes
+from tests.fixtures.fxtr_client import (
+    BASE_URL,
+    FAKE_API_KEY,
+    FakeService,
+    example_bytes,
+)
 from tests.fixtures.fxtr_structures import (
     DRAFT,
     SANDBOX,
@@ -503,6 +510,108 @@ class TestXcoreClientInit:
         with XcoreClient(BASE_URL) as client:
             assert client.api_version is ApiVersion.V2_2_2
             assert isinstance(client, SdmxClient)
+
+    @pytest.mark.parametrize(
+        "api_key",
+        ["", f" {FAKE_API_KEY}", f"{FAKE_API_KEY}\n", f"{FAKE_API_KEY}\t", "clé-1"],
+    )
+    def test_rejects_a_malformed_api_key_without_echoing_it(self, api_key: str) -> None:
+        with pytest.raises(ValueError, match="printable ASCII") as info:
+            XcoreClient(BASE_URL, api_key=api_key)
+        assert not api_key or api_key not in str(info.value)
+
+    def test_rejects_an_api_key_over_plain_http(self) -> None:
+        with pytest.raises(ValueError, match="only over https"):
+            XcoreClient("http://xcore.test/sdmx", api_key=FAKE_API_KEY)
+
+    @pytest.mark.parametrize(
+        "base_url",
+        ["http://localhost:8080/sdmx", "http://127.0.0.1/sdmx", "http://[::1]/sdmx"],
+    )
+    def test_accepts_an_api_key_over_http_to_this_machine(self, base_url: str) -> None:
+        with XcoreClient(base_url, api_key=FAKE_API_KEY) as client:
+            assert isinstance(client, XcoreClient)
+
+    def test_keeps_the_api_key_out_of_its_representation(self) -> None:
+        with XcoreClient(BASE_URL, api_key=FAKE_API_KEY) as client:
+            shown = f"{client!r} {vars(client)!r}"
+        assert FAKE_API_KEY not in shown
+
+
+class TestXcoreWrites:
+    def test_a_write_carries_the_api_key(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.submit_structures([workflow_codelist()])
+        assert fake_service.writes[0].headers["x-api-key"] == FAKE_API_KEY
+
+    def test_a_read_carries_no_api_key(self, keyed_xcore_client, fake_service) -> None:
+        keyed_xcore_client.get_dataflows("TN1")
+        assert "x-api-key" not in fake_service.requests[0].headers
+
+    def test_a_read_after_a_write_carries_no_api_key(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.submit_structures([workflow_codelist()])
+        keyed_xcore_client.get_codelist(SANDBOX, "CL_PROVINCES")
+        assert "x-api-key" not in fake_service.requests[-1].headers
+
+    def test_a_delete_carries_the_api_key(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.delete_structure("codelist", SANDBOX, "WF_CODELIST", DRAFT)
+        assert fake_service.writes[0].headers["x-api-key"] == FAKE_API_KEY
+
+    def test_a_submission_is_labelled_application_json(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.submit_structures([workflow_codelist()])
+        assert fake_service.writes[0].headers["content-type"] == "application/json"
+
+    def test_a_submission_carries_localised_names(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.replace_structure(workflow_codelist())
+        codelist = json.loads(fake_service.writes[0].content)["data"]["codelists"][0]
+        assert codelist["names"] == {
+            "en": "py-xcore workflow: the codelist workflow 4 updates"
+        }
+
+    def test_a_partial_item_scheme_is_refused(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        partial = Codelist(
+            id="WF_CODELIST", agency=SANDBOX, version=DRAFT, name="X", is_partial=True
+        )
+        with pytest.raises(ValueError, match="partial"):
+            keyed_xcore_client.submit_structures([partial])
+        assert fake_service.requests == []
+
+    @pytest.mark.parametrize(
+        "write",
+        [
+            lambda client: client.submit_structures([workflow_codelist()]),
+            lambda client: client.replace_structure(workflow_codelist()),
+            lambda client: client.delete_structure(
+                "codelist", SANDBOX, "WF_CODELIST", DRAFT
+            ),
+        ],
+        ids=["submit", "replace", "delete"],
+    )
+    def test_a_client_without_a_key_sends_no_write(
+        self, xcore_client, fake_service, write: Callable[[XcoreClient], object]
+    ) -> None:
+        with pytest.raises(Unauthorized, match="no API key"):
+            write(xcore_client)
+        assert fake_service.requests == []
+
+    def test_a_refused_key_raises_unauthorized_without_echoing_it(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        fake_service.required_key = "another-key"
+        with pytest.raises(ServiceUnauthorizedError, match="Unauthorized") as info:
+            keyed_xcore_client.submit_structures([workflow_codelist()])
+        assert FAKE_API_KEY not in str(info.value)
 
 
 class TestXcorePrepareStructureMessage:
