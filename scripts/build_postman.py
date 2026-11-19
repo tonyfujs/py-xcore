@@ -32,6 +32,8 @@ from _collection_tree import (
 )
 from _probe_manifest import (
     API_DIR,
+    API_KEY_HEADER,
+    AUTH_MODES,
     DEVIATIONS_PATH,
     PUBLISH_DIR,
     REPO_ROOT,
@@ -91,6 +93,29 @@ def _language(media_type: str | None) -> str:
     return "xml" if "xml" in lowered else "text"
 
 
+def _auth(mode: str) -> dict[str, Any]:
+    """Postman's ``auth`` object for a manifest ``auth`` mode.
+
+    ``api_key`` is how xcore authenticates (``x-api-key: <token>``); ``bearer``
+    survives for the probes showing that xcore answers it with ``500`` (D-62).
+    """
+    if mode == "api_key":
+        return {
+            "type": "apikey",
+            "apikey": [
+                {"key": "key", "value": API_KEY_HEADER, "type": "string"},
+                {"key": "value", "value": "{{token}}", "type": "string"},
+                {"key": "in", "value": "header", "type": "string"},
+            ],
+        }
+    if mode == "bearer":
+        return {
+            "type": "bearer",
+            "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}],
+        }
+    raise ValueError(f"unknown auth {mode!r}; expected one of {sorted(AUTH_MODES)}")
+
+
 def _item(leaf: Leaf, environment: dict[str, str]) -> dict[str, Any]:
     request = leaf.request
     item: dict[str, Any] = {
@@ -112,11 +137,8 @@ def _item(leaf: Leaf, environment: dict[str, str]) -> dict[str, Any]:
             "raw": _expand(leaf.body, environment),
             "options": {"raw": {"language": _language(content_type(request))}},
         }
-    if request.get("auth") == "bearer":
-        item["request"]["auth"] = {
-            "type": "bearer",
-            "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}],
-        }
+    if request.get("auth") is not None:
+        item["request"]["auth"] = _auth(str(request["auth"]))
     if leaf.script:
         item["event"] = [
             {

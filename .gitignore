@@ -51,6 +51,8 @@ dmypy.json
 great-docs/
 .quarto/
 _site/
+_TMP/
+
 # Quarto's computation cache, created at the project root by `make docs`.
 _freeze/
 llms.txt

@@ -192,12 +192,14 @@ class TestSpecValidity:
     def test_spec_declares_the_qa_server(self, openapi_spec: dict[str, Any]) -> None:
         assert openapi_spec["servers"][0]["url"] == QA_BASE_URL
 
-    def test_bearer_auth_is_the_only_security_scheme(
+    def test_the_x_api_key_header_is_the_only_security_scheme(
         self, openapi_spec: dict[str, Any]
     ) -> None:
+        # The service reads its key from x-api-key (2026-11-11); a bearer
+        # token is a 500 (D-62), so no bearer scheme may be offered.
         schemes = openapi_spec["components"]["securitySchemes"]
-        assert {k: (v["type"], v["scheme"]) for k, v in schemes.items()} == {
-            "bearerAuth": ("http", "bearer")
+        assert {k: (v["type"], v["in"], v["name"]) for k, v in schemes.items()} == {
+            "apiKeyAuth": ("apiKey", "header", "x-api-key")
         }
 
     def test_no_security_applies_document_wide(
@@ -224,7 +226,7 @@ class TestSpecValidity:
             for _, method, op in operations(openapi_spec)
             if method in OAS_WRITE_METHODS
             and op["x-implementation-status"] in ("implemented", "partial")
-            and {"bearerAuth": []} not in op["security"]
+            and {"apiKeyAuth": []} not in op["security"]
             and not op.get("x-sdmx-deviation")
         ]
         assert not unexplained, f"accepted writes needing no token: {unexplained}"

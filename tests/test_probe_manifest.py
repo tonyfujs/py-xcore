@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 import pytest
 
 from _probe_manifest import (
-    AUTH_DISPLAY,
+    AUTH_DISPLAYS,
     JS_PREDICATES,
     PREDICATES,
     RUNNER_ONLY,
@@ -20,6 +20,8 @@ from _probe_manifest import (
     block_problems,
     body_file,
     build_url,
+    carries_credentials,
+    credential_header,
     curl_argv,
     curl_display,
     deviation_headings,
@@ -36,7 +38,9 @@ from _probe_manifest import (
     observation_count,
     query_for,
     request_body,
+    request_problems,
     resolve_path,
+    sandbox_problems,
     scaffold_problems,
     schema_for,
     status_text,
@@ -318,7 +322,7 @@ WRITE: dict[str, Any] = {
     "name": "create the codelist",
     "path": "/structure",
     "method": "POST",
-    "auth": "bearer",
+    "auth": "api_key",
     "body": CODELIST_FILE,
 }
 #: A write with a body and the Content-Type a body needs, for scaffolding tests.
@@ -329,9 +333,14 @@ TYPED_WRITE: dict[str, Any] = {
 
 
 class TestCurlArgvWrites:
-    def test_curl_argv_shows_a_redacted_bearer_header(self) -> None:
+    def test_curl_argv_shows_a_redacted_api_key_header(self) -> None:
         argv = curl_argv(WRITE, ENVIRONMENT)
-        assert argv[3:7] == ["-X", "POST", "-H", AUTH_DISPLAY]
+        assert argv[3:7] == ["-X", "POST", "-H", "x-api-key: ***"]
+
+    def test_curl_argv_shows_a_redacted_bearer_header(self) -> None:
+        # The D-62 evidence still sends a bearer token on purpose.
+        argv = curl_argv({**WRITE, "auth": "bearer"}, ENVIRONMENT)
+        assert argv[3:7] == ["-X", "POST", "-H", "Authorization: Bearer ***"]
 
     def test_curl_argv_takes_the_real_header_from_a_file(self) -> None:
         argv = curl_argv(WRITE, ENVIRONMENT, auth_header="@header-file")
@@ -394,7 +403,9 @@ class TestTokenRules:
             ({"method": "POST"}, True),
             ({"method": "delete"}, True),
             ({"method": "GET", "auth": "bearer"}, True),
+            ({"method": "GET", "auth": "api_key"}, True),
             ({"method": "GET", "headers": {"Authorization": "Bearer nope"}}, False),
+            ({"method": "GET", "headers": {"x-api-key": "nope"}}, False),
         ],
     )
     def test_needs_token(self, entry: dict[str, Any], expected: bool) -> None:
@@ -405,12 +416,28 @@ class TestTokenRules:
         [
             ({"method": "GET"}, True),
             ({"method": "GET", "auth": "bearer"}, False),
+            ({"method": "GET", "auth": "api_key"}, False),
             ({"method": "GET", "headers": {"authorization": "Bearer nope"}}, False),
+            ({"method": "GET", "headers": {"X-API-Key": "nope"}}, False),
             ({"method": "PUT"}, False),
         ],
     )
     def test_is_cacheable(self, entry: dict[str, Any], expected: bool) -> None:
         assert is_cacheable(entry) is expected
+
+    @pytest.mark.parametrize(
+        ("entry", "expected"),
+        [
+            ({"method": "GET"}, False),
+            ({"method": "GET", "headers": {"Accept": "application/json"}}, False),
+            ({"auth": "api_key"}, True),
+            ({"auth": "bearer"}, True),
+            ({"headers": {"Authorization": "Token nope"}}, True),
+            ({"headers": {"x-api-key": "nope"}}, True),
+        ],
+    )
+    def test_carries_credentials(self, entry: dict[str, Any], expected: bool) -> None:
+        assert carries_credentials(entry) is expected
 
     def test_group_needs_token_looks_at_scaffolding(self) -> None:
         group = {"requests": [{"method": "GET"}], "teardown": [{"method": "DELETE"}]}
@@ -418,6 +445,24 @@ class TestTokenRules:
 
     def test_group_needs_token_is_false_for_anonymous_reads(self) -> None:
         assert not group_needs_token({"requests": [{"method": "GET"}]})
+
+
+class TestCredentialHeader:
+    def test_credential_header_sends_the_api_key_as_x_api_key(self) -> None:
+        assert credential_header("api_key", "k") == "x-api-key: k"
+
+    def test_credential_header_keeps_the_bearer_scheme(self) -> None:
+        assert credential_header("bearer", "k") == "Authorization: Bearer k"
+
+    def test_credential_header_rejects_an_unknown_mode(self) -> None:
+        with pytest.raises(ValueError, match="unknown auth 'basic'"):
+            credential_header("basic", "k")
+
+    @pytest.mark.parametrize("mode", sorted(AUTH_DISPLAYS))
+    def test_every_mode_displays_its_header_redacted(self, mode: str) -> None:
+        name = credential_header(mode, "k").split(":", 1)[0]
+        assert AUTH_DISPLAYS[mode].startswith(f"{name}: ")
+        assert AUTH_DISPLAYS[mode].endswith("***")
 
 
 class TestScaffoldProblems:
@@ -637,3 +682,55 @@ class TestBodyNeedsContentType:
             "content-type": "application/vnd.sdmx.structure+xml;version=3.0.0"
         }
         assert manifest_problems(manifest, publish_dir) == []
+
+
+def _codelist_put() -> dict[str, Any]:
+    return dict(write_manifest()["probes"][0]["requests"][0])
+
+
+class TestRequestProblems:
+    def test_request_problems_accepts_a_sandbox_write(self, publish_dir: Path) -> None:
+        assert request_problems("w", _codelist_put(), ENVIRONMENT, publish_dir) == []
+
+    def test_request_problems_accepts_a_plain_read(self, publish_dir: Path) -> None:
+        read = {"name": "r", "path": "/structure/dataflow"}
+        assert request_problems("r", read, ENVIRONMENT, publish_dir) == []
+
+    @pytest.mark.parametrize(
+        ("change", "problem"),
+        [
+            ({"method": "put"}, "w: unknown method 'put'"),
+            ({"auth": "Bearer"}, "w: unknown auth 'Bearer'"),
+            ({"headers": {}}, "w: a body needs a Content-Type header"),
+            (
+                {"path": "/structure/codelist/TN1/PROBE_CL/1.0.0-draft"},
+                "w: PUT /structure/codelist/TN1/PROBE_CL/1.0.0-draft: targets "
+                "['TN1'], outside the sandbox agency 'PYXCORE_TEST'",
+            ),
+        ],
+    )
+    def test_request_problems_reports_each_broken_rule(
+        self, publish_dir: Path, change: dict[str, Any], problem: str
+    ) -> None:
+        entry = {**_codelist_put(), **change}
+        assert problem in request_problems("w", entry, ENVIRONMENT, publish_dir)
+
+
+class TestSandboxProblems:
+    def test_sandbox_problems_accepts_the_sandbox(self) -> None:
+        assert sandbox_problems({"environment": {"sandbox": "PYXCORE_TEST"}}) == []
+
+    @pytest.mark.parametrize(
+        ("environment", "problem"),
+        [
+            ({}, "environment: defines no sandbox agency"),
+            (
+                {"sandbox": "tn1"},
+                "environment: the sandbox 'tn1' is a protected agency",
+            ),
+        ],
+    )
+    def test_sandbox_problems_reports_an_unusable_sandbox(
+        self, environment: dict[str, str], problem: str
+    ) -> None:
+        assert sandbox_problems({"environment": environment}) == [problem]

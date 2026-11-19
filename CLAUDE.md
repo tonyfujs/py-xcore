@@ -45,7 +45,7 @@ commands, and update the `Makefile` rather than inventing new invocations.
 - `make contract` — replay every documented request against the live QA service
   (needs network; deliberately **not** part of `check`; never runs `writes` tests)
 - `make contract-write` — replay the write contract against QA, inside the
-  sandbox agency only (needs `XCORE_TOKEN` in your shell; not part of `check`)
+  sandbox agency only (needs your API key in `XCORE_TOKEN`; not part of `check`)
 - `make api-probe` — run every probe in `docs/api/probes.yaml` against QA through
   curl and write the developer issue report to `docs/testing/reports/` (needs
   network; not part of `check`)
@@ -55,7 +55,9 @@ commands, and update the `Makefile` rather than inventing new invocations.
 - `make api-probe-cleanup` — delete anything write probes left under the
   sandbox agency (needs `XCORE_TOKEN`)
 - `make insomnia` / `make postman` — regenerate the request collections in
-  `docs/api/insomnia/` and `docs/api/postman/` from `probes.yaml` (then
+  `docs/api/insomnia/` and `docs/api/postman/` from `probes.yaml`; `make insomnia`
+  also builds the basic-workflows collection, as Insomnia v5 YAML, from
+  `docs/api/workflows.yaml` (then
   `make api-manifest`)
 - `make docs` / `make docs-preview` — build / live-preview the *client* docs site
 - `make api-site` / `make api-site-preview` — build / preview the *API* site
@@ -107,9 +109,11 @@ tests/
 docs/api/           — as-built description of the upstream xcore SDMX API,
                       and the Posit Connect site that publishes it
 ├── openapi.yaml    — OpenAPI 3.1, what the service actually does
-├── DEVIATIONS.md   — 61 numbered deviations from SDMX 3.0, with evidence
+├── DEVIATIONS.md   — 62 numbered deviations from SDMX 3.0, with evidence
 ├── examples/       — response payloads captured verbatim from the QA service
 ├── schemas/        — vendored normative SDMX-JSON 2.0.0 schemas (the baseline)
+├── probes.yaml     — every deviation probe; source of the deviation collections
+├── workflows.yaml  — five basic workflows; source of the workflows collection
 ├── index.qmd       — Swagger UI console; deviations.qmd renders the register
 ├── _profile.py     — per-environment profiling (server, title, banner, links)
 ├── _render.py      — page construction; every decision the .qmd files make
@@ -123,7 +127,9 @@ docs/testing/       — test plans: the upstream API (conformance + drift lanes)
                       reports/ holds the dated issue reports `make api-probe` writes
 
 scripts/            — developer CLIs: the probe runner (run_api_probes.py), the
-                      Insomnia/Postman builders, and their shared _probe_*.py modules
+                      Insomnia/Postman builders, and their shared modules
+                      (_probe_*.py, _collection_tree.py, _insomnia_export.py,
+                      _workflow_manifest.py)
 docs/roadmap.md     — proposal: from client to analyst-level workflows, gap by gap
 
 docs/openapi/, docs/sdmx-api/, docs/sdmx-json/

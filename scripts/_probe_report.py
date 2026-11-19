@@ -49,13 +49,14 @@ STAGES: Final[tuple[str, ...]] = ("setup", "requests", "teardown")
 
 HOW_TO_REPRODUCE: Final[str] = """\
 Read requests are plain, anonymous `GET`s (or `HEAD`/`OPTIONS`) — no
-credentials. Write probes (`POST`, `PUT`, `PATCH`, `DELETE`) need a bearer token,
-run only with `make api-probe-writes`, and touch nothing outside the sandbox
-agency. Their commands show the token as `***` and read the body from the
-committed file under `docs/api/examples/publish/`, where `{sandbox}` stands for
-the sandbox agency id. A write issue's reproduction lists its setup and
-teardown requests too, in the order they ran: run all of them. The service is
-reachable only from the World Bank network; off it, every path answers `404`.
+credentials. Write probes (`POST`, `PUT`, `PATCH`, `DELETE`) need the API key,
+sent as `x-api-key`, run only with `make api-probe-writes`, and touch nothing
+outside the sandbox agency. Their commands show the token as `***` and read the
+body from the committed file under `docs/api/examples/publish/`, where
+`{sandbox}` stands for the sandbox agency id. A write issue's reproduction
+lists its setup and teardown requests too, in the order they ran: run all of
+them. The service is reachable only from the World Bank network; off it, every
+path answers `404`.
 
 - **curl.** Each issue lists the exact commands this run executed (minus `-sS`,
   output files and the user agent). They work as printed in bash, zsh and

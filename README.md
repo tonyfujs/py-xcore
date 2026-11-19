@@ -55,7 +55,7 @@ output, publishing — measured gap by gap against two runnable pipelines.
 The service this package wraps ships no documentation of its own.
 [`docs/api/`](docs/api/) is that documentation, reconstructed by probing — an
 OpenAPI 3.1 description of what the service **actually does**, plus a register of
-61 numbered deviations from SDMX 3.0.
+62 numbered deviations from SDMX 3.0.
 
 ### Browse it, and fire requests from it
 
@@ -93,6 +93,38 @@ wrong data under a `200` first.
 
 Run folder `0 — baseline` first. If those fail you cannot reach the service, and
 no other result in the collection means anything.
+
+### Walk the basic workflows
+
+Import `docs/api/insomnia/py-xcore-workflows.insomnia_v5.yaml` (in Insomnia:
+**Import**, then **File**) for five everyday workflows, one folder each, run top
+to bottom. Import that file only: the `workflow-*` files in
+`docs/api/examples/publish/` are request bodies the collection already holds, and
+Insomnia rejects them as an unknown format. The workflows are:
+
+1. list the dataflows;
+2. fetch one with its parents and descendants;
+3. fetch its data;
+4. update a codelist;
+5. update a dataset.
+
+Pick the xcore instance from Insomnia's environment menu: **DEV**, **QA** (selected
+on import) or **PROD**. Each holds its own root URL (`base_url`) and API key
+(`token`), so the same request goes to whichever instance you pick, with that
+instance's key. PROD's URL is committed empty, because it is not known yet:
+paste it into the PROD environment. The collection has no runtime guard, so with
+PROD selected every request goes to PROD, writes included. The `flow_agency`,
+`flow_id` and `flow_version` variables pick the dataflow. They are shared in the Base
+Environment, and the tests read them when they run.
+
+Folders 1–3 need no key and pass today on QA and DEV. Folders 4–5 write, only
+ever to the sandbox agency, and need your xcore API key in the instance's
+`token` variable: every write sends it as the `x-api-key` header, the scheme the
+service reads. Never send it as `Authorization: Bearer`, which the service
+answers with `500` (`D-62`). They fail on today's
+service by design (`D-62`, `D-63`), and turn green when those are fixed. The data
+writes in folder 5 are a best guess, because SDMX-REST defines no data-write API.
+The source is [`docs/api/workflows.yaml`](docs/api/workflows.yaml).
 
 `make contract` asserts the same behaviours from Python, and also needs network.
 

@@ -31,10 +31,10 @@
       "checksum": "c0479ff484dacd51dc5ba0461b16b9bf"
     },
     "DEVIATIONS.md": {
-      "checksum": "56ab96ee4ce6addf91c55c9a1833fd25"
+      "checksum": "dd542acbdb29dea4f5bd02f011585a45"
     },
     "README.md": {
-      "checksum": "b17e615274479aab07a0262a357bba08"
+      "checksum": "883bf3bc993443d61766c3ac4262f436"
     },
     "_manifest.py": {
       "checksum": "8844f4eb5c303ca669234db388e88331"
@@ -103,16 +103,16 @@
       "checksum": "036cdb642e6aad9d32eaef53e6b13b9a"
     },
     "insomnia/py-xcore-deviations.insomnia_v4.json": {
-      "checksum": "8c437189089c4b27e5b9f0a2b0d523da"
+      "checksum": "598686acfe7e373f63fa23cc92b71f7f"
     },
     "openapi.yaml": {
-      "checksum": "170ea3acf31dfd592b6fe1554ad92c99"
+      "checksum": "ea4b14df7eb6c43d17e778a3fdcd2ed7"
     },
     "postman/py-xcore-deviations.postman_collection.json": {
-      "checksum": "1350e859c1f33b2f5f810ff050c976ce"
+      "checksum": "328c1a3cd4ed3d7240a36100ba9cf770"
     },
     "probes.yaml": {
-      "checksum": "bdf063cadbaff66ba63351393b64abbe"
+      "checksum": "c2f899606b1b5856e48af7247fb32e23"
     },
     "schemas/PROVENANCE.md": {
       "checksum": "5a55b822b5d28b80e27b91c88a0fd7bf"
@@ -134,6 +134,36 @@
     },
     "examples/publish/write-unauthorized-response.json": {
       "checksum": "6beba43f75111faeb2f4f15e3063e515"
+    },
+    "examples/publish/workflow-codelist-create-sdmx-json-2.0.0.json": {
+      "checksum": "60375a80ab2f38833780ba2d4e465566"
+    },
+    "examples/publish/workflow-codelist-partial-sdmx-json-2.0.0.json": {
+      "checksum": "f25b99f922206604bf26250c35567247"
+    },
+    "examples/publish/workflow-codelist-replace-sdmx-json-2.0.0.json": {
+      "checksum": "54ca93197cc4e3c15b68fa3422eba5e7"
+    },
+    "examples/publish/workflow-dataset-append-sdmx-csv-2.0.0.csv": {
+      "checksum": "8b271e01124dd46fa52544ff4b8596d1"
+    },
+    "examples/publish/workflow-dataset-delete-sdmx-csv-2.0.0.csv": {
+      "checksum": "d49a85acc4239d17514bbb270ce4e59b"
+    },
+    "examples/publish/workflow-dataset-replace-sdmx-csv-2.0.0.csv": {
+      "checksum": "0cfcec76d9e355ae0be6049f1753da8c"
+    },
+    "examples/publish/workflow-dataset-structures-sdmx-json-2.0.0.json": {
+      "checksum": "d99bd9b6044116fc19effcd310bdd834"
+    },
+    "workflows.yaml": {
+      "checksum": "29ac40d23f18da65b3afd65b0869f2fa"
+    },
+    "examples/publish/invalid-codelist-without-id-sdmx-ml-3.0.xml": {
+      "checksum": "dd988f2d75d8c0f0d5819dfb94fc6b55"
+    },
+    "insomnia/py-xcore-workflows.insomnia_v5.yaml": {
+      "checksum": "ca3d37335615cb8ebbecb0fb12532f9f"
     }
   }
 }

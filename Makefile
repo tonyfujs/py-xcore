@@ -64,7 +64,8 @@ contract: ## Replay every documented request against the live QA service (needs 
 	uv run --group spec python -m pytest -m "integration and not writes" -v
 
 # Not part of `check` either, and never run by `contract`: it sends writes to QA,
-# in the sandbox agency only, and skips unless XCORE_TOKEN is set in your shell.
+# in the sandbox agency only, and skips unless XCORE_TOKEN (your API key, sent as
+# x-api-key) is set in your shell.
 contract-write: ## Replay the write contract against QA, in the sandbox agency only (needs XCORE_TOKEN)
 	uv run --group spec python -m pytest -m "integration and writes" -v
 
@@ -78,12 +79,14 @@ contract-write: ## Replay the write contract against QA, in the sandbox agency o
 api-docs: ## Browse docs/api/openapi.yaml in Swagger UI (fetches assets once)
 	uv run python scripts/serve_api_docs.py --port $(PORT)
 
-# Regenerates the Insomnia collection from docs/api/probes.yaml and the titles
-# and severities in DEVIATIONS.md. Needs the `spec` group for pyyaml. The
-# generated file is committed, and tests/test_insomnia_collection.py fails if
-# it drifts from this output.
-insomnia: ## Regenerate the Insomnia collection for the deviation register
+# Regenerates both Insomnia collections: the deviation register's, from
+# docs/api/probes.yaml and the titles and severities in DEVIATIONS.md, and the
+# basic workflows', from docs/api/workflows.yaml. Needs the `spec` group for
+# pyyaml. The generated files are committed, and tests/test_insomnia_collection.py
+# and tests/test_insomnia_workflows.py fail if either drifts from this output.
+insomnia: ## Regenerate the Insomnia collections (deviation register, basic workflows)
 	uv run --group spec python scripts/build_insomnia.py
+	uv run --group spec python scripts/build_insomnia_workflows.py
 
 # The same requests and test scripts as a Postman Collection v2.1 file, for
 # whoever uses Postman. Offline; tests/test_postman_collection.py fails if the

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "a2e06844-9267-5d0d-b384-a51eefeacf9c",
     "name": "py-xcore — xcore SDMX deviations",
-    "description": "Probes for every deviation in docs/api/DEVIATIONS.md, written for the xcore\nservice team. Each deviation folder says what is wrong, what SDMX requires and\nwhat to change; each request carries the equivalent curl command.\n\nEvery request has a test asserting what SDMX requires. On today's service the\ntests in folders 1-4 FAIL -- that is the point: a passing test is a fixed\ndeviation. Folders 0 and 5 should pass. Folder 6 lists other problems.\n\nRead requests need no authentication. Write probes -- the folders with setup\nand teardown requests -- need a bearer token: put yours in the `token`\nenvironment variable. Never commit it, and never share an exported environment\nthat holds it. They only ever touch the sandbox agency (the `sandbox`\nvariable).\n\nDo not turn URL encoding back on. Every request disables it on purpose: the\nservice validates path segments before percent-decoding (D-04), so encoding\n`*`, `,` or `[` silently changes what is being tested -- usually to a 200 with\nzero rows.\n\nGenerated from docs/api/probes.yaml. Edits here are lost on the next build;\nchange the manifest instead.\n",
+    "description": "Probes for every deviation in docs/api/DEVIATIONS.md, written for the xcore\nservice team. Each deviation folder says what is wrong, what SDMX requires and\nwhat to change; each request carries the equivalent curl command.\n\nEvery request has a test asserting what SDMX requires. On today's service the\ntests in folders 1-4 FAIL -- that is the point: a passing test is a fixed\ndeviation. Folders 0 and 5 should pass. Folder 6 lists other problems.\n\nRead requests need no authentication. Write probes -- the folders with setup\nand teardown requests -- need your xcore API key, which they send as the\n`x-api-key` header: put it in the `token` environment variable. Never commit\nit, and never share an exported environment that holds it. They only ever touch\nthe sandbox agency (the `sandbox` variable). The D-62 probes send the same key\nas `Authorization: Bearer` on purpose, to show that the service answers that\nscheme with 500.\n\nDo not turn URL encoding back on. Every request disables it on purpose: the\nservice validates path segments before percent-decoding (D-04), so encoding\n`*`, `,` or `[` silently changes what is being tested -- usually to a 200 with\nzero rows.\n\nGenerated from docs/api/probes.yaml. Edits here are lost on the next build;\nchange the manifest instead.\n",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -7942,164 +7942,8 @@
           ]
         },
         {
-          "name": "D-62 — any bearer `Authorization` header makes the service answer `500`, on reads and writes",
-          "description": "Every request with an `Authorization: Bearer …` header that reaches the service is answered `500`, `text/plain`, `Internal Server Error`, on reads and writes alike and whatever the token: the valid one issued by the xcore team, a wrong one, or the bare word `Bearer`. (A bearer `DELETE` is stopped by the gateway first, D-63.) Without the header the same reads return `200` and a write `401`. A valid token fails exactly like a wrong one, so its validity cannot be observed, and no authenticated request has ever succeeded (2026-11-09).\n\nSDMX requires: A resource server that takes bearer tokens \"MUST support\" them in the `Authorization` header (RFC 6750 §2.1). An invalid token is answered `401` with `WWW-Authenticate: Bearer error=\"invalid_token\"`, and a malformed header `400 invalid_request` (RFC 6750 §3.1). A `500` means the server met an unexpected condition (RFC 9110 §15.6.1).\n\nSuggested fix: Answer an unknown token with `401` and a malformed header with `400`, and let a valid token through, on every route. The responses carry `X-Powered-By: Express`, so the `500` comes from the application, not the edge: token handling probably throws (a missing key or setting, say) and the exception reaches Express's error handler. The `CF-RAY` ids in the register identify the requests.\n\nReferences:\n- https://www.rfc-editor.org/rfc/rfc6750#section-2.1\n- https://www.rfc-editor.org/rfc/rfc6750#section-3.1\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.6.1\n\nOnly the deliberately invalid token is sent here, so `make api-probe`\nreproduces this for anyone, without a token. The requests with the valid\ntoken are OBS-AUTH-01, and the writes with a malformed or wrong one\nOBS-AUTH-02; only `make api-probe-writes` sends those.",
-          "item": [
-            {
-              "name": "deviation — a bearer header on a data read is 500",
-              "request": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Authorization",
-                    "value": "Bearer pyxcore-probe-invalid-0000000000000000"
-                  }
-                ],
-                "url": "{{base_url}}/data/dataflow/{{flow}}",
-                "description": "Expected: 500 text/plain \"Internal Server Error\"; without the header this read is 200\n\nSDMX requires (recommended): an invalid token SHOULD be answered 401 invalid_token (RFC 6750 §3.1)\n\ncurl: curl -g -i -H 'Authorization: Bearer pyxcore-probe-invalid-0000000000000000' https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0"
-              },
-              "protocolProfileBehavior": {
-                "disableUrlEncoding": true
-              },
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
-                      "const res = api.response;",
-                      "const hdr = (n) => {",
-                      "  const v = res.headers.get(n);",
-                      "  return v == null ? null : String(v);",
-                      "};",
-                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
-                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
-                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
-                      "const cell = (c) => (c || '').replace(/,$/, '')",
-                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
-                      "const csvRows = () => {",
-                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
-                      "  const head = (lines[0] || '').split(',');",
-                      "  return lines.slice(1).map((line) => {",
-                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
-                      "    const row = {};",
-                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
-                      "    return row;",
-                      "  });",
-                      "};",
-                      "const data = () => (doc() || {}).data || {};",
-                      "const sets = () => data().dataSets || [];",
-                      "const setObs = (s) => Object.keys(s.observations || {}).length",
-                      "  + Object.values(s.series || {})",
-                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
-                      "const obsCount = () => (isCsv()",
-                      "  ? csvRows().length",
-                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
-                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
-                      "  .observation || []).map((c) => c.id);",
-                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
-                      "const at = (o, p) => {",
-                      "  let c = o;",
-                      "  for (const part of p.split('.')) {",
-                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
-                      "    if (m[1]) {",
-                      "      if (c == null || !(m[1] in c)) return undefined;",
-                      "      c = c[m[1]];",
-                      "    }",
-                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
-                      "      if (!Array.isArray(c)) return undefined;",
-                      "      c = c[Number(i)];",
-                      "    }",
-                      "  }",
-                      "  return c;",
-                      "};",
-                      "api.test(\"[D-62 · breaking · recommended] an invalid token SHOULD be answered 401 invalid_token (RFC 6750 §3.1)\", () => { api.expect([401]).to.include(res.code); });"
-                    ]
-                  }
-                }
-              ]
-            },
-            {
-              "name": "deviation — a bearer header on a structure read is 500",
-              "request": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Authorization",
-                    "value": "Bearer pyxcore-probe-invalid-0000000000000000"
-                  }
-                ],
-                "url": "{{base_url}}/structure/dataflow",
-                "description": "Expected: 500 (only the status was recorded, by the live contract test); without the header this read is 200\n\nSDMX requires (recommended): an invalid token SHOULD be answered 401 invalid_token (RFC 6750 §3.1)\n\ncurl: curl -g -i -H 'Authorization: Bearer pyxcore-probe-invalid-0000000000000000' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow"
-              },
-              "protocolProfileBehavior": {
-                "disableUrlEncoding": true
-              },
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
-                      "const res = api.response;",
-                      "const hdr = (n) => {",
-                      "  const v = res.headers.get(n);",
-                      "  return v == null ? null : String(v);",
-                      "};",
-                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
-                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
-                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
-                      "const cell = (c) => (c || '').replace(/,$/, '')",
-                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
-                      "const csvRows = () => {",
-                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
-                      "  const head = (lines[0] || '').split(',');",
-                      "  return lines.slice(1).map((line) => {",
-                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
-                      "    const row = {};",
-                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
-                      "    return row;",
-                      "  });",
-                      "};",
-                      "const data = () => (doc() || {}).data || {};",
-                      "const sets = () => data().dataSets || [];",
-                      "const setObs = (s) => Object.keys(s.observations || {}).length",
-                      "  + Object.values(s.series || {})",
-                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
-                      "const obsCount = () => (isCsv()",
-                      "  ? csvRows().length",
-                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
-                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
-                      "  .observation || []).map((c) => c.id);",
-                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
-                      "const at = (o, p) => {",
-                      "  let c = o;",
-                      "  for (const part of p.split('.')) {",
-                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
-                      "    if (m[1]) {",
-                      "      if (c == null || !(m[1] in c)) return undefined;",
-                      "      c = c[m[1]];",
-                      "    }",
-                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
-                      "      if (!Array.isArray(c)) return undefined;",
-                      "      c = c[Number(i)];",
-                      "    }",
-                      "  }",
-                      "  return c;",
-                      "};",
-                      "api.test(\"[D-62 · breaking · recommended] an invalid token SHOULD be answered 401 invalid_token (RFC 6750 §3.1)\", () => { api.expect([401]).to.include(res.code); });"
-                    ]
-                  }
-                }
-              ]
-            }
-          ]
-        },
-        {
           "name": "D-63 — the gateway WAF blocks `PUT`, `PATCH` and `DELETE` under `/structure` with an HTML `403`",
-          "description": "The Cloudflare WAF in front of the service answers every `PUT`, `PATCH` and `DELETE` under `/structure` itself, with `403` and the same 25 KB HTML page \"Request Blocked by WAF\" as D-55 (2026-11-09). A `DELETE` was blocked whatever the credentials: none, a bare `Bearer`, another scheme, a wrong token or the valid one. Only `POST` reaches the service.\n\nSDMX requires: SDMX-REST v2.0.0 replaces an artefact with `PUT` and deletes one with `DELETE`, both on `/structure/{artefactType}/{agencyID}/{resourceID}/{version}`. A write without credentials is the service's to refuse, with `401`. An HTML page is not an SDMX error.\n\nSuggested fix: For the infrastructure team, as for D-55: exempt `PUT` and `DELETE` under `/disseminate/sdmx/structure/` from the managed WAF rule (the `CF-RAY` ids in the register identify the events), and let the service authenticate them.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/maintenance.md\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2\n\nEvery request here is anonymous and sends the id-less codelist, so\nnothing can be stored even once the gateway lets them through. The\nDELETE was also blocked with a bare `Bearer`, the `Token` scheme, a wrong\ntoken and the valid token (2026-11-09, run 1); only the anonymous one is\nkept, because the credentials made no difference. PATCH is not SDMX-REST\nv2.0.0 surface and is not described in openapi.yaml.",
+          "description": "The Cloudflare WAF in front of the service answers every `PUT`, `PATCH` and `DELETE` under `/structure` itself, with `403` and the same 25 KB HTML page \"Request Blocked by WAF\" as D-55 (2026-11-09). A `DELETE` was blocked whatever the credentials: none, a bare `Bearer`, another scheme, a wrong token or the valid one. Only `POST` reaches the service.\n\nSDMX requires: SDMX-REST v2.0.0 replaces an artefact with `PUT` and deletes one with `DELETE`, both on `/structure/{artefactType}/{agencyID}/{resourceID}/{version}`. A write without credentials is the service's to refuse, with `401`. An HTML page is not an SDMX error.\n\nSuggested fix: For the infrastructure team, as for D-55: exempt `PUT` and `DELETE` under `/disseminate/sdmx/structure/` from the managed WAF rule (the `CF-RAY` ids in the register identify the events), and let the service authenticate them.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/maintenance.md\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2\n\nEvery request here is anonymous and sends the id-less codelist, so\nnothing can be stored even once the gateway lets them through. The\nDELETE was also blocked with a bare `Bearer`, the `Token` scheme, a wrong\ntoken and the valid key sent as a bearer token (2026-11-09, run 1); only\nthe anonymous one is kept, because the credentials made no difference.\nThe API key as `x-api-key` makes none either (2026-11-11: PUT\na58eb2261a874f00-LHR, DELETE a58eb22afc666419-LHR); those two requests\ncarry it. PATCH is not SDMX-REST\nv2.0.0 surface and is not described in openapi.yaml.",
           "item": [
             {
               "name": "deviation — DELETE without a token is blocked by the gateway",
@@ -8334,6 +8178,414 @@
                       "  return c;",
                       "};",
                       "api.test(\"[D-63 · breaking · normative] a write without credentials is refused with 401\", () => { api.expect([401]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "deviation — a PUT with the API key is blocked by the gateway",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{base_url}}/structure/codelist/{{sandbox}}/PROBE_AUTH_ABSENT/1.0.0-draft",
+                "description": "Expected: 403 text/html \"Request Blocked by WAF\", from the gateway, as without the key\n\nSDMX requires (normative): PUT replaces an artefact (SDMX-REST v2.0.0); an id-less body is refused as malformed\n\ncurl: curl -g -i -X PUT -H 'Content-Type: application/json' -H 'x-api-key: ***' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/PROBE_AUTH_ABSENT/1.0.0-draft",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"meta\": {\n    \"schema\": \"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json\",\n    \"id\": \"PROBE_SUBMIT_INVALID\",\n    \"test\": true,\n    \"prepared\": \"2026-11-09T00:00:00Z\",\n    \"contentLanguages\": [\"en\"],\n    \"sender\": {\"id\": \"{{sandbox}}\"}\n  },\n  \"data\": {\n    \"codelists\": [\n      {\n        \"agencyID\": \"{{sandbox}}\"\n      }\n    ]\n  }\n}\n",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "auth": {
+                  "type": "apikey",
+                  "apikey": [
+                    {
+                      "key": "key",
+                      "value": "x-api-key",
+                      "type": "string"
+                    },
+                    {
+                      "key": "value",
+                      "value": "{{token}}",
+                      "type": "string"
+                    },
+                    {
+                      "key": "in",
+                      "value": "header",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[D-63 · breaking · normative] PUT replaces an artefact (SDMX-REST v2.0.0); an id-less body is refused as malformed\", () => { api.expect([400, 404, 422]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "deviation — a DELETE with the API key is blocked by the gateway",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": "{{base_url}}/structure/codelist/{{sandbox}}/PROBE_AUTH_ABSENT/1.0.0-draft",
+                "description": "Expected: 403 text/html \"Request Blocked by WAF\", from the gateway, as without the key\n\nSDMX requires (normative): deleting an artefact that does not exist is 404 (SDMX-REST v2.0.0)\n\ncurl: curl -g -i -X DELETE -H 'x-api-key: ***' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/PROBE_AUTH_ABSENT/1.0.0-draft",
+                "auth": {
+                  "type": "apikey",
+                  "apikey": [
+                    {
+                      "key": "key",
+                      "value": "x-api-key",
+                      "type": "string"
+                    },
+                    {
+                      "key": "value",
+                      "value": "{{token}}",
+                      "type": "string"
+                    },
+                    {
+                      "key": "in",
+                      "value": "header",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[D-63 · breaking · normative] deleting an artefact that does not exist is 404 (SDMX-REST v2.0.0)\", () => { api.expect([404]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "D-65 — a structure submission is read only when labelled `application/json`; under its SDMX media type the body is ignored",
+          "description": "With the API key, a structure submission is read only when it is labelled `application/json`. Labelled with its own SDMX media type — `application/vnd.sdmx.structure+json; version=2.0.0`, or SDMX-ML 3.0's `application/vnd.sdmx.structure+xml; version=3.0.0` — the body is ignored, and the service answers `400 {\"message\":\"Wrong empty message\"}` whatever it holds. The same id-less codelist labelled `application/json` is read and refused with `400 {\"message\":\"id cannot be null\"}` (2026-11-11). A valid codelist labelled with the SDMX-JSON type got the same \"Wrong empty message\".\n\nSDMX requires: SDMX-REST v2.0.0: a client submitting structures \"MUST set the `Content-type` header according to the format of the submitted Artefact(s)\" (doc/maintenance.md), and the SDMX-JSON 2.0.0 format is `application/vnd.sdmx.structure+json;version=2.0.0`. A body in a format the server does not read is refused with `415 Unsupported Media Type` (RFC 9110 §15.5.16), not with a `400` that calls it empty.\n\nSuggested fix: Read the SDMX media types: the responses carry `X-Powered-By: Express`, and Express's JSON parser reads only `application/json` unless told otherwise (`express.json({type: ['application/json', 'application/*+json']})`). Answer a format the service does not read with `415`.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/maintenance.md\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.5.16\n\nBoth requests carry the API key and an id-less codelist that cannot be\nstored, so only `make api-probe-writes` sends them. Control API-AUTH-06\nholds the same body labelled `application/json`, which is read.\nObserved 2026-11-11: a58eb2150df0555f-LHR (SDMX-JSON),\na58eb21aab9eaebb-LHR (application/json), a58eb220cc52ecf8-LHR (SDMX-ML).",
+          "item": [
+            {
+              "name": "deviation — a keyed submit labelled SDMX-JSON is not read",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/vnd.sdmx.structure+json; version=2.0.0"
+                  }
+                ],
+                "url": "{{base_url}}/structure",
+                "description": "Expected: 400 {\"message\":\"Wrong empty message\"}; labelled application/json the same body is refused for its missing id\n\nSDMX requires (normative): a body labelled with its SDMX media type is read, so the id-less codelist is refused for its missing id (SDMX-REST v2.0.0 maintenance)\n\ncurl: curl -g -i -X POST -H 'Content-Type: application/vnd.sdmx.structure+json; version=2.0.0' -H 'x-api-key: ***' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"meta\": {\n    \"schema\": \"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json\",\n    \"id\": \"PROBE_SUBMIT_INVALID\",\n    \"test\": true,\n    \"prepared\": \"2026-11-09T00:00:00Z\",\n    \"contentLanguages\": [\"en\"],\n    \"sender\": {\"id\": \"{{sandbox}}\"}\n  },\n  \"data\": {\n    \"codelists\": [\n      {\n        \"agencyID\": \"{{sandbox}}\"\n      }\n    ]\n  }\n}\n",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "auth": {
+                  "type": "apikey",
+                  "apikey": [
+                    {
+                      "key": "key",
+                      "value": "x-api-key",
+                      "type": "string"
+                    },
+                    {
+                      "key": "value",
+                      "value": "{{token}}",
+                      "type": "string"
+                    },
+                    {
+                      "key": "in",
+                      "value": "header",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[D-65 · breaking · normative] a body labelled with its SDMX media type is read, so the id-less codelist is refused for its missing id (SDMX-REST v2.0.0 maintenance)\", () => { api.expect([400, 422]).to.include(res.code); api.expect(body()).to.match(new RegExp(\"\\\\bid\\\\b\")); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "deviation — the same codelist in SDMX-ML 3.0 is not read",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/vnd.sdmx.structure+xml; version=3.0.0"
+                  }
+                ],
+                "url": "{{base_url}}/structure",
+                "description": "Expected: 400 {\"message\":\"Wrong empty message\"}\n\nSDMX requires (normative): a format the server does not read is refused with 415 (RFC 9110 §15.5.16)\n\ncurl: curl -g -i -X POST -H 'Content-Type: application/vnd.sdmx.structure+xml; version=3.0.0' -H 'x-api-key: ***' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-ml-3.0.xml https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+                "body": {
+                  "mode": "raw",
+                  "raw": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<mes:Structure xmlns:mes=\"http://www.sdmx.org/resources/sdmxml/schemas/v3_0/message\" xmlns:str=\"http://www.sdmx.org/resources/sdmxml/schemas/v3_0/structure\">\n  <mes:Header>\n    <mes:ID>PROBE_SUBMIT_INVALID</mes:ID>\n    <mes:Test>true</mes:Test>\n    <mes:Prepared>2026-11-11T00:00:00Z</mes:Prepared>\n    <mes:Sender id=\"{{sandbox}}\"/>\n  </mes:Header>\n  <mes:Structures>\n    <str:Codelists>\n      <str:Codelist agencyID=\"{{sandbox}}\"/>\n    </str:Codelists>\n  </mes:Structures>\n</mes:Structure>\n",
+                  "options": {
+                    "raw": {
+                      "language": "xml"
+                    }
+                  }
+                },
+                "auth": {
+                  "type": "apikey",
+                  "apikey": [
+                    {
+                      "key": "key",
+                      "value": "x-api-key",
+                      "type": "string"
+                    },
+                    {
+                      "key": "value",
+                      "value": "{{token}}",
+                      "type": "string"
+                    },
+                    {
+                      "key": "in",
+                      "value": "header",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[D-65 · breaking · normative] a format the server does not read is refused with 415 (RFC 9110 §15.5.16)\", () => { api.expect([415]).to.include(res.code); });"
                     ]
                   }
                 }
@@ -9297,7 +9549,7 @@
     },
     {
       "name": "4 — cosmetic · wrong but harmless once known",
-      "description": "23 entries. See docs/api/DEVIATIONS.md.",
+      "description": "24 entries. See docs/api/DEVIATIONS.md.",
       "item": [
         {
           "name": "D-06 — `dimensionAtObservation=AllDimensions` has four undocumented side effects",
@@ -12005,8 +12257,164 @@
           ]
         },
         {
+          "name": "D-62 — an `Authorization: Bearer` header, a scheme the service does not use, is answered `500` instead of `401`, on reads and writes",
+          "description": "The service authenticates with an `x-api-key` header (2026-11-11), not with bearer tokens. Yet every request with an `Authorization: Bearer …` header that reaches it is answered `500`, `text/plain`, `Internal Server Error`, on reads and writes alike and whatever follows the word: the valid key, a wrong one, or nothing (2026-11-09; re-checked on a read 2026-11-11, also with `x-api-key` alongside). (A bearer `DELETE` is stopped by the gateway first, D-63.) Without the header the same reads return `200`; another scheme, `Authorization: Token …`, is refused with `401` (control API-AUTH-02).\n\nSDMX requires: Credentials in a scheme the server does not support are refused with `401` and a challenge naming the schemes it does (RFC 9110 §11.6.1, §15.5.2); a resource that needs no credentials can ignore them. A `500` means the server met an unexpected condition (RFC 9110 §15.6.1).\n\nSuggested fix: Ignore an `Authorization` header the service does not use, or refuse it with `401` and a challenge, on every route. The responses carry `X-Powered-By: Express`, so the `500` comes from the application, not the edge: bearer handling probably throws, and the exception reaches Express's error handler. The `CF-RAY` ids in the register identify the requests.\n\nReferences:\n- https://www.rfc-editor.org/rfc/rfc9110#section-11.6.1\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.6.1\n\nOnly the deliberately invalid token is sent here, so `make api-probe`\nreproduces this for anyone, without a token. The requests with the valid\nkey sent as a bearer token are OBS-AUTH-01, and the writes with a\nmalformed or wrong one OBS-AUTH-02; only `make api-probe-writes` sends\nthose. Control API-AUTH-06 sends the key the way the service reads it,\nas `x-api-key`.",
+          "item": [
+            {
+              "name": "deviation — a bearer header on a data read is 500",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer pyxcore-probe-invalid-0000000000000000"
+                  }
+                ],
+                "url": "{{base_url}}/data/dataflow/{{flow}}",
+                "description": "Expected: 500 text/plain \"Internal Server Error\"; without the header this read is 200\n\nSDMX requires (recommended): a credential in a scheme the service does not use is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)\n\ncurl: curl -g -i -H 'Authorization: Bearer pyxcore-probe-invalid-0000000000000000' https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[D-62 · cosmetic · recommended] a credential in a scheme the service does not use is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)\", () => { api.expect([200, 401]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "deviation — a bearer header on a structure read is 500",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer pyxcore-probe-invalid-0000000000000000"
+                  }
+                ],
+                "url": "{{base_url}}/structure/dataflow",
+                "description": "Expected: 500 (only the status was recorded, by the live contract test); without the header this read is 200\n\nSDMX requires (recommended): a credential in a scheme the service does not use is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)\n\ncurl: curl -g -i -H 'Authorization: Bearer pyxcore-probe-invalid-0000000000000000' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[D-62 · cosmetic · recommended] a credential in a scheme the service does not use is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)\", () => { api.expect([200, 401]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
           "name": "D-64 — the `401` for an unauthenticated write carries no `WWW-Authenticate` challenge",
-          "description": "An anonymous `POST /structure` is refused with `401` and `{\"message\":\"Unauthorized\"}`, but without a `WWW-Authenticate` header, so the response does not say which scheme to use. Credentials in another scheme (`Authorization: Token …`) get the same response.\n\nSDMX requires: \"The server generating a 401 response MUST send a WWW-Authenticate header field containing at least one challenge applicable to the target resource\" (RFC 9110 §15.5.2). For bearer tokens the challenge is `Bearer realm=\"…\"` (RFC 6750 §3).\n\nSuggested fix: Send `WWW-Authenticate: Bearer realm=\"xcore\"` with every `401`, adding `error=\"invalid_token\"` when a token was presented (see D-62).\n\nReferences:\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2\n- https://www.rfc-editor.org/rfc/rfc6750#section-3",
+          "description": "An anonymous `POST /structure` is refused with `401` and `{\"message\":\"Unauthorized\"}`, but without a `WWW-Authenticate` header, so the response does not say which scheme to use. Credentials in another scheme (`Authorization: Token …`) get the same response.\n\nSDMX requires: \"The server generating a 401 response MUST send a WWW-Authenticate header field containing at least one challenge applicable to the target resource\" (RFC 9110 §15.5.2). No scheme is registered for API keys, so the challenge names the service's own, e.g. `ApiKey header=\"x-api-key\"`.\n\nSuggested fix: Send a challenge with every `401`, e.g. `WWW-Authenticate: ApiKey realm=\"xcore\", header=\"x-api-key\"`, and document the scheme.\n\nReferences:\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2",
           "item": [
             {
               "name": "deviation — a write without a token gets 401 with no challenge",
@@ -14188,16 +14596,304 @@
               ]
             },
             {
-              "name": "control — nothing exists under the sandbox",
+              "name": "control — no probe has stored the codelist the write probes target",
               "request": {
                 "method": "GET",
                 "header": [],
-                "url": "{{base_url}}/structure/codelist/{{sandbox}}/*/*",
-                "description": "Expected: 404 — no write has stored anything under the sandbox agency\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/*/*'"
+                "url": "{{base_url}}/structure/codelist/{{sandbox}}/PROBE_AUTH_ABSENT/*",
+                "description": "Expected: 404 — the absent codelist the D-63 probes PUT and DELETE still does not exist\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/PYXCORE_TEST/PROBE_AUTH_ABSENT/*'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
               }
+            }
+          ]
+        },
+        {
+          "name": "API-AUTH-06 — The x-api-key header authenticates, and a submit labelled application/json is read",
+          "description": "The x-api-key header authenticates, and a submit labelled application/json is read",
+          "item": [
+            {
+              "name": "control — a read with the API key is unchanged",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{flow}}",
+                "description": "Expected: 200 with 97 observations, as without the key\n\nSDMX requires (recommended): a credential does not change what a read returns\n\ncurl: curl -g -i -H 'x-api-key: ***' https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0",
+                "auth": {
+                  "type": "apikey",
+                  "apikey": [
+                    {
+                      "key": "key",
+                      "value": "x-api-key",
+                      "type": "string"
+                    },
+                    {
+                      "key": "value",
+                      "value": "{{token}}",
+                      "type": "string"
+                    },
+                    {
+                      "key": "in",
+                      "value": "header",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] a credential does not change what a read returns\", () => { api.expect([200]).to.include(res.code); api.expect(obsCount()).to.equal(97); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "control — a keyed submit labelled application/json is read and refused as malformed",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{base_url}}/structure",
+                "description": "Expected: 400 {\"message\":\"id cannot be null\"}: read, and refused for the missing id\n\nSDMX requires (normative): an authenticated submit with an invalid body is refused as malformed\n\ncurl: curl -g -i -X POST -H 'Content-Type: application/json' -H 'x-api-key: ***' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"meta\": {\n    \"schema\": \"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json\",\n    \"id\": \"PROBE_SUBMIT_INVALID\",\n    \"test\": true,\n    \"prepared\": \"2026-11-09T00:00:00Z\",\n    \"contentLanguages\": [\"en\"],\n    \"sender\": {\"id\": \"{{sandbox}}\"}\n  },\n  \"data\": {\n    \"codelists\": [\n      {\n        \"agencyID\": \"{{sandbox}}\"\n      }\n    ]\n  }\n}\n",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "auth": {
+                  "type": "apikey",
+                  "apikey": [
+                    {
+                      "key": "key",
+                      "value": "x-api-key",
+                      "type": "string"
+                    },
+                    {
+                      "key": "value",
+                      "value": "{{token}}",
+                      "type": "string"
+                    },
+                    {
+                      "key": "in",
+                      "value": "header",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] an authenticated submit with an invalid body is refused as malformed\", () => { api.expect([400, 422]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "control — a wrong API key on a write is 401",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "pyxcore-probe-invalid-0000000000000000"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/vnd.sdmx.structure+json; version=2.0.0"
+                  }
+                ],
+                "url": "{{base_url}}/structure",
+                "description": "Expected: 401 {\"message\":\"Unauthorized\"}, with no WWW-Authenticate (D-64)\n\nSDMX requires (normative): an invalid credential is refused with 401 (RFC 9110 §15.5.2)\n\ncurl: curl -g -i -X POST -H 'x-api-key: pyxcore-probe-invalid-0000000000000000' -H 'Content-Type: application/vnd.sdmx.structure+json; version=2.0.0' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"meta\": {\n    \"schema\": \"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json\",\n    \"id\": \"PROBE_SUBMIT_INVALID\",\n    \"test\": true,\n    \"prepared\": \"2026-11-09T00:00:00Z\",\n    \"contentLanguages\": [\"en\"],\n    \"sender\": {\"id\": \"{{sandbox}}\"}\n  },\n  \"data\": {\n    \"codelists\": [\n      {\n        \"agencyID\": \"{{sandbox}}\"\n      }\n    ]\n  }\n}\n",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] an invalid credential is refused with 401 (RFC 9110 §15.5.2)\", () => { api.expect([401]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
             }
           ]
         }
@@ -14382,8 +15078,8 @@
           ]
         },
         {
-          "name": "OBS-AUTH-01 — With a valid token every request fails (D-62)",
-          "description": "With the valid token issued by the xcore team, a data read, a structure read and a submit all answer `500`, `text/plain`, `Internal Server Error` (2026-11-09), exactly as with a wrong token (D-62). Without the token the reads return `200` and the submit `401`. No authenticated request has ever succeeded, so whether the token is valid cannot be observed.\n\nSuggested fix: See D-62.",
+          "name": "OBS-AUTH-01 — The valid key sent as a bearer token fails every request (D-62)",
+          "description": "Sent as `Authorization: Bearer`, the valid key issued by the xcore team turns a data read, a structure read and a submit into `500`, `text/plain`, `Internal Server Error` (2026-11-09), exactly as a wrong token does (D-62). Without the header the reads return `200` and the submit `401`. The service reads the key from `x-api-key` (control API-AUTH-06): bearer is not its scheme.\n\nSuggested fix: See D-62.",
           "item": [
             {
               "name": "deviation — a data read with the valid token is 500",
@@ -14643,7 +15339,7 @@
         },
         {
           "name": "OBS-AUTH-02 — A malformed or wrong bearer token on a write is 500, not 401 (D-62)",
-          "description": "`POST /structure` with `Authorization: Bearer` and no token, or with a wrong token, answers `500`, `text/plain`, `Internal Server Error` (2026-11-09): the first should be `400 invalid_request` or `401`, the second `401 invalid_token` with a challenge (D-62). Neither needs the token, but both are writes, so only `make api-probe-writes` sends them.\n\nSuggested fix: See D-62.",
+          "description": "`POST /structure` with `Authorization: Bearer` and no token, or with a wrong token, answers `500`, `text/plain`, `Internal Server Error` (2026-11-09). Bearer is a scheme the service does not use, so both should be refused with `401` and a challenge (D-62). Neither needs the token, but both are writes, so only `make api-probe-writes` sends them.\n\nSuggested fix: See D-62.",
           "item": [
             {
               "name": "deviation — \"Bearer\" with no token is 500",
@@ -14660,7 +15356,7 @@
                   }
                 ],
                 "url": "{{base_url}}/structure",
-                "description": "Expected: 500 text/plain \"Internal Server Error\"\n\nSDMX requires (normative): a malformed bearer header is 400 invalid_request or 401 (RFC 6750 §3.1)\n\ncurl: curl -g -i -X POST -H 'Authorization: Bearer' -H 'Content-Type: application/vnd.sdmx.structure+json; version=2.0.0' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+                "description": "Expected: 500 text/plain \"Internal Server Error\"\n\nSDMX requires (normative): credentials in a scheme the service does not use are refused with 401 (RFC 9110 §11.6.1)\n\ncurl: curl -g -i -X POST -H 'Authorization: Bearer' -H 'Content-Type: application/vnd.sdmx.structure+json; version=2.0.0' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"meta\": {\n    \"schema\": \"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json\",\n    \"id\": \"PROBE_SUBMIT_INVALID\",\n    \"test\": true,\n    \"prepared\": \"2026-11-09T00:00:00Z\",\n    \"contentLanguages\": [\"en\"],\n    \"sender\": {\"id\": \"{{sandbox}}\"}\n  },\n  \"data\": {\n    \"codelists\": [\n      {\n        \"agencyID\": \"{{sandbox}}\"\n      }\n    ]\n  }\n}\n",
@@ -14727,7 +15423,7 @@
                       "  }",
                       "  return c;",
                       "};",
-                      "api.test(\"[OBS-AUTH-02 · normative] a malformed bearer header is 400 invalid_request or 401 (RFC 6750 §3.1)\", () => { api.expect([400, 401]).to.include(res.code); });"
+                      "api.test(\"[OBS-AUTH-02 · normative] credentials in a scheme the service does not use are refused with 401 (RFC 9110 §11.6.1)\", () => { api.expect([400, 401]).to.include(res.code); });"
                     ]
                   }
                 }
@@ -14748,7 +15444,7 @@
                   }
                 ],
                 "url": "{{base_url}}/structure",
-                "description": "Expected: 500 text/plain \"Internal Server Error\"\n\nSDMX requires (normative): an invalid token is 401 invalid_token (RFC 6750 §3.1)\n\ncurl: curl -g -i -X POST -H 'Authorization: Bearer pyxcore-probe-invalid-0000000000000000' -H 'Content-Type: application/vnd.sdmx.structure+json; version=2.0.0' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+                "description": "Expected: 500 text/plain \"Internal Server Error\"\n\nSDMX requires (normative): credentials in a scheme the service does not use are refused with 401 and a challenge (RFC 9110 §11.6.1, §15.5.2)\n\ncurl: curl -g -i -X POST -H 'Authorization: Bearer pyxcore-probe-invalid-0000000000000000' -H 'Content-Type: application/vnd.sdmx.structure+json; version=2.0.0' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"meta\": {\n    \"schema\": \"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json\",\n    \"id\": \"PROBE_SUBMIT_INVALID\",\n    \"test\": true,\n    \"prepared\": \"2026-11-09T00:00:00Z\",\n    \"contentLanguages\": [\"en\"],\n    \"sender\": {\"id\": \"{{sandbox}}\"}\n  },\n  \"data\": {\n    \"codelists\": [\n      {\n        \"agencyID\": \"{{sandbox}}\"\n      }\n    ]\n  }\n}\n",
@@ -14815,7 +15511,7 @@
                       "  }",
                       "  return c;",
                       "};",
-                      "api.test(\"[OBS-AUTH-02 · normative] an invalid token is 401 invalid_token (RFC 6750 §3.1)\", () => { api.expect([401]).to.include(res.code); api.expect(hdr(\"WWW-Authenticate\")).to.not.equal(null); });"
+                      "api.test(\"[OBS-AUTH-02 · normative] credentials in a scheme the service does not use are refused with 401 and a challenge (RFC 9110 §11.6.1, §15.5.2)\", () => { api.expect([401]).to.include(res.code); api.expect(hdr(\"WWW-Authenticate\")).to.not.equal(null); });"
                     ]
                   }
                 }

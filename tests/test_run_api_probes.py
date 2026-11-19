@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from _probe_manifest import AUTH_DISPLAY, SKIPPED, Response, curl_argv, curl_display
+from _probe_manifest import AUTH_DISPLAYS, SKIPPED, Response, curl_argv, curl_display
 from _sandbox import SandboxViolationError
 from run_api_probes import (
     BUDGET,
@@ -214,6 +214,13 @@ class TestFetcherCredential:
     ) -> None:
         fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, publish_dir=publish_dir)
         fetcher.capture(_setup_request())
+        assert fetcher.header_files == [f"x-api-key: {CREDENTIAL}\n"]
+
+    def test_capture_keeps_the_bearer_scheme_for_the_d62_evidence(
+        self, publish_dir: Path
+    ) -> None:
+        fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, publish_dir=publish_dir)
+        fetcher.capture({**_setup_request(), "auth": "bearer"})
         assert fetcher.header_files == [f"Authorization: Bearer {CREDENTIAL}\n"]
 
     def test_capture_sends_the_expanded_body(self, publish_dir: Path) -> None:
@@ -224,7 +231,7 @@ class TestFetcherCredential:
     def test_capture_records_the_redacted_command(self, publish_dir: Path) -> None:
         fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, publish_dir=publish_dir)
         captured = fetcher.capture(_setup_request())
-        assert AUTH_DISPLAY in captured.curl
+        assert AUTH_DISPLAYS["api_key"] in captured.curl
 
 
 READ: dict[str, Any] = {"name": "read", "path": "/structure/dataflow/{flow}"}
@@ -240,7 +247,7 @@ class TestFetcherCache:
     def test_an_authenticated_read_never_hits_the_anonymous_entry(self) -> None:
         fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL)
         fetcher.capture(READ)
-        fetcher.capture({**READ, "auth": "bearer"})
+        fetcher.capture({**READ, "auth": "api_key"})
         assert len(fetcher.sent_requests) == 2
 
     def test_a_write_is_never_cached(self, publish_dir: Path) -> None:
@@ -272,7 +279,7 @@ class TestFetcherWriteEpoch:
     def test_capture_still_caches_a_read_without_a_write_between(self) -> None:
         fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL)
         fetcher.capture(READ)
-        fetcher.capture({**READ, "auth": "bearer"})
+        fetcher.capture({**READ, "auth": "api_key"})
         fetcher.capture(READ)
         assert fetcher.methods_sent == ["GET", "GET"]
 
@@ -280,7 +287,7 @@ class TestFetcherWriteEpoch:
         fetcher = FakeFetcher(ENVIRONMENT, token=CREDENTIAL, publish_dir=publish_dir)
         fetcher.capture(READ)
         fetcher.capture(READ)
-        fetcher.capture({**READ, "auth": "bearer"})
+        fetcher.capture({**READ, "auth": "api_key"})
         fetcher.capture(_setup_request())
         assert len(fetcher.captures) == 3
 
@@ -307,7 +314,7 @@ class TestFetcherSandbox:
             "name": "escape",
             "path": "/structure/dataflow/{flow}",
             "method": "DELETE",
-            "auth": "bearer",
+            "auth": "api_key",
         }
         with pytest.raises(SandboxViolationError, match="TN1"):
             fetcher.capture(request)

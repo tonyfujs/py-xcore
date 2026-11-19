@@ -9,13 +9,14 @@ endpoint. This directory is that documentation, reconstructed by probing.
 | [`openapi.yaml`](./openapi.yaml) | OpenAPI 3.1 description of what the service **actually does** |
 | [`DEVIATIONS.md`](./DEVIATIONS.md) | Numbered deviations from SDMX 3.0, with evidence and severity |
 | [`examples/`](./examples/) | Response payloads captured verbatim from the live service |
-| [`examples/publish/`](./examples/publish/) | Request bodies the write probes send, and write-side responses captured verbatim (`*-response.*`) |
+| [`examples/publish/`](./examples/publish/) | Request bodies the write probes and workflows send (`workflow-*` for the latter; the generated collections hold them, so these files are not for importing into Insomnia), and write-side responses captured verbatim (`*-response.*`) |
 | [`schemas/`](./schemas/) | Vendored normative SDMX-JSON **2.0.0** schemas — the baseline |
 | `index.qmd`, `deviations.qmd`, `_quarto.yml` | The published site — see *Published documentation* |
 | `_profile.py`, `_render.py` | What the published pages are built from |
 | `_sri.py`, `cdn.json` | The pinned Swagger UI build and its integrity digests |
 | [`probes.yaml`](./probes.yaml) | Every probe request, what it shows today and what SDMX requires — the source of the collections and of `make api-probe` |
-| [`insomnia/`](./insomnia/), [`postman/`](./postman/) | Generated request collections, one test per request (`make insomnia`, `make postman`) |
+| [`workflows.yaml`](./workflows.yaml) | Five basic workflows (list dataflows, a dataflow with its references, its data, a codelist update, a dataset update) and what a working service returns at each step, plus one environment per xcore instance (DEV, QA, PROD) — the source of the workflows collection |
+| [`insomnia/`](./insomnia/), [`postman/`](./postman/) | Generated request collections, one test per request (`make insomnia`, `make postman`): the deviation register's (Insomnia v4 JSON), and in `insomnia/` also the basic workflows' (Insomnia v5 YAML, what Insomnia 13 exports) |
 | `manifest.json`, `requirements.txt`, `.python-version` | Posit Connect deployment config |
 
 ## Start here
@@ -117,7 +118,7 @@ body and keeps the headers.
 POST, PUT and DELETE get an Execute button, and every page's banner says that
 the page changes data. QA's CORS preflight allows them (verified 2026-11-06).
 But the browser has none of the sandbox guard, so set this only on a QA content
-item whose readers hold write tokens. The token typed into Authorize is never
+item whose readers hold write keys. The API key typed into Authorize is never
 persisted. Every write's example targets the sandbox agency `PYXCORE_TEST`, so
 an untouched Execute never aims at real data (`TestTryItOut` checks it).
 
@@ -186,8 +187,10 @@ documented because the service answers the path. Three work:
 
 **Structure maintenance** was probed on 2026-11-09: `POST /structure`,
 and `PUT` and `DELETE` on an artefact, are documented with exactly the responses
-observed. None has succeeded: any bearer token makes the service answer `500`
-(`D-62`), and the gateway blocks `PUT` and `DELETE` (`D-63`). What was not
+observed. None has succeeded. Writes authenticate with an `x-api-key` header
+(2026-11-11); with it a create reaches the service, but its body was not read.
+A bearer token makes the service answer `500` (`D-62`), and the gateway blocked
+`PUT` and `DELETE` when last checked (`D-63`). What was not
 exercised is not documented — see "Unverified surface" in `DEVIATIONS.md`.
 
 ## How schema depth was chosen
@@ -230,7 +233,7 @@ types, and no benefit to a client that consumes nine artefact types.
 make openapi     # openapi-spec-validator + oas_lint.py, offline
 make test        # includes example-vs-schema conformance, offline
 make contract    # replays every documented request against the live QA service
-make insomnia    # regenerates insomnia/ from probes.yaml + DEVIATIONS.md, offline
+make insomnia    # regenerates insomnia/ from probes.yaml + DEVIATIONS.md and workflows.yaml, offline
 ```
 
 `make openapi` is wired into `make check`, so CI covers it. `make contract` is

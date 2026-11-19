@@ -1,0 +1,94 @@
+{
+  "meta": {
+    "schema": "https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json",
+    "id": "WORKFLOW_DATASET_STRUCTURES",
+    "test": true,
+    "prepared": "2026-11-10T00:00:00Z",
+    "contentLanguages": ["en"],
+    "sender": {"id": "{sandbox}"}
+  },
+  "data": {
+    "dataStructures": [
+      {
+        "id": "DSD_WF",
+        "agencyID": "{sandbox}",
+        "version": "1.0.0-draft",
+        "name": "py-xcore workflow: the DSD of the dataset workflow 5 updates",
+        "names": {"en": "py-xcore workflow: the DSD of the dataset workflow 5 updates"},
+        "dataStructureComponents": {
+          "dimensionList": {
+            "id": "DimensionDescriptor",
+            "dimensions": [
+              {
+                "id": "REF_AREA",
+                "position": 0,
+                "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept={sandbox}:CS_WF(1.0.0-draft).REF_AREA",
+                "localRepresentation": {
+                  "enumeration": "urn:sdmx:org.sdmx.infomodel.codelist.Codelist={sandbox}:CL_WF_AREA(1.0.0-draft)"
+                }
+              }
+            ],
+            "timeDimension": {
+              "id": "TIME_PERIOD",
+              "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept={sandbox}:CS_WF(1.0.0-draft).TIME_PERIOD",
+              "localRepresentation": {
+                "format": {"dataType": "ObservationalTimePeriod"}
+              }
+            }
+          },
+          "measureList": {
+            "id": "MeasureDescriptor",
+            "measures": [
+              {
+                "id": "OBS_VALUE",
+                "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept={sandbox}:CS_WF(1.0.0-draft).OBS_VALUE",
+                "localRepresentation": {
+                  "format": {"dataType": "Decimal"}
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "dataflows": [
+      {
+        "id": "DF_WF",
+        "agencyID": "{sandbox}",
+        "version": "1.0.0-draft",
+        "name": "py-xcore workflow: the dataset workflow 5 updates",
+        "names": {"en": "py-xcore workflow: the dataset workflow 5 updates"},
+        "structure": "urn:sdmx:org.sdmx.infomodel.datastructure.DataStructure={sandbox}:DSD_WF(1.0.0-draft)"
+      }
+    ],
+    "codelists": [
+      {
+        "id": "CL_WF_AREA",
+        "agencyID": "{sandbox}",
+        "version": "1.0.0-draft",
+        "name": "py-xcore workflow: reference areas",
+        "names": {"en": "py-xcore workflow: reference areas"},
+        "isPartial": false,
+        "codes": [
+          {"id": "X", "name": "Area X", "names": {"en": "Area X"}},
+          {"id": "Y", "name": "Area Y", "names": {"en": "Area Y"}}
+        ]
+      }
+    ],
+    "conceptSchemes": [
+      {
+        "id": "CS_WF",
+        "agencyID": "{sandbox}",
+        "version": "1.0.0-draft",
+        "name": "py-xcore workflow: concepts",
+        "names": {"en": "py-xcore workflow: concepts"},
+        "isPartial": false,
+        "concepts": [
+          {"id": "REF_AREA", "name": "Reference area", "names": {"en": "Reference area"}},
+          {"id": "TIME_PERIOD", "name": "Time period", "names": {"en": "Time period"}},
+          {"id": "OBS_VALUE", "name": "Observation value", "names": {"en": "Observation value"}}
+        ]
+      }
+    ]
+  }
+}

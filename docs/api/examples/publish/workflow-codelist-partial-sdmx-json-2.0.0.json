@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "schema": "https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json",
+    "id": "WORKFLOW_CODELIST_PARTIAL",
+    "test": true,
+    "prepared": "2026-11-10T00:00:00Z",
+    "contentLanguages": ["en"],
+    "sender": {"id": "{sandbox}"}
+  },
+  "data": {
+    "codelists": [
+      {
+        "id": "WF_CODELIST",
+        "agencyID": "{sandbox}",
+        "version": "1.0.0-draft",
+        "name": "py-xcore workflow: the codelist workflow 4 updates",
+        "names": {"en": "py-xcore workflow: the codelist workflow 4 updates"},
+        "isPartial": true,
+        "codes": [
+          {"id": "D", "name": "Delta", "names": {"en": "Delta"}}
+        ]
+      }
+    ]
+  }
+}

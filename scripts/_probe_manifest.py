@@ -64,11 +64,23 @@ BLOCK_META: Final[frozenset[str]] = frozenset({"basis", "rule"})
 #: agency (scripts/_sandbox.py refuses anything else).
 METHODS: Final[frozenset[str]] = frozenset({"GET", "HEAD", "OPTIONS"}) | WRITE_METHODS
 
-#: How a bearer header appears in every command the tools print or commit.
-AUTH_DISPLAY: Final[str] = "Authorization: Bearer ***"
+#: The header xcore reads its API key from. The service documents it nowhere,
+#: and its ``401`` names no scheme (D-64); the user established it (2026-11-11).
+API_KEY_HEADER: Final[str] = "x-api-key"
+
+#: How each ``auth`` mode's header appears in every command the tools print or
+#: commit. ``api_key`` is how xcore authenticates. ``bearer`` is a scheme it
+#: does not use, kept for the probes showing that it crashes a request (D-62).
+AUTH_DISPLAYS: Final[dict[str, str]] = {
+    "api_key": f"{API_KEY_HEADER}: ***",
+    "bearer": "Authorization: Bearer ***",
+}
 
 #: Values a request's ``auth`` key may take.
-AUTH_MODES: Final[frozenset[str]] = frozenset({"bearer"})
+AUTH_MODES: Final[frozenset[str]] = frozenset(AUTH_DISPLAYS)
+
+#: Headers that carry a credential when written out literally in a request.
+CREDENTIAL_HEADERS: Final[frozenset[str]] = frozenset({"authorization", API_KEY_HEADER})
 
 #: The verdict of a probe or group that needs a token, on a run without one.
 SKIPPED: Final[str] = "skipped (needs token)"
@@ -198,19 +210,39 @@ def is_write(request: dict[str, Any]) -> bool:
     return str(request.get("method", "GET")).upper() in WRITE_METHODS
 
 
-def carries_authorization(request: dict[str, Any]) -> bool:
-    """Whether a request sends an ``Authorization`` header of any kind.
+def carries_credentials(request: dict[str, Any]) -> bool:
+    """Whether a request sends a credential of any kind.
 
     Args:
         request: A manifest request entry.
 
     Returns:
-        ``True`` for ``auth: bearer`` and for a literal ``Authorization``
-        header (a deliberately bad credential in an auth probe).
+        ``True`` for any ``auth`` mode, and for a literal ``Authorization`` or
+        ``x-api-key`` header (a deliberately bad credential in an auth probe).
     """
     return request.get("auth") is not None or any(
-        name.lower() == "authorization" for name in request_headers(request)
+        name.lower() in CREDENTIAL_HEADERS for name in request_headers(request)
     )
+
+
+def credential_header(mode: str, token: str) -> str:
+    """Return the header line that sends the user's token in an ``auth`` mode.
+
+    Args:
+        mode: One of :data:`AUTH_MODES`.
+        token: The user's token, from ``XCORE_TOKEN``.
+
+    Returns:
+        The header, as ``name: value``.
+
+    Raises:
+        ValueError: If ``mode`` is not one of :data:`AUTH_MODES`.
+    """
+    if mode == "api_key":
+        return f"{API_KEY_HEADER}: {token}"
+    if mode == "bearer":
+        return f"Authorization: Bearer {token}"
+    raise ValueError(f"unknown auth {mode!r}; expected one of {sorted(AUTH_MODES)}")
 
 
 def needs_token(request: dict[str, Any]) -> bool:
@@ -220,10 +252,11 @@ def needs_token(request: dict[str, Any]) -> bool:
         request: A manifest request entry.
 
     Returns:
-        ``True`` for every write and every ``auth: bearer`` request. A literal
-        bad credential needs no token, so it can run on a read-only pass.
+        ``True`` for every write and every request with an ``auth`` mode. A
+        literal bad credential needs no token, so it can run on a read-only
+        pass.
     """
-    return is_write(request) or request.get("auth") == "bearer"
+    return is_write(request) or request.get("auth") in AUTH_MODES
 
 
 def is_cacheable(request: dict[str, Any]) -> bool:
@@ -234,10 +267,10 @@ def is_cacheable(request: dict[str, Any]) -> bool:
 
     Returns:
         ``False`` for writes, which change state, and for any request carrying
-        ``Authorization``: answered from the anonymous request's cache entry,
-        "does a token change reads?" would be answered without being asked.
+        a credential: answered from the anonymous request's cache entry, "does
+        a credential change reads?" would be answered without being asked.
     """
-    return not is_write(request) and not carries_authorization(request)
+    return not is_write(request) and not carries_credentials(request)
 
 
 def group_requests(group: dict[str, Any]) -> list[dict[str, Any]]:
@@ -328,23 +361,24 @@ def curl_argv(
     request: dict[str, Any],
     environment: dict[str, str],
     *,
-    auth_header: str = AUTH_DISPLAY,
+    auth_header: str | None = None,
     body_path: str | None = None,
 ) -> list[str]:
     """Build the minimal curl command that reproduces a request.
 
     ``-g`` stops curl reading ``[`` and ``]`` in ``c[...]`` as a glob range;
     ``-i`` shows the status line and headers, which carry half the evidence.
-    The defaults build the command as printed and committed: the bearer header
-    redacted, and the body read from its committed file. The runner passes the
-    real header file and the expanded body file to build the command it sends,
-    so the two differ only in those two arguments.
+    The defaults build the command as printed and committed: the credential
+    header redacted, and the body read from its committed file. The runner
+    passes the real header file and the expanded body file to build the command
+    it sends, so the two differ only in those two arguments.
 
     Args:
         request: A manifest request entry.
         environment: The manifest's environment block.
-        auth_header: The ``-H`` argument for ``auth: bearer``: the redacted
-            header, or ``@file`` naming a file that holds the real one.
+        auth_header: The ``-H`` argument for a request with an ``auth`` mode:
+            ``@file`` naming a file that holds the real header. When omitted,
+            the mode's redacted header from :data:`AUTH_DISPLAYS`.
         body_path: The file to send as the body; the committed file when
             omitted.
 
@@ -370,8 +404,9 @@ def curl_argv(
         argv += ["-X", method]
     for name, value in request_headers(request).items():
         argv += ["-H", f"{name}: {value}"]
-    if request.get("auth") == "bearer":
-        argv += ["-H", auth_header]
+    auth = request.get("auth")
+    if auth in AUTH_DISPLAYS:
+        argv += ["-H", auth_header or AUTH_DISPLAYS[auth]]
     if request.get("body") is not None:
         argv += ["--data-binary", f"@{body_path or display_body_path(request)}"]
     argv.append(build_url(request, environment))
@@ -981,6 +1016,44 @@ def _write_problems(
     except ValueError as error:  # SandboxViolationError included
         return [f"{where}: {error}"]
     return []
+
+
+def sandbox_problems(manifest: dict[str, Any]) -> list[str]:
+    """Describe what is wrong with a manifest's sandbox agency.
+
+    Args:
+        manifest: A parsed manifest with an ``environment`` block: probes.yaml,
+            or docs/api/workflows.yaml.
+
+    Returns:
+        Human-readable problems; empty when the sandbox may be written to.
+    """
+    return _sandbox_problems(manifest)
+
+
+def request_problems(
+    where: str, entry: dict[str, Any], environment: dict[str, str], root: Path
+) -> list[str]:
+    """Describe every safety rule one request breaks, before it is sent.
+
+    The rules are the ones :func:`manifest_problems` applies to a probe's
+    request: a known method in upper case, a body only on a write and always
+    with a ``Content-Type``, a known ``auth`` value, and the sandbox guard on
+    every write, with its path and body expanded exactly as they will be sent.
+
+    Args:
+        where: A label for messages, e.g. ``WF-4 / create the codelist``.
+        entry: A request entry with ``path`` and optional ``method``, ``body``,
+            ``auth`` and ``headers``.
+        environment: The manifest's environment block.
+        root: The folder body files live in.
+
+    Returns:
+        Human-readable problems; empty when the request is safe to send.
+    """
+    problems = _method_problems(where, str(entry.get("method", "GET")), entry)
+    problems += _auth_problems(where, entry)
+    return problems + _write_problems(where, entry, environment, root)
 
 
 def _entry_problems(
