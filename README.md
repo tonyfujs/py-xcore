@@ -60,12 +60,14 @@ with XcoreClient(
     api_key=os.environ["XCORE_TOKEN"],
 ) as client:
     client.submit_structures([areas])  # POST /structure
-    client.replace_structure(areas)  # PUT; blocked by the gateway today (D-63)
+    client.replace_structure(areas)  # by POST on xcore (D-63)
     client.delete_structure("codelist", "MY_SANDBOX", "CL_AREA", "1.0.0-draft")
 ```
 
-On today's service, replace and delete raise `ServiceForbiddenError`: the gateway
-in front of xcore refuses `PUT` and `DELETE` whatever the credentials (`D-63`).
+The gateway in front of xcore refuses `PUT` and `DELETE` whatever the
+credentials (`D-63`). `replace_structure` works around it: it checks that the
+artefact exists, then submits it by `POST`, which xcore treats as a replacement.
+`delete_structure` raises `ServiceForbiddenError` until the gateway is fixed.
 See [Maintaining structures](https://wb-decis.github.io/py-xcore/user-guide/maintaining-structures.html).
 
 Dataset writes are not available yet. xcore is not yet configured to load or

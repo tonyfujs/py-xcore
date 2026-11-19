@@ -23,9 +23,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from pysdmx.model import Codelist
 
 from py_xcore.client import XcoreClient
-from py_xcore.errors import ServiceForbiddenError, ServiceUnauthorizedError
+from py_xcore.errors import (
+    ServiceForbiddenError,
+    ServiceNotFoundError,
+    ServiceUnauthorizedError,
+)
 from tests.fixtures.fxtr_live_writes import EVIDENCE_DIR, SANDBOX, guarded_client
 from tests.fixtures.fxtr_openapi import QA_BASE_URL
 from tests.fixtures.fxtr_structures import (
@@ -41,9 +46,9 @@ CREDENTIAL_ENV: str = "XCORE_TOKEN"
 #: A key the service cannot have issued.
 WRONG_KEY: str = "pyxcore-deliberately-wrong-key"
 
-#: Why replace and delete cannot succeed today.
+#: Why delete cannot succeed today.
 GATEWAY_BLOCK: str = (
-    "D-63: the gateway answers PUT and DELETE under /structure with an HTML 403, "
+    "D-63: the gateway answers DELETE under /structure with an HTML 403, "
     "whatever the credentials; when this passes, the gateway was fixed"
 )
 
@@ -147,11 +152,27 @@ class TestSubmitStructures:
         ]
 
 
-class TestGatewayBlocks:
-    @pytest.mark.xfail(strict=True, raises=ServiceForbiddenError, reason=GATEWAY_BLOCK)
-    def test_a_codelist_is_replaced(self, writer: XcoreClient) -> None:
-        writer.replace_structure(workflow_codelist())
+class TestReplaceStructure:
+    # On xcore a replacement goes by POST (D-63); tests/test_openapi_write_
+    # contract.py keeps a raw PUT that notices when the gateway is fixed.
 
+    def test_a_codelist_is_replaced(
+        self, writer: XcoreClient, reader: XcoreClient
+    ) -> None:
+        writer.submit_structures([workflow_codelist()])
+        writer.replace_structure(workflow_codelist_replacement())
+        codelist = reader.get_codelist(SANDBOX, "WF_CODELIST", DRAFT)
+        assert [code.id for code in codelist] == ["A", "B", "C"]
+
+    def test_an_absent_artefact_is_not_created(self, writer: XcoreClient) -> None:
+        absent = Codelist(
+            id="PROBE_AUTH_ABSENT", agency=SANDBOX, version=DRAFT, name="X"
+        )
+        with pytest.raises(ServiceNotFoundError, match="nothing to replace"):
+            writer.replace_structure(absent)
+
+
+class TestGatewayBlocks:
     @pytest.mark.xfail(strict=True, raises=ServiceForbiddenError, reason=GATEWAY_BLOCK)
     def test_a_codelist_is_deleted(self, writer: XcoreClient) -> None:
         writer.submit_structures([workflow_codelist()])

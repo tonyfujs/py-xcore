@@ -525,7 +525,8 @@ class SdmxClient:
             artefact.version,
         )
         body = self._prepare_structure_submission(_encode.structure_message([artefact]))
-        return self._write("PUT", path, body)
+        method, target = self._replace_target(path)
+        return self._write(method, target, body)
 
     def delete_structure(
         self, artefact_type: str, agency: str, resource_id: str, version: str
@@ -575,6 +576,10 @@ class SdmxClient:
     def _write_auth(self) -> httpx.Auth | None:
         """Credentials for a write; ``None`` keeps the HTTP client's own."""
         return None
+
+    def _replace_target(self, path: str) -> tuple[str, str]:
+        """The method and path a replacement is sent with: ``PUT`` on its own."""
+        return "PUT", path
 
     def _check_version(self, version: str | None) -> None:
         """Reject version tokens the service cannot resolve. Accepts all here."""
@@ -691,10 +696,12 @@ class XcoreClient(SdmxClient):
     the others are dropped before decoding (P-04).
 
     Reads are anonymous. Writes need the API key the xcore team issues for the
-    instance, which is sent as an ``x-api-key`` header on writes only. On
-    today's service, ``replace_structure`` and ``delete_structure`` raise
-    ``ServiceForbiddenError``: the gateway in front of xcore refuses ``PUT``
-    and ``DELETE`` whatever the credentials (D-63).
+    instance, which is sent as an ``x-api-key`` header on writes only. The
+    gateway in front of xcore refuses ``PUT`` and ``DELETE`` whatever the
+    credentials (D-63), so ``replace_structure`` first reads the artefact (an
+    absent one raises ``ServiceNotFoundError``), then submits it by ``POST
+    /structure``, which xcore treats as a replacement. ``delete_structure``
+    raises ``ServiceForbiddenError`` until the gateway is fixed.
 
     Dataset writes are not available yet. xcore is not yet configured to load
     or update data through its API (``POST /data/...`` answers ``400 Unknown
@@ -776,6 +783,36 @@ class XcoreClient(SdmxClient):
         # WORKAROUND(P-16): pysdmx writes `name` without `names`; the bodies
         # proven on xcore carry both.
         return _encode.add_localised_text(body, NAME_LANGUAGE)
+
+    def _replace_target(self, path: str) -> tuple[str, str]:
+        """Replace by ``POST /structure``, once the artefact is known to exist.
+
+        Args:
+            path: The artefact's own path, which ``PUT`` would address.
+
+        Returns:
+            ``("POST", "/structure")``.
+
+        Raises:
+            Unauthorized: If the client has no API key; nothing is sent.
+            ServiceNotFoundError: If the service holds no such artefact; only
+                the anonymous read is sent.
+        """
+        self._write_auth()
+        # WORKAROUND(D-63): the gateway refuses PUT, and xcore replaces an
+        # artefact it holds when the same one is POSTed again (observed
+        # 2026-11-19). A POST also creates a missing artefact, which nothing
+        # could then delete, so check that it exists first, as PUT would.
+        try:
+            self._transport.get(path, accept=STRUCTURE_ACCEPT)
+        except ServiceNotFoundError as exc:
+            raise ServiceNotFoundError(
+                f"{exc.url} holds nothing to replace; create it with submit_structures",
+                url=exc.url,
+                status_code=exc.status_code,
+                server_message=exc.server_message,
+            ) from exc
+        return "POST", "/structure"
 
     def _check_submission(self, artefacts: Sequence[MaintainableArtefact]) -> None:
         """Refuse what xcore has not been observed to handle safely.

@@ -577,6 +577,32 @@ class TestXcoreWrites:
             "en": "py-xcore workflow: the codelist workflow 4 updates"
         }
 
+    def test_a_replacement_is_submitted_by_post(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.replace_structure(workflow_codelist())
+        (request,) = fake_service.writes
+        assert (request.method, str(request.url)) == ("POST", f"{BASE_URL}/structure")
+
+    def test_a_replacement_first_reads_the_artefact_anonymously(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        keyed_xcore_client.replace_structure(workflow_codelist())
+        read = fake_service.requests[0]
+        assert (read.method, str(read.url), "x-api-key" in read.headers) == (
+            "GET",
+            f"{BASE_URL}{WF_CODELIST_PATH}",
+            False,
+        )
+
+    def test_a_replacement_of_an_absent_artefact_sends_no_write(
+        self, keyed_xcore_client, fake_service
+    ) -> None:
+        absent = Codelist(id="CL_X", agency="NOPE", version=DRAFT, name="X")
+        with pytest.raises(ServiceNotFoundError, match="nothing to replace"):
+            keyed_xcore_client.replace_structure(absent)
+        assert fake_service.writes == []
+
     def test_a_partial_item_scheme_is_refused(
         self, keyed_xcore_client, fake_service
     ) -> None:

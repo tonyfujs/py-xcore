@@ -28,7 +28,7 @@ Both are context managers. Methods, all synchronous:
 | `get_availability(agency, resource_id, version=None, *, key, filters, start_period, end_period, updated_after, component_id, mode)` | `Availability` |
 | `get_data(agency, resource_id, version=None, *, key, filters, start_period, end_period, updated_after, first_n_observations, last_n_observations, attributes, measures, limit, offset)` | `pysdmx.io.pd.PandasDataset` (`.data` is the DataFrame) |
 | `submit_structures(artefacts)` | `SubmissionReceipt`; `POST /structure` with any pysdmx maintainable artefacts |
-| `replace_structure(artefact)` | `SubmissionReceipt`; `PUT` on the artefact's own path |
+| `replace_structure(artefact)` | `SubmissionReceipt`; `PUT` on the artefact's own path (`POST` on xcore) |
 | `delete_structure(artefact_type, agency, resource_id, version)` | `SubmissionReceipt`; `DELETE`, every argument exact |
 
 Rules that hold on every call: `version=None` means the service's latest;
@@ -47,8 +47,10 @@ Writes: each is sent once, never retried or redirected. A DSD component coded by
 a codelist must set `local_enum_ref` (pysdmx ignores `local_codes` on write,
 P-17). `XcoreClient` sends the key as `x-api-key` on writes only, labels
 submissions `application/json` (D-65), and refuses `is_partial=True` item
-schemes. On today's xcore, `replace_structure` and `delete_structure` raise
-`ServiceForbiddenError` from the gateway (D-63). **There is no data write
+schemes. The gateway refuses `PUT` and `DELETE` (D-63), so on xcore
+`replace_structure` reads the artefact (absent: `ServiceNotFoundError`, nothing
+written) and submits it by `POST`, which replaces it; `delete_structure` raises
+`ServiceForbiddenError` until the gateway is fixed. **There is no data write
 method**: xcore is not yet configured to load or update data through its API, so
 dataset create, update and delete helpers come later.
 

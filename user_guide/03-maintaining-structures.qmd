@@ -114,9 +114,14 @@ from pysdmx.model import (
 AGENCY, VERSION = "MY_SANDBOX", "1.0.0-draft"
 
 
-def concept(item_id):
+def concept(item_id: str) -> ItemReference:
+    """A reference to one concept of CS_MINE."""
     return ItemReference(
-        sdmx_type="Concept", agency=AGENCY, id="CS_MINE", version=VERSION, item_id=item_id
+        sdmx_type="Concept",
+        agency=AGENCY,
+        id="CS_MINE",
+        version=VERSION,
+        item_id=item_id,
     )
 
 
@@ -194,14 +199,23 @@ Rebuild such a DSD's components with `ItemReference` concepts, as above.
 
 ## Replace an artefact
 
-`replace_structure` sends the artefact's new, complete definition to its own
-path, `PUT /structure/{type}/{agency}/{id}/{version}`. The path comes from the
-artefact, so its version must be exact (`1.0.0-draft`, never `~`):
+`replace_structure` sends the artefact's new, complete definition. Its type,
+agency, id and version say which artefact it replaces, so the version must be
+exact (`1.0.0-draft`, never `~`):
 
 ```{python}
 #| eval: false
 client.replace_structure(areas)
 ```
+
+The standard request is `PUT /structure/{type}/{agency}/{id}/{version}`, which
+`SdmxClient` sends. The gateway in front of xcore refuses every `PUT` (`D-63`),
+so `XcoreClient` does it another way: it reads the artefact first, without the
+key, and then submits the new definition by `POST /structure`, which xcore
+treats as a replacement. Codes the new definition leaves out are removed. If the
+artefact does not exist, the method raises `ServiceNotFoundError` and writes
+nothing, as `PUT` would: a `POST` would create it instead, and nothing could
+delete it again.
 
 ## Delete an artefact
 
@@ -214,13 +228,13 @@ client.delete_structure("codelist", "MY_SANDBOX", "CL_AREA", "1.0.0-draft")
 ```
 
 ::: {.callout-warning}
-## Replace and delete are blocked on today's service
+## Delete is blocked on today's service
 
-The gateway in front of xcore answers every `PUT` and `DELETE` under
-`/structure` with its own `403` page, whatever the credentials (`D-63` in
-`docs/api/DEVIATIONS.md`). Until it is fixed, both methods raise
-`ServiceForbiddenError` with the message `Request Blocked by WAF`, and an
-artefact you create cannot be deleted again. Create in a sandbox agency.
+The gateway in front of xcore answers every `DELETE` under `/structure` with its
+own `403` page, whatever the credentials (`D-63` in `docs/api/DEVIATIONS.md`).
+Until it is fixed, `delete_structure` raises `ServiceForbiddenError` with the
+message `Request Blocked by WAF`, and an artefact you create cannot be deleted
+again. Create in a sandbox agency.
 :::
 
 ## When a write fails

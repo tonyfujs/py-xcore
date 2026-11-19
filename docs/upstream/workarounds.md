@@ -39,6 +39,7 @@ deletable.
 | A DSD read from a file whose concepts carry no URN must be rebuilt with `ItemReference` concepts before it is submitted | P-18 | `user_guide/03-maintaining-structures.qmd` (documented, no marker) | the reader keeps the concept reference it resolved |
 | Structure submissions are labelled `application/json` rather than the SDMX-JSON media type | D-65 | `XcoreClient._structure_content_type` | the service reads a body labelled `application/vnd.sdmx.structure+json` |
 | Every `name` and `description` of a submission is copied into `names` and `descriptions` under `en` | P-16 | `XcoreClient._prepare_structure_submission` | pysdmx writes `names` |
+| `replace_structure` reads the artefact anonymously, then submits it by `POST /structure`, which replaces it on xcore (observed 2026-11-19); an absent artefact raises `ServiceNotFoundError` and nothing is written | D-63 | `XcoreClient._replace_target` | the gateway lets `PUT` reach the service, and the service implements it (`tests/test_openapi_write_contract.py` notices) |
 
 ## Kept regardless of upstream fixes
 

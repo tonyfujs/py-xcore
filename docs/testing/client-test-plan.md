@@ -239,12 +239,12 @@ and body, and can require a key.
 | `tests/test_queries.py` (`TestStructurePath`) | a write path names exactly one artefact |
 | `tests/test_client.py` (`TestSubmitStructures`, `TestReplaceStructure`, `TestDeleteStructure`, `TestXcoreWrites`) | request shape per method; `207` raises; nothing is sent on a local failure; the cache is cleared on success and failure; the key on writes only; `application/json` (D-65); `names` filled in (P-16); partial item schemes refused |
 | `tests/test_fxtr_live_writes.py` | the sandbox guard the live tests send through, offline |
-| `tests/test_client_write_live.py` | live, `integration` and `writes`, run only by `make contract-write` with `XCORE_TOKEN` set; replace and delete are strict xfails citing D-63 |
+| `tests/test_client_write_live.py` | live, `integration` and `writes`, run only by `make contract-write` with `XCORE_TOKEN` set; a resubmission replaces (it drops omitted codes), replace goes by `POST` and refuses an absent artefact, delete is a strict xfail citing D-63 |
 
 | ID | Test | Pri |
 |---|---|---|
 | CL-WR-01 | Record the success body of `POST /structure` from the first live run, add it to `docs/api/examples/publish/`, and parse per-artefact results from it into the receipt | P1 |
-| CL-WR-02 | When D-63 is fixed: the two strict xfails flip; decide whether `XcoreClient` keeps `PUT` or replaces by `POST` | P1 |
+| CL-WR-02 | When D-63 is fixed (`tests/test_openapi_write_contract.py`'s raw `PUT` and `DELETE` checks fail, and the delete xfail flips): retire `XcoreClient._replace_target` if the service implements `PUT` | P1 |
 
 ---
 
