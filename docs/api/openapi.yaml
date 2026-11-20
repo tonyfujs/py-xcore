@@ -396,7 +396,7 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
       x-implementation-status: partial
-      x-sdmx-deviation: [D-04, D-26, D-31]
+      x-sdmx-deviation: [D-04, D-26, D-29, D-68]
     put:
       tags: [Structure maintenance]
       operationId: replaceStructure
@@ -1444,8 +1444,9 @@ components:
         is the recommended way to request CSV — the `Accept` route needs the exact
         vendor string and is easy to get wrong.
 
-        On `/structure`, `format=xml` returns **`500`** with a leaked Node
-        `TypeError` and an `application/xml` Content-Type on a JSON body (`D-31`).
+        On `/structure`, `format=xml` falls back to SDMX-JSON the same way
+        (2026-11-20; it answered `500` before). SDMX-ML requested through
+        `Accept` gets a `500` instead (`D-68`).
       schema:
         type: string
         examples: [csv]
@@ -1810,19 +1811,17 @@ components:
 
     ServerError:
       description: |
-        Unhandled server fault. Observed once, on `/structure?format=xml`, which
-        leaks a Node `TypeError` **and** sets `Content-Type: application/xml` on a
-        JSON body (`D-31`). Described under the media type the service actually
-        sends.
+        Unhandled server fault: Express's default plain-text body. Observed on
+        `/structure` when SDMX-ML is requested through `Accept`, any version, any
+        artefact type (`D-68`, 2026-11-20). Ask for SDMX-JSON instead.
       content:
-        application/xml:
+        text/plain:
           schema:
-            $ref: '#/components/schemas/Error'
+            type: string
           examples:
-            leakedTypeError:
-              summary: A partially wired XML path
-              value:
-                message: "Cannot read properties of undefined (reading 'structure')"
+            sdmxMlAccept:
+              summary: "Accept: application/vnd.sdmx.structure+xml;version=3.0.0"
+              value: Internal Server Error
 
     UnexpectedError:
       description: |

@@ -697,12 +697,23 @@ class TestDocumentedDeviations:
             _get(f"/structure/codelist/SDMX/CL1/1.0.0/{children[0]}").status_code == 404
         )
 
-    def test_structure_format_xml_returns_500(self) -> None:
-        # D-31. A leaked Node TypeError, plus an XML Content-Type on a JSON body.
+    def test_structure_format_xml_falls_back_to_json(self) -> None:
+        # D-29. Until 2026-11-20 this was a 500 with a leaked TypeError (the
+        # retired D-31); now format=xml is ignored, as it is on /data.
         response = _get(f"/structure/dataflow/{FLOW}", {"format": "xml"})
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith(
+            "application/vnd.sdmx.structure+json"
+        )
+
+    def test_structure_in_sdmx_ml_returns_500(self) -> None:
+        # D-68. Any SDMX-ML structure media type; the service's plain-text 500.
+        response = _get(
+            f"/structure/dataflow/{FLOW}",
+            headers={"Accept": "application/vnd.sdmx.structure+xml;version=3.0.0"},
+        )
         assert response.status_code == 500
-        assert response.headers["content-type"].startswith("application/xml")
-        assert "message" in response.json()
+        assert response.headers["content-type"].startswith("text/plain")
 
     def test_data_defaults_to_flat_packaging(self) -> None:
         # D-51. SDMX 3.0 expects the time dimension to be at observation level by

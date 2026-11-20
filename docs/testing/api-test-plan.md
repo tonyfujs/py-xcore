@@ -263,7 +263,8 @@ after the 2026-10-19 run: **done** (in `probes.yaml` and run), **runner**
 | API-STRUCT-04 | Item queries resolve child items | D-05 | C, D | done — on `CL_OCCUPATION` and `CL_PROVINCES`; also pytest on `SDMX:CL1` |
 | API-STRUCT-05 | Version tokens: `1.0`, `*`, `~`, `+`, `1.0.0`, `%2B`, comma lists | D-04 | C, D | done — `+` → `404` is correct (no final artefact) |
 | API-STRUCT-06 | `/structure/*/*/*/*` keeps the SDMX media type | D-26 | C, D | done |
-| API-STRUCT-07 | `/structure?format=xml` → `500` | D-31 | C, D | done, pytest |
+| API-STRUCT-07 | `/structure?format=xml` | D-29 | C, D | done, pytest — falls back to SDMX-JSON since 2026-11-20 (it was a `500`, the retired D-31) |
+| API-STRUCT-10 | SDMX-ML requested through `Accept` | D-68 | C, D | done, pytest — a plain-text `500` (2026-11-20) |
 | API-STRUCT-08 | Payload self-description | D-32, D-39, D-40, D-42, D-43 | C, D | done |
 | API-STRUCT-09 | Attributes presented at their declared level | D-58 | C, D | done (new) |
 | API-STRUCT-10 | Dimension `position` numbering | D-59 | C, D | done (new) |
@@ -479,12 +480,13 @@ can check.
 | Severity | Count | Entries |
 |---|---|---|
 | data-loss | 7 | D-08, D-11, D-12, D-13, D-14, D-24, **D-54** |
-| breaking | 25 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52, D-53, **D-55, D-56, D-57, D-60, D-61, D-63, D-65** |
+| breaking | 25 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-33, D-47, D-49, D-50, D-51, D-52, D-53, **D-55, D-56, D-57, D-60, D-61, D-63, D-65, D-68** |
 | unimplemented | 6 | D-01, D-02, D-03, D-15, D-17, D-30 |
-| cosmetic | 24 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, **D-58, D-59, D-62, D-64** |
+| cosmetic | 26 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, **D-58, D-59, D-62, D-64, D-66, D-67** |
 
 **Withdrawn:** D-20 (an unknown resource answered `400` is what
-`doc/status.md` specifies). **Corrected:** D-04 (`+` → `404` is right while no
+`doc/status.md` specifies). **Fixed:** D-31 (2026-11-20;
+`/structure?format=xml` now falls back to SDMX-JSON, D-29). **Corrected:** D-04 (`+` → `404` is right while no
 artefact is final; encoded segments are an interoperability hazard, not an RFC
 violation), D-14 (`limit=5&offset=5` is `206`), D-24 (`?limit=100` now orders
 like the unpaged response), D-34 (threshold ~7 900).
