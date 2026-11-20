@@ -31,7 +31,7 @@
       "checksum": "c0479ff484dacd51dc5ba0461b16b9bf"
     },
     "DEVIATIONS.md": {
-      "checksum": "cb32b6a17eb805ed4d6e740474473a04"
+      "checksum": "64c9325201db93396d7f7fdff4863278"
     },
     "README.md": {
       "checksum": "e58773c2ec6b54f81b6f7ddd0e719ea1"
@@ -103,16 +103,16 @@
       "checksum": "036cdb642e6aad9d32eaef53e6b13b9a"
     },
     "insomnia/py-xcore-deviations.insomnia_v4.json": {
-      "checksum": "aceaae03619a3a764e69f31be18af04d"
+      "checksum": "8f39e31303826ca9b925e46e460bf582"
     },
     "openapi.yaml": {
-      "checksum": "534e12610383a036f9b946534cb7905f"
+      "checksum": "381e0096566d5c2cbc220118485b955e"
     },
     "postman/py-xcore-deviations.postman_collection.json": {
-      "checksum": "0e749a0bd4b087e2a92ef4dbf08b550d"
+      "checksum": "9792a3ee80564be50b03d02918bbbad2"
     },
     "probes.yaml": {
-      "checksum": "1771a118fd96cd2803225d07ae5df47b"
+      "checksum": "ff0b09f23639d13687ea17847c2a6026"
     },
     "schemas/PROVENANCE.md": {
       "checksum": "5a55b822b5d28b80e27b91c88a0fd7bf"

@@ -496,7 +496,8 @@ LIVE_CASES: list[tuple[str, str, dict[str, Any], tuple[int, ...], str, str | Non
     ),
     (
         "availability-by-component",
-        f"/availability/dataflow/{FLOW}/*.*.*/REF_AREA",
+        # The key `*`, not `*.*.*`: the gateway blocks the dotted form here (D-55).
+        f"/availability/dataflow/{FLOW}/*/REF_AREA",
         {},
         (200,),
         "application/json",
@@ -568,6 +569,15 @@ class TestLiveResponses:
 @pytest.mark.integration
 class TestDocumentedDeviations:
     """Guards on known-broken behaviour. A failure here means the API was fixed."""
+
+    def test_a_dotted_wildcard_key_with_a_component_is_blocked_at_the_gateway(
+        self,
+    ) -> None:
+        # D-55. Status and Content-Type only: the page embeds the caller's IP
+        # address, so nothing here may print the body.
+        response = _get(f"/availability/dataflow/{FLOW}/*.*.*/REF_AREA")
+        assert response.status_code == 403
+        assert response.headers["content-type"].startswith("text/html")
 
     def test_attributes_obs_drops_observation_attributes(self) -> None:
         # D-11. SOURCE is presented at observation level yet excluded by
@@ -687,12 +697,23 @@ class TestDocumentedDeviations:
             _get(f"/structure/codelist/SDMX/CL1/1.0.0/{children[0]}").status_code == 404
         )
 
-    def test_structure_format_xml_returns_500(self) -> None:
-        # D-31. A leaked Node TypeError, plus an XML Content-Type on a JSON body.
+    def test_structure_format_xml_falls_back_to_json(self) -> None:
+        # D-29. Until 2026-11-20 this was a 500 with a leaked TypeError (the
+        # retired D-31); now format=xml is ignored, as it is on /data.
         response = _get(f"/structure/dataflow/{FLOW}", {"format": "xml"})
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith(
+            "application/vnd.sdmx.structure+json"
+        )
+
+    def test_structure_in_sdmx_ml_returns_500(self) -> None:
+        # D-68. Any SDMX-ML structure media type; the service's plain-text 500.
+        response = _get(
+            f"/structure/dataflow/{FLOW}",
+            headers={"Accept": "application/vnd.sdmx.structure+xml;version=3.0.0"},
+        )
         assert response.status_code == 500
-        assert response.headers["content-type"].startswith("application/xml")
-        assert "message" in response.json()
+        assert response.headers["content-type"].startswith("text/plain")
 
     def test_data_defaults_to_flat_packaging(self) -> None:
         # D-51. SDMX 3.0 expects the time dimension to be at observation level by

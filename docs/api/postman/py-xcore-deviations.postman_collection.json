@@ -211,8 +211,8 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{base_url}}/availability/dataflow/{{flow}}/*.*.*/REF_AREA",
-            "description": "Expected: 200, application/json, 26 REF_AREA values (blocked by the WAF since 2026-10 — D-55)\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/availability/dataflow/TN1/MILLED_RICE/1.0/*.*.*/REF_AREA'"
+            "url": "{{base_url}}/availability/dataflow/{{flow}}/*/REF_AREA",
+            "description": "Expected: 200, application/json, 26 REF_AREA values (key `*`, because the WAF blocks `*.*.*` here, D-55)\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/availability/dataflow/TN1/MILLED_RICE/1.0/*/REF_AREA'"
           },
           "protocolProfileBehavior": {
             "disableUrlEncoding": true
@@ -5414,82 +5414,6 @@
           ]
         },
         {
-          "name": "D-31 — `/structure?format=xml` returns `500` with a mismatched `Content-Type`",
-          "description": "`/structure/…?format=xml` returns `500` with `Content-Type: application/xml` and a JSON body that leaks a Node `TypeError`: `{\"message\":\"Cannot read properties of undefined (reading 'structure')\"}`.\n\nSDMX requires: A `Content-Type` describes the representation actually sent; a `500` is for failures no other code describes — an unsupported format is `406` or `400`.\n\nSuggested fix: Finish or remove the XML path; refuse unsupported formats with `406`, and never leak exception text.\n\nReferences:\n- https://www.rfc-editor.org/rfc/rfc9110#section-8.3\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md\n\nThe only 500 observed, and the Content-Type contradicts the body.\nContrast D-29, where /data?format=xml falls back silently instead.",
-          "item": [
-            {
-              "name": "deviation — /structure?format=xml leaks a Node TypeError",
-              "request": {
-                "method": "GET",
-                "header": [],
-                "url": "{{base_url}}/structure/dataflow/{{flow}}?format=xml",
-                "description": "Expected: 500, Content-Type application/xml, JSON body {\"message\":\"Cannot read properties of undefined (reading 'structure')\"}\n\nSDMX requires (normative): an unsupported format is refused cleanly, labelled as what it is\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0?format=xml'"
-              },
-              "protocolProfileBehavior": {
-                "disableUrlEncoding": true
-              },
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
-                      "const res = api.response;",
-                      "const hdr = (n) => {",
-                      "  const v = res.headers.get(n);",
-                      "  return v == null ? null : String(v);",
-                      "};",
-                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
-                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
-                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
-                      "const cell = (c) => (c || '').replace(/,$/, '')",
-                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
-                      "const csvRows = () => {",
-                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
-                      "  const head = (lines[0] || '').split(',');",
-                      "  return lines.slice(1).map((line) => {",
-                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
-                      "    const row = {};",
-                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
-                      "    return row;",
-                      "  });",
-                      "};",
-                      "const data = () => (doc() || {}).data || {};",
-                      "const sets = () => data().dataSets || [];",
-                      "const setObs = (s) => Object.keys(s.observations || {}).length",
-                      "  + Object.values(s.series || {})",
-                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
-                      "const obsCount = () => (isCsv()",
-                      "  ? csvRows().length",
-                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
-                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
-                      "  .observation || []).map((c) => c.id);",
-                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
-                      "const at = (o, p) => {",
-                      "  let c = o;",
-                      "  for (const part of p.split('.')) {",
-                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
-                      "    if (m[1]) {",
-                      "      if (c == null || !(m[1] in c)) return undefined;",
-                      "      c = c[m[1]];",
-                      "    }",
-                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
-                      "      if (!Array.isArray(c)) return undefined;",
-                      "      c = c[Number(i)];",
-                      "    }",
-                      "  }",
-                      "  return c;",
-                      "};",
-                      "api.test(\"[D-31 · breaking · normative] an unsupported format is refused cleanly, labelled as what it is\", () => { api.expect([200, 400, 406]).to.include(res.code); });"
-                    ]
-                  }
-                }
-              ]
-            }
-          ]
-        },
-        {
           "name": "D-33 — `404` is completely undifferentiated",
           "description": "Unknown agency, unknown dataflow, unknown version and the unsupported `asOf` parameter all return the byte-identical 23-byte body `{\"message\":\"Not Found\"}`.\n\nSDMX requires: SDMX-JSON error messages carry `errors[]` with a numeric `code` and a human-readable `title`, so a client can tell what failed.\n\nSuggested fix: Return an SDMX-JSON error naming the artefact that was not found (and `400` for `asOf`).\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/data_message/2.0.0/sdmx-json-data-schema.json\n\nAll four return the same 23-byte body, so a client cannot tell a typo'd\nagency from an unsupported parameter. Never send asOf.",
           "item": [
@@ -6687,7 +6611,7 @@
         },
         {
           "name": "D-55 — the gateway WAF blocks some valid SDMX wildcard queries with an HTML `403`",
-          "description": "The Cloudflare WAF in front of the service blocks some valid SDMX queries with `403` and a 25 KB HTML page titled \"Request Blocked by WAF\". Blocked (2026-10-19): `/data/dataflow/*/*/*`, `/availability/dataflow/*/*/*`, and every `/availability/dataflow/TN1/MILLED_RICE/1.0/*.*.*/{componentId}` — including the `availability-by-component` request the as-built documentation uses as a known-good example. Equivalent forms pass: `/structure/dataflow/*/*/*`, `/availability/…/1.0/*/REF_AREA`, and the 10-part `*.*.*.*.*.*.*.*.*.*/INDICATOR` on LABOR.\n\nSDMX requires: `*` is the SDMX wildcard for any path parameter and for each key part; `/availability/{context}/{agencyID}/{resourceID}/{version}/{key}/{componentId}` is a standard shape. An HTML page is not an SDMX error.\n\nSuggested fix: For the infrastructure team: find the managed WAF rule matching these URLs (the `CF-RAY` ids in the evidence identify the events) and exempt the SDMX path grammar under `/disseminate/sdmx/`, or tune the rule.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/availability.md\n\nThe block is deterministic for a given URL but the pattern is not\nobvious (a managed SQL-injection rule matching `*` and `/` sequences is\nthe likely cause). It is NOT the Node application: the body is\nCloudflare's HTML page, and Server/CF-RAY headers identify the edge.",
+          "description": "The Cloudflare WAF in front of the service blocks some valid SDMX queries with `403` and a 25 KB HTML page titled \"Request Blocked by WAF\". Blocked (2026-10-19): `/data/dataflow/*/*/*`, `/availability/dataflow/*/*/*`, and every `/availability/dataflow/TN1/MILLED_RICE/1.0/*.*.*/{componentId}` — the shape of the as-built documentation's `availability-by-component` example, which therefore uses the key `*` instead (still blocked on 2026-11-20). Equivalent forms pass: `/structure/dataflow/*/*/*`, `/availability/…/1.0/*/REF_AREA`, and the 10-part `*.*.*.*.*.*.*.*.*.*/INDICATOR` on LABOR.\n\nSDMX requires: `*` is the SDMX wildcard for any path parameter and for each key part; `/availability/{context}/{agencyID}/{resourceID}/{version}/{key}/{componentId}` is a standard shape. An HTML page is not an SDMX error.\n\nSuggested fix: For the infrastructure team: find the managed WAF rule matching these URLs (the `CF-RAY` ids in the evidence identify the events) and exempt the SDMX path grammar under `/disseminate/sdmx/`, or tune the rule.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/availability.md\n\nThe block is deterministic for a given URL but the pattern is not\nobvious (a managed SQL-injection rule matching `*` and `/` sequences is\nthe likely cause). It is NOT the Node application: the body is\nCloudflare's HTML page, and Server/CF-RAY headers identify the edge.",
           "item": [
             {
               "name": "deviation — three wildcard segments on /data are blocked",
@@ -8592,6 +8516,162 @@
               ]
             }
           ]
+        },
+        {
+          "name": "D-68 — `/structure` answers an SDMX-ML `Accept` header with a plain-text `500`",
+          "description": "`/structure` answers an SDMX-ML `Accept` header — any of `application/vnd.sdmx.structure+xml` with `version=3.0.0`, `2.1` or no version — with `500`, `text/plain`, `Internal Server Error`, on every artefact type tried (2026-11-20). The same query asking for SDMX-JSON gets `200`.\n\nSDMX requires: SDMX-REST v2.0.0 selects a structure format by content negotiation and lists SDMX-ML 3.0 among the structure formats; a format the service does not produce is refused with `406 Not Acceptable` (doc/status.md), and a `500` is for failures no other status describes.\n\nSuggested fix: Serve SDMX-ML structures, or answer an unsupported structure format with `406`.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/structures.md\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md\n\nEvery 500 carries X-Powered-By: Express, so it is the application's, not\nthe gateway's. Observed 2026-11-20: a5d59f5448c1d3bd-FRA (3.0.0),\na5d59f56bf4ed3bd-FRA (2.1), a5d59f57c9c3d3bd-FRA (unversioned),\na5d59f59df60d3bd-FRA (a codelist). The format=xml path that answered 500\nuntil 2026-11-20 (the retired D-31) now falls back to JSON: see D-29.",
+          "item": [
+            {
+              "name": "deviation — an SDMX-ML 3.0 Accept gets a plain-text 500",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/vnd.sdmx.structure+xml;version=3.0.0"
+                  }
+                ],
+                "url": "{{base_url}}/structure/dataflow/{{flow}}",
+                "description": "Expected: 500 text/plain \"Internal Server Error\"\n\nSDMX requires (normative): a structure format the service does not produce is refused with 406\n\ncurl: curl -g -i -H 'Accept: application/vnd.sdmx.structure+xml;version=3.0.0' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[D-68 · breaking · normative] a structure format the service does not produce is refused with 406\", () => { api.expect([200, 406]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "control — an SDMX-JSON 2.0.0 Accept gets the structure",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/vnd.sdmx.structure+json;version=2.0.0"
+                  }
+                ],
+                "url": "{{base_url}}/structure/dataflow/{{flow}}",
+                "description": "Expected: 200, application/vnd.sdmx.structure+json\n\nSDMX requires (normative): an SDMX-JSON structure query is answered\n\ncurl: curl -g -i -H 'Accept: application/vnd.sdmx.structure+json;version=2.0.0' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] an SDMX-JSON structure query is answered\", () => { api.expect([200]).to.include(res.code); api.expect((hdr('Content-Type') || '').toLowerCase()).to.match(new RegExp('^' + \"application/vnd\\\\.sdmx\\\\.structure\\\\+json\")); });"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -10207,7 +10287,7 @@
         },
         {
           "name": "D-29 — `format=` is implemented for `csv` only",
-          "description": "Of the `format=` extension values only `csv` is implemented; `xml` and `jsondata` silently fall back to JSON with `200`. Unknown query parameters are ignored.\n\nSDMX requires: `format=` is a documented non-normative extension; an unsupported format should not be answered with a different one silently.\n\nSuggested fix: Answer `406` (or `400`) for `format` values that are not implemented.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/extend.md\n\nOnly csv is implemented. Unknown parameters are ignored rather than\nrejected, so a misspelled parameter name never announces itself.",
+          "description": "Of the `format=` extension values only `csv` is implemented; `xml` and `jsondata` silently fall back to JSON with `200`, on `/data` and, since 2026-11-20, on `/structure`. Unknown query parameters are ignored.\n\nSDMX requires: `format=` is a documented non-normative extension; an unsupported format should not be answered with a different one silently.\n\nSuggested fix: Answer `406` (or `400`) for `format` values that are not implemented.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/extend.md\n\nOnly csv is implemented. Unknown parameters are ignored rather than\nrejected, so a misspelled parameter name never announces itself.",
           "item": [
             {
               "name": "control — format=csv is implemented",
@@ -10286,6 +10366,76 @@
                 "header": [],
                 "url": "{{base_url}}/data/dataflow/{{flow}}?format=xml",
                 "description": "Expected: 200, application/json — no error, no warning\n\nSDMX requires (extension): an unimplemented format is refused\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=xml'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[D-29 · cosmetic · extension] an unimplemented format is refused\", () => { api.expect([400, 406]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "deviation — format=xml on /structure falls back to SDMX-JSON too",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/structure/dataflow/{{flow}}?format=xml",
+                "description": "Expected: 200, application/vnd.sdmx.structure+json, no error (a 500 until 2026-11-20, the retired D-31)\n\nSDMX requires (extension): an unimplemented format is refused\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0?format=xml'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true

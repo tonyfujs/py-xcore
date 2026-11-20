@@ -99,7 +99,7 @@ report:
         new and the most severe: any query spanning several dataflows truncates
         every data set to the size of the first dataflow.
     - title: The error model
-      ids: [D-21, D-33, D-28, D-22, D-19, D-31, D-34]
+      ids: [D-21, D-33, D-28, D-22, D-19, D-68, D-34]
       text: >-
         No error response is an SDMX-JSON error message (`errors[]` with a
         numeric `code`); some bodies are not JSON at all, some are empty, and
@@ -259,8 +259,8 @@ baseline:
     observed: {status: 200, content_type: application/json, json_path: [{path: data.dataConstraints, length: 1}]}
     standard: {basis: none}
   - name: availability-by-component
-    path: /availability/dataflow/{flow}/*.*.*/REF_AREA
-    expect: 200, application/json, 26 REF_AREA values (blocked by the WAF since 2026-10 — D-55)
+    path: /availability/dataflow/{flow}/*/REF_AREA
+    expect: 200, application/json, 26 REF_AREA values (key `*`, because the WAF blocks `*.*.*` here, D-55)
     observed: {status: 200, content_type: application/json}
     standard: {basis: none}
   - name: metadata-alias
@@ -1352,8 +1352,8 @@ probes:
     report:
       summary: >-
         Of the `format=` extension values only `csv` is implemented; `xml` and
-        `jsondata` silently fall back to JSON with `200`. Unknown query
-        parameters are ignored.
+        `jsondata` silently fall back to JSON with `200`, on `/data` and, since
+        2026-11-20, on `/structure`. Unknown query parameters are ignored.
       requires: >-
         `format=` is a documented non-normative extension; an unsupported format
         should not be answered with a different one silently.
@@ -1375,6 +1375,13 @@ probes:
           format: xml
         expect: 200, application/json — no error, no warning
         observed: {status: 200, content_type: application/json}
+        standard: {basis: extension, rule: "an unimplemented format is refused", status: [400, 406]}
+      - name: deviation — format=xml on /structure falls back to SDMX-JSON too
+        path: /structure/dataflow/{flow}
+        query:
+          format: xml
+        expect: 200, application/vnd.sdmx.structure+json, no error (a 500 until 2026-11-20, the retired D-31)
+        observed: {status: 200, content_type: application/vnd.sdmx.structure+json}
         standard: {basis: extension, rule: "an unimplemented format is refused", status: [400, 406]}
       - name: deviation — format=jsondata also falls back
         path: /data/dataflow/{flow}
@@ -1579,35 +1586,47 @@ probes:
       Exactly inverted from HTTP semantics: 406 means "bad parameter value",
       and a genuinely unacceptable media type returns 200.
 
-  - id: D-31
+  - id: D-68
     report:
       summary: >-
-        `/structure/…?format=xml` returns `500` with `Content-Type:
-        application/xml` and a JSON body that leaks a Node `TypeError`:
-        `{"message":"Cannot read properties of undefined (reading
-        'structure')"}`.
+        `/structure` answers an SDMX-ML `Accept` header — any of
+        `application/vnd.sdmx.structure+xml` with `version=3.0.0`, `2.1` or no
+        version — with `500`, `text/plain`, `Internal Server Error`, on every
+        artefact type tried (2026-11-20). The same query asking for SDMX-JSON
+        gets `200`.
       requires: >-
-        A `Content-Type` describes the representation actually sent; a `500` is
-        for failures no other code describes — an unsupported format is `406` or
-        `400`.
+        SDMX-REST v2.0.0 selects a structure format by content negotiation and
+        lists SDMX-ML 3.0 among the structure formats; a format the service does
+        not produce is refused with `406 Not Acceptable` (doc/status.md), and a
+        `500` is for failures no other status describes.
       refs:
-        - https://www.rfc-editor.org/rfc/rfc9110#section-8.3
+        - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/structures.md
         - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md
-      impact: Clients mis-parse the error; the stack-trace text discloses internals.
+      impact: >-
+        A client that asks for SDMX-ML gets a server error that says nothing
+        about the format, and must fall back to SDMX-JSON by trial.
       fix: >-
-        Finish or remove the XML path; refuse unsupported formats with `406`, and
-        never leak exception text.
+        Serve SDMX-ML structures, or answer an unsupported structure format with
+        `406`.
     requests:
-      - name: deviation — /structure?format=xml leaks a Node TypeError
+      - name: deviation — an SDMX-ML 3.0 Accept gets a plain-text 500
         path: /structure/dataflow/{flow}
-        query:
-          format: xml
-        expect: '500, Content-Type application/xml, JSON body {"message":"Cannot read properties of undefined (reading ''structure'')"}'
-        observed: {status: 500, content_type: application/xml, message_matches: "Cannot read properties of undefined"}
-        standard: {basis: normative, rule: "an unsupported format is refused cleanly, labelled as what it is", status: [200, 400, 406]}
+        headers: {Accept: "application/vnd.sdmx.structure+xml;version=3.0.0"}
+        expect: 500 text/plain "Internal Server Error"
+        observed: {status: 500, content_type: text/plain, message_matches: "Internal Server Error"}
+        standard: {basis: normative, rule: "a structure format the service does not produce is refused with 406", status: [200, 406]}
+      - name: control — an SDMX-JSON 2.0.0 Accept gets the structure
+        path: /structure/dataflow/{flow}
+        headers: {Accept: "application/vnd.sdmx.structure+json;version=2.0.0"}
+        expect: 200, application/vnd.sdmx.structure+json
+        observed: {status: 200, content_type: application/vnd.sdmx.structure+json}
+        standard: {basis: normative, rule: "an SDMX-JSON structure query is answered", status: 200, content_type: application/vnd.sdmx.structure+json}
     note: |
-      The only 500 observed, and the Content-Type contradicts the body.
-      Contrast D-29, where /data?format=xml falls back silently instead.
+      Every 500 carries X-Powered-By: Express, so it is the application's, not
+      the gateway's. Observed 2026-11-20: a5d59f5448c1d3bd-FRA (3.0.0),
+      a5d59f56bf4ed3bd-FRA (2.1), a5d59f57c9c3d3bd-FRA (unversioned),
+      a5d59f59df60d3bd-FRA (a codelist). The format=xml path that answered 500
+      until 2026-11-20 (the retired D-31) now falls back to JSON: see D-29.
 
   - id: D-33
     report:
@@ -2128,8 +2147,9 @@ probes:
         Blocked (2026-10-19): `/data/dataflow/*/*/*`,
         `/availability/dataflow/*/*/*`, and every
         `/availability/dataflow/TN1/MILLED_RICE/1.0/*.*.*/{componentId}` —
-        including the `availability-by-component` request the as-built
-        documentation uses as a known-good example. Equivalent forms pass:
+        the shape of the as-built documentation's `availability-by-component`
+        example, which therefore uses the key `*` instead (still blocked on
+        2026-11-20). Equivalent forms pass:
         `/structure/dataflow/*/*/*`, `/availability/…/1.0/*/REF_AREA`, and the
         10-part `*.*.*.*.*.*.*.*.*.*/INDICATOR` on LABOR.
       requires: >-

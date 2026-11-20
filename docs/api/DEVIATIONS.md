@@ -55,6 +55,10 @@ reframed accordingly. A writes run that day (16:32 UTC, 25 requests, the key as
 `x-api-key`) confirmed the key, found `D-65` and confirmed `D-63` with the key,
 and created nothing: `xcore-api-results-2026-11-11-writes.json`.
 
+**Re-checked 2026-11-20** by the live contract suite (`make contract`): `D-31`
+no longer reproduces (fixed, see the Summary), a related request found `D-68`,
+and `D-55` still holds.
+
 **The client's writes, 2026-11-19.** The live write tests of `py_xcore`
 (`tests/test_client_write_live.py`, run by the user with the key, 17:16–18:20
 UTC, every write through the sandbox guard) recorded the first responses to
@@ -93,7 +97,7 @@ matters.
 | Severity | Count | Entries |
 |---|---|---|
 | **data-loss** | 7 | D-08, D-11, D-12, D-13, D-14, D-24, D-54 |
-| **breaking** | 25 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-31, D-33, D-47, D-49, D-50, D-51, D-52, D-53, D-55, D-56, D-57, D-60, D-61, D-63, D-65 |
+| **breaking** | 25 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-33, D-47, D-49, D-50, D-51, D-52, D-53, D-55, D-56, D-57, D-60, D-61, D-63, D-65, D-68 |
 | **unimplemented** | 6 | D-01, D-02, D-03, D-15, D-17, D-30 |
 | **cosmetic** | 26 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, D-58, D-59, D-62, D-64, D-66, D-67 |
 
@@ -109,7 +113,10 @@ the key too (`D-63`); and a submission is read only when labelled
 submitting it again (answered `201`, `D-67`), but not deleted.
 
 `D-20` was withdrawn on 2026-10-19 — see [What is *not* a
-deviation](#what-is-not-a-deviation).
+deviation](#what-is-not-a-deviation). `D-31` (`/structure?format=xml`
+answered `500` with a leaked Node `TypeError`) was **fixed** by 2026-11-20:
+that request now falls back to SDMX-JSON, which `D-29` records. Both numbers
+are retired.
 
 The counts and membership above are recomputed from the entry headings by
 `tests/test_openapi_contract.py`, so they cannot drift.
@@ -536,7 +543,12 @@ call — exactly the round trip `references` exists to avoid.
 ?format=xml      -> 200, JSON   (silent fallback)
 ?format=jsondata -> 200, JSON   (silent fallback)
 ```
-On `/structure`, `format=xml` returns `500` instead — see `D-31`.
+`/structure` behaves the same way since 2026-11-20 (until then it answered
+`500`, the retired `D-31`):
+```
+GET /structure/dataflow/TN1/MILLED_RICE/1.0?format=xml -> 200, application/vnd.sdmx.structure+json  a5d59bbdaf5cd28d-FRA
+```
+Asking for SDMX-ML through `Accept` instead gets a `500` (`D-68`).
 
 ---
 
@@ -638,16 +650,36 @@ preamble, has no `code` to branch on either. Severity is `breaking` on that
 grounding: the normative envelope exists precisely so a client can discriminate,
 and here there is nothing to discriminate with.
 
-### D-31 — `/structure?format=xml` returns `500` with a mismatched `Content-Type` · breaking
+### D-68 — `/structure` answers an SDMX-ML `Accept` header with a plain-text `500` · breaking
+**SDMX 3.0:** a structure query selects its format by content negotiation, and
+SDMX-REST v2.0.0 lists SDMX-ML 3.0 (`application/vnd.sdmx.structure+xml;version=3.0.0`)
+among the structure formats; a service that does not produce the requested
+format answers `406 Not Acceptable`
+([`doc/status.md`](https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md)).
+**Observed** (2026-11-20, anonymous reads): every SDMX-ML structure media type,
+on every artefact type tried, gets a `500` from the application.
 ```
-GET /structure/dataflow/TN1/MILLED_RICE/1.0?format=xml
-500  Content-Type: application/xml; charset=utf-8
-{"message":"Cannot read properties of undefined (reading 'structure')"}
+GET /structure/dataflow/TN1/MILLED_RICE/1.0
+  Accept: application/vnd.sdmx.structure+xml;version=3.0.0  -> 500 text/plain "Internal Server Error"  a5d59f5448c1d3bd-FRA
+  the same again                                            -> 500                                      a5d59f55ac60d3bd-FRA
+  Accept: application/vnd.sdmx.structure+xml;version=2.1    -> 500                                      a5d59f56bf4ed3bd-FRA
+  Accept: application/vnd.sdmx.structure+xml                -> 500                                      a5d59f57c9c3d3bd-FRA
+  Accept: application/vnd.sdmx.structure+json;version=2.0.0 -> 200 SDMX-JSON (control)                  a5d59f58dcb6d3bd-FRA
+  Accept: application/xml                                   -> 200 SDMX-JSON                            a5d59e671ee61e53-FRA
+GET /structure/codelist/TN1/CL_PROVINCES
+  Accept: application/vnd.sdmx.structure+xml;version=3.0.0  -> 500 text/plain                          a5d59f59df60d3bd-FRA
 ```
-Two defects: a leaked Node `TypeError` from a partially wired XML path, and an
-`application/xml` Content-Type on a JSON body. The only `500` observed on a
-request without credentials; any bearer token turns every request that
-reaches the service into one (`D-62`).
+Every `500` carries `X-Powered-By: Express`: it comes from the Node application,
+not the gateway. The body is Express's default 21-byte `Internal Server Error`,
+the same as a bearer header's (`D-62`). This request had never been sent before;
+the related `format=xml` path, which answered `500` until it was fixed (the
+retired `D-31`), now falls back to JSON (`D-29`). On `/data`, an SDMX-ML `Accept`
+is answered with JSON instead (`D-28`).
+
+**Impact:** a client that asks for SDMX-ML gets a server error that says nothing
+about the format, and must ask for SDMX-JSON instead. `py_xcore` always asks for
+SDMX-JSON. **Fix:** serve SDMX-ML, or answer a structure format the service does
+not produce with `406`.
 
 ### D-62 — an `Authorization: Bearer` header, a scheme the service does not use, is answered `500` instead of `401`, on reads and writes · cosmetic
 **HTTP:** credentials in a scheme the server does not support are refused with
@@ -763,9 +795,11 @@ GET /availability/dataflow/TN1/MILLED_RICE/1.0/*/REF_AREA       -> 200        �
 GET /structure/dataflow/*/*/*                            -> 200
 GET /availability/dataflow/WB.DEC/DF_WDI_LABOR/1.0/*.*.*.*.*.*.*.*.*.*/INDICATOR -> 200
 ```
-The third line is the `availability-by-component` request that
-`tests/test_openapi_contract.py::LIVE_CASES` uses as a known-good example, so the
-live contract suite now fails on it. The pattern is not obvious — a managed
+The third line was the `availability-by-component` request that
+`tests/test_openapi_contract.py::LIVE_CASES` used as a known-good example. Since
+2026-11-20 the suite uses the equivalent key `*` there, and checks the block
+separately (`TestDocumentedDeviations`), as it still held that day
+(`a5d59bb7befcd28d-FRA`; `*` instead: `a5d59bb81807d28d-FRA`). The pattern is not obvious — a managed
 SQL-injection rule reacting to `*` and `/` sequences is the likely cause — and it
 is outside the Node application: the body is Cloudflare's, and `Server:
 cloudflare` and `CF-RAY` identify the edge. The fix is a WAF exemption for the
