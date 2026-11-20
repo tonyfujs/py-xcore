@@ -259,8 +259,8 @@ baseline:
     observed: {status: 200, content_type: application/json, json_path: [{path: data.dataConstraints, length: 1}]}
     standard: {basis: none}
   - name: availability-by-component
-    path: /availability/dataflow/{flow}/*.*.*/REF_AREA
-    expect: 200, application/json, 26 REF_AREA values (blocked by the WAF since 2026-10 — D-55)
+    path: /availability/dataflow/{flow}/*/REF_AREA
+    expect: 200, application/json, 26 REF_AREA values (key `*`, because the WAF blocks `*.*.*` here, D-55)
     observed: {status: 200, content_type: application/json}
     standard: {basis: none}
   - name: metadata-alias
@@ -2128,8 +2128,9 @@ probes:
         Blocked (2026-10-19): `/data/dataflow/*/*/*`,
         `/availability/dataflow/*/*/*`, and every
         `/availability/dataflow/TN1/MILLED_RICE/1.0/*.*.*/{componentId}` —
-        including the `availability-by-component` request the as-built
-        documentation uses as a known-good example. Equivalent forms pass:
+        the shape of the as-built documentation's `availability-by-component`
+        example, which therefore uses the key `*` instead (still blocked on
+        2026-11-20). Equivalent forms pass:
         `/structure/dataflow/*/*/*`, `/availability/…/1.0/*/REF_AREA`, and the
         10-part `*.*.*.*.*.*.*.*.*.*/INDICATOR` on LABOR.
       requires: >-

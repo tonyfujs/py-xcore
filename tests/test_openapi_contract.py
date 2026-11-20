@@ -496,7 +496,8 @@ LIVE_CASES: list[tuple[str, str, dict[str, Any], tuple[int, ...], str, str | Non
     ),
     (
         "availability-by-component",
-        f"/availability/dataflow/{FLOW}/*.*.*/REF_AREA",
+        # The key `*`, not `*.*.*`: the gateway blocks the dotted form here (D-55).
+        f"/availability/dataflow/{FLOW}/*/REF_AREA",
         {},
         (200,),
         "application/json",
@@ -568,6 +569,15 @@ class TestLiveResponses:
 @pytest.mark.integration
 class TestDocumentedDeviations:
     """Guards on known-broken behaviour. A failure here means the API was fixed."""
+
+    def test_a_dotted_wildcard_key_with_a_component_is_blocked_at_the_gateway(
+        self,
+    ) -> None:
+        # D-55. Status and Content-Type only: the page embeds the caller's IP
+        # address, so nothing here may print the body.
+        response = _get(f"/availability/dataflow/{FLOW}/*.*.*/REF_AREA")
+        assert response.status_code == 403
+        assert response.headers["content-type"].startswith("text/html")
 
     def test_attributes_obs_drops_observation_attributes(self) -> None:
         # D-11. SOURCE is presented at observation level yet excluded by

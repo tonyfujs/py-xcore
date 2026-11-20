@@ -763,9 +763,11 @@ GET /availability/dataflow/TN1/MILLED_RICE/1.0/*/REF_AREA       -> 200        �
 GET /structure/dataflow/*/*/*                            -> 200
 GET /availability/dataflow/WB.DEC/DF_WDI_LABOR/1.0/*.*.*.*.*.*.*.*.*.*/INDICATOR -> 200
 ```
-The third line is the `availability-by-component` request that
-`tests/test_openapi_contract.py::LIVE_CASES` uses as a known-good example, so the
-live contract suite now fails on it. The pattern is not obvious — a managed
+The third line was the `availability-by-component` request that
+`tests/test_openapi_contract.py::LIVE_CASES` used as a known-good example. Since
+2026-11-20 the suite uses the equivalent key `*` there, and checks the block
+separately (`TestDocumentedDeviations`), as it still held that day
+(`a5d59bb7befcd28d-FRA`; `*` instead: `a5d59bb81807d28d-FRA`). The pattern is not obvious — a managed
 SQL-injection rule reacting to `*` and `/` sequences is the likely cause — and it
 is outside the Node application: the body is Cloudflare's, and `Server:
 cloudflare` and `CF-RAY` identify the edge. The fix is a WAF exemption for the
