@@ -8,6 +8,26 @@ underneath it.
 
 <!-- version list -->
 
+## v0.5.0 (2026-11-24)
+
+### Features
+
+- **client**: Return pysdmx's AvailabilityConstraint from get_availability
+  ([`3504ae8`](https://github.com/tonyfujs/py-xcore/commit/3504ae89c430f362a941cf2be14626afff99bb09))
+
+### Breaking Changes
+
+- **client**: Get_availability returns pysdmx.model.AvailabilityConstraint and py_xcore.Availability
+  is removed; import AvailabilityConstraint from py_xcore instead. Replace observation_count with
+  obs_count and dataflow_urn with reference. The values of a component are in
+  cube_region.key_values: build {kv.id: [v.value for v in kv.values] for kv in
+  result.cube_region.key_values}. The time range is the time_range of the time dimension's key
+  value, read as time_range.start_period.period and time_range.end_period.period. On xcore a query
+  that matches nothing now has obs_count 0 and no key values. A zero-byte answer, a message with
+  several cube regions, and a constraint whose role is not Actual now raise ServiceInternalError
+  instead of being read.
+
+
 ## v0.4.0 (2026-11-24)
 
 ### Bug Fixes
