@@ -17,7 +17,7 @@
         api-manifest-files api-sri api-sri-check api-docs insomnia postman api-probe \
         api-probe-writes api-probe-cleanup latency-render latency-manifest \
         latency-manifest-check \
-        audit release-dry check
+        audit drift release-dry check
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -198,6 +198,19 @@ audit: ## Audit locked dependencies for known vulnerabilities
 	uv export --locked --format requirements-txt --no-emit-project --all-groups \
 		--no-hashes --output-file requirements-audit.txt
 	uv run --group security python -m pip_audit --requirement requirements-audit.txt --strict
+
+# CI installs with --locked, so the suite only ever meets the pysdmx the lock
+# names, while `pysdmx>=...` in pyproject.toml lets a newer one reach whoever
+# installs the package. This runs the unit tests against the newest release
+# instead, so the canaries in tests/ report an upstream change (a fixed defect, a
+# new one) before a user does. The upgrade lands in the environment only: uv.lock
+# is untouched, and the next `uv sync` or `uv run` restores the locked pysdmx.
+# upstream-drift.yml runs this same target weekly.
+drift: ## Run the unit tests against the newest pysdmx release (needs network)
+	uv sync --locked --group spec
+	uv pip install --upgrade "pysdmx[data,json]"
+	uv run --no-sync python -c "import pysdmx; print('pysdmx', pysdmx.__version__)"
+	uv run --no-sync python -m pytest -m "not integration"
 
 release-dry: ## Show the version the next release would produce, changing nothing
 	uv run --group release python -m semantic_release -v --noop version
