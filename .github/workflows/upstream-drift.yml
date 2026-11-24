@@ -1,0 +1,39 @@
+name: Upstream drift
+
+# The test job in ci.yml installs with --locked, so it proves the package against
+# the pysdmx named in uv.lock and nothing newer. The dependency itself is declared
+# as a floor, so a new pysdmx release reaches users the day it is published. This
+# workflow closes that gap: once a week it runs the unit tests against the newest
+# pysdmx release. A failure here is not a regression in this repository; it means
+# pysdmx changed, and docs/upstream/README.md says what to do about it.
+on:
+  schedule:
+    # Weekly, a day after Dependabot's Monday run.
+    - cron: "23 5 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pysdmx:
+    name: Unit tests against the newest pysdmx
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          # No cache: the point of the run is a fresh resolution of pysdmx.
+          enable-cache: false
+          python-version: "3.13"
+      # `make drift`, not a re-typed copy of it, so this and the local run cannot
+      # differ.
+      - name: Unit tests over the newest pysdmx release
+        run: make drift

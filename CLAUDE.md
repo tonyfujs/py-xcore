@@ -71,6 +71,9 @@ commands, and update the `Makefile` rather than inventing new invocations.
 - `make api-sri` / `make api-sri-check` — write / verify the pinned Swagger UI
   subresource-integrity digests (both need network)
 - `make audit` — pip-audit over the locked dependencies
+- `make drift` — unit tests against the newest pysdmx release instead of the
+  locked one (needs network; not part of `check`; `upstream-drift.yml` runs it
+  weekly)
 - `make release-dry` — show what the next release would be, changing nothing
 
 Single test: `uv run python -m pytest -k test_name -v`
@@ -113,7 +116,7 @@ tests/
 ├── fixtures/fxtr_*.py    — reusable test data, imported by conftest
 └── test_*.py             — one file per source module
 
-.github/workflows/  — ci, release, docs, security, pr-review
+.github/workflows/  — ci, release, docs, security, upstream-drift, pr-review
 
 docs/api/           — as-built description of the upstream xcore SDMX API,
                       and the Posit Connect site that publishes it
@@ -212,6 +215,8 @@ name, and it is the difference between correct code and plausible code.
   `RELEASING.md`.
 - **`docs.yml`** — builds the great-docs/Quarto site and deploys it to GitHub Pages from `main`.
 - **`security.yml`** — pip-audit over the lockfile, plus zizmor on the workflows.
+- **`upstream-drift.yml`** — weekly, the unit tests against the newest pysdmx
+  release rather than the locked one. A failure means pysdmx changed.
 
 Actions are pinned to full commit SHAs. If you add a workflow step, pin it the
 same way and add the `# vX.Y.Z` comment.

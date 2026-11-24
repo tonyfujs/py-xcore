@@ -42,7 +42,7 @@ private modules behind them (`_transport`, `_queries`, `_decode`, `_encode`,
 ## 2. Current state
 
 **Offline suite.** 206 tests across seven files, all green, run in CI on every
-pull request on Python 3.11–3.13 (`ci.yml`, `ubuntu-latest` only):
+pull request on Python 3.11–3.14 (`ci.yml`, `ubuntu-latest` only):
 
 | File | Tests | Classes |
 |---|---|---|
@@ -91,7 +91,7 @@ untested unless a unit test happens to cover it (§8).
 
 | Level | What it proves | Where | When |
 |---|---|---|---|
-| **Unit** | each module's contract, one function at a time | GitHub Actions `ci.yml`, Python 3.11–3.13 | every pull request |
+| **Unit** | each module's contract, one function at a time | GitHub Actions `ci.yml`, Python 3.11–3.14 | every pull request |
 | **Client end-to-end, offline** | the public methods over `FakeService` and captured payloads, including the URL sent and the object returned | GitHub Actions | every pull request |
 | **pysdmx canaries** | each pysdmx defect we work around is still present | GitHub Actions | every pull request, and against pysdmx's newest release (§6.4) |
 | **Live** | the client against the real service, and the documentation examples executed | scheduled Quarto report on Posit Connect (§7) | on a schedule; `make live` on demand |
@@ -219,12 +219,15 @@ workaround to retire (`tests/test_decode.py:77-86`).
 |---|---|---|
 | CL-WA-01 | Register a `workaround(id)` pytest marker; tag each test that exercises a workaround | P2 |
 | CL-WA-02 | Extend `tests/test_workarounds.py`: every id in the Active table has at least one tagged test | P2 |
-| CL-WA-03 | A canary for each pysdmx issue the client works around, calling pysdmx directly on the captured payload that triggers it, with a docstring naming the workaround to retire. Missing today: P-02, P-03, P-05, P-06, P-11. Implicit today, to make explicit: P-01 (`tests/test_decode.py:212`, which also lacks a `match=`) and P-07 (`tests/test_decode.py:208`, which fails once pysdmx models `Merge`) | P2 |
+| CL-WA-03 | A canary for each pysdmx issue the client works around, calling pysdmx directly on the captured payload that triggers it, with a docstring naming the workaround to retire. Missing today: P-03, P-05, P-06, P-11 (P-02 needs none: pysdmx 1.22 fixed it). Implicit today, to make explicit: P-01 (`tests/test_decode.py:212`, which also lacks a `match=`) and P-07 (`tests/test_decode.py:208`, which fails once pysdmx models `Merge`) | P2 |
 | CL-WA-04 | The "Kept regardless" rules: reads send only `GET`, and only the three structure writes send anything else; a write is never retried or redirected; the API key travels on writes only; nothing dispatches on `Content-Type`; no conditional request headers; `dimensionAtObservation=AllDimensions` is always sent | P2 |
 
 The service-side counterpart — a drift test that fails when *xcore* fixes a
 `D-nn` — is the API plan's retirement map (API plan §5-I). The canaries for
-P-13 to P-17 exist (`tests/test_encode.py`, `TestPysdmxCanaries`).
+P-13, P-16 and P-17 exist (`tests/test_encode.py`, `TestPysdmxCanaries`). Those
+for P-14 and for the tuple half of P-15 fired on pysdmx 1.23 and were removed
+with the workarounds they guarded; the open half of P-15 is pinned by
+`test_structure_message_rejects_an_artefact_pysdmx_does_not_write`.
 
 ### 5.8 Structure writes and the API key
 
@@ -283,8 +286,8 @@ instead of passing slowly. No new dependency. (P2)
 | Addition | Why | Pri |
 |---|---|---|
 | One `windows-latest` job | development happens on Windows; CI runs only Ubuntu | P2 |
-| One `--resolution lowest-direct` job | prove the `pysdmx>=1.19` and `httpx>=0.28` floors in `pyproject.toml:31-32` | P2 |
-| A scheduled job against pysdmx's newest release | the canaries (§5.7) fire when pysdmx ships a fix, not when someone next bumps the lock | P2 |
+| One `--resolution lowest-direct` job | prove the `pysdmx>=1.23` and `httpx>=0.28` floors in `pyproject.toml:33-34` | P2 |
+| A scheduled job against pysdmx's newest release | the canaries (§5.7) fire when pysdmx ships a fix, not when someone next bumps the lock | done: `make drift`, `upstream-drift.yml` (weekly) |
 
 ---
 
