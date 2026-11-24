@@ -102,9 +102,8 @@ reference:
         - SdmxClient
         - XcoreClient
     - title: Results
-      desc: Result types of this package's own.
+      desc: The result type of this package's own.
       contents:
-        - Availability
         - SubmissionReceipt
     - title: Errors
       desc: Raised when the service, or the network, fails a request.

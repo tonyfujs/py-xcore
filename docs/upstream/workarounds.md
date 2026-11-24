@@ -14,7 +14,9 @@ deletable.
 | Data is requested as SDMX-CSV 2.0, and SDMX-JSON data formats are refused at construction | P-01 | `SdmxClient.__init__` | pysdmx reads SDMX-JSON data messages |
 | Structures are read with `validate=False` by default | P-03, D-32, D-39 | `SdmxClient.__init__` default | pysdmx detects the format structurally and the service declares the version it emits |
 | `metadataStructures` (and every array the client does not consume) is removed from a structure message before decoding | P-04 | `XcoreClient._prepare_structure_message` | pysdmx defaults the optional metadata-attribute fields |
-| Availability messages are decoded by the client into `Availability` | P-05, P-03, D-32, D-41, D-42, D-49 | `availability.parse_availability` | the client returns pysdmx's `AvailabilityConstraint`, which 1.22 can build from xcore's payload once its `meta.schema` names a structure schema (P-03, D-32) |
+| Availability messages are read with pysdmx's SDMX-JSON structure reader, not `read_sdmx` | P-03, D-32 | `_decode.read_availability` | `read_sdmx` recognises a message structurally, or the service names a structure schema (`tests/test_decode.py` notices) |
+| A cube region that carries `isIncluded` without `include` gets `include` before decoding | D-42 | `_decode._repair_region` | the service always emits `include` |
+| An empty availability result loses its key values before decoding: no empty value lists, no 1970 time range | D-41, D-49 | `_decode._repair_region` | the service omits the key values of an empty result |
 | A header-only SDMX-CSV body becomes an empty schema-typed dataset | P-06 | `_decode.read_dataset` | the reader returns an empty dataset |
 | Dataset-level attributes move into `attributes` only when their value is constant; a varying column stays in the frame with a logged warning | D-53, P-11 | `_decode._hoist_dataset_attributes` | the DSD attaches `SOURCE` where its values live, and pysdmx checks uniqueness before hoisting |
 | Attribute-only SDMX-CSV rows come back as data rows with an empty measure | P-12 | `get_data` docstrings (no marker) | pysdmx folds attribute rows into the observations they qualify |
@@ -63,6 +65,7 @@ so they carry no marker and no removal condition.
 
 | Workaround | Answered | Retired by |
 |---|---|---|
+| Availability messages are decoded by the client into its own `Availability` type | P-05 | pysdmx 1.22.0, which decodes string values and `timeRange` into its `AvailabilityConstraint`; `get_availability` returns that |
 | Runtime dependency is `pysdmx[data,json]`, not `pysdmx[data]` | P-02 | pysdmx 1.22.0, which imports the validator only when validating. The extra stays, because `validate=True` needs it |
 | Every submitted message gets an explicit header with a fresh id and the current time | P-14 | pysdmx 1.21.0, where `Header()` computes its defaults per instance |
 | Artefacts are passed to the writer as a list | P-15 | pysdmx 1.20.0, where `write_sdmx` accepts any sequence. The other half of P-15 is still active |

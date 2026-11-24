@@ -114,9 +114,9 @@ contract, once, in the library — and it makes every pipeline testable offline.
 
 **Hierarchies (G2, G3).** `get_hierarchy()` from either source, returning
 `pysdmx.model.Hierarchy` so it composes with pysdmx: an SDMX 3.0 Hierarchy artefact (FMR;
-xcore answers 404), or a codelist's parent links, decoded by py-xcore itself as
-`availability.py` already does where pysdmx falls short — with a `WORKAROUND` marker and a
-register entry. On top: `members(code)` (distinct leaves, at any depth), `overlaps()` (15's
+xcore answers 404), or a codelist's parent links, decoded by py-xcore itself where pysdmx
+falls short (as availability was, until pysdmx 1.22 decoded it) — with a `WORKAROUND` marker
+and a register entry. On top: `members(code)` (distinct leaves, at any depth), `overlaps()` (15's
 SSF = AFE + AFW), validity (`valid_to`, and `rel_valid_from/to` per relationship — what
 Tboung Khmum's split needs), and a consistency check against the dimension it will be applied
 to (15 refuses a hierarchy built on another codelist).

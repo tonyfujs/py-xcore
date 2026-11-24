@@ -8,10 +8,15 @@ from importlib.metadata import PackageNotFoundError, version
 
 from pysdmx.api.qb import ApiVersion, DataFormat
 from pysdmx.io.pd import PandasDataset
-from pysdmx.model import Codelist, Dataflow, DataStructureDefinition, Schema
+from pysdmx.model import (
+    AvailabilityConstraint,
+    Codelist,
+    Dataflow,
+    DataStructureDefinition,
+    Schema,
+)
 from pysdmx.model.message import StructureMessage
 
-from py_xcore.availability import Availability
 from py_xcore.client import SdmxClient, XcoreClient
 from py_xcore.errors import (
     ServiceBadRequestError,
@@ -34,7 +39,7 @@ except PackageNotFoundError:  # pragma: no cover - only hit in a non-installed t
 
 __all__ = [
     "ApiVersion",
-    "Availability",
+    "AvailabilityConstraint",
     "Codelist",
     "DataFormat",
     "DataStructureDefinition",

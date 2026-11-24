@@ -7,7 +7,12 @@ from datetime import UTC, datetime
 import pytest
 from pysdmx.api.qb import ApiVersion, DataFormat
 from pysdmx.errors import Invalid, Unauthorized
-from pysdmx.model import Codelist, Dataflow, DataStructureDefinition
+from pysdmx.model import (
+    AvailabilityConstraint,
+    Codelist,
+    Dataflow,
+    DataStructureDefinition,
+)
 
 from py_xcore.client import SdmxClient, XcoreClient
 from py_xcore.errors import (
@@ -23,6 +28,8 @@ from tests.fixtures.fxtr_client import (
     BASE_URL,
     FAKE_API_KEY,
     FakeService,
+    availability_constraint,
+    availability_message,
     example_bytes,
 )
 from tests.fixtures.fxtr_structures import (
@@ -273,12 +280,22 @@ class TestGetAvailability:
         self, sdmx_client, fake_service
     ) -> None:
         result = sdmx_client.get_availability("TN1", "MILLED_RICE", "1.0")
-        assert result.observation_count == 97
-        assert len(result.values["REF_AREA"]) == 26
+        assert isinstance(result, AvailabilityConstraint)
+        assert result.obs_count == 97
         assert (
             fake_service.urls[-1]
             == f"{BASE_URL}/availability/dataflow/TN1/MILLED_RICE/1.0"
         )
+
+    def test_get_availability_lists_the_values_per_component(self, sdmx_client) -> None:
+        result = sdmx_client.get_availability("TN1", "MILLED_RICE", "1.0")
+        values = {kv.id: len(kv.values) for kv in result.cube_region.key_values}
+        assert values == {
+            "TIME_PERIOD": 0,
+            "REF_AREA": 26,
+            "UNIT_MEASURE": 1,
+            "FREQ": 1,
+        }
 
     def test_get_availability_sends_filters_mode_and_component(
         self, sdmx_client, fake_service
@@ -295,13 +312,27 @@ class TestGetAvailability:
             b"/sdmx/availability/dataflow/TN1/MILLED_RICE/1.0/*/REF_AREA?c%5BFREQ%5D=A&mode=available"
         )
 
-    def test_get_availability_returns_the_empty_result(
+    def test_get_availability_returns_the_empty_result_as_served(
         self, sdmx_client, fake_service
     ) -> None:
         fake_service.availability_body = example_bytes("availability-empty.json")
         result = sdmx_client.get_availability("TN1", "MILLED_RICE", "1.0")
-        assert result.observation_count == 0
-        assert result.time_range is None
+        assert result.obs_count == 0
+        assert len(result.cube_region.key_values) == 4
+
+    def test_get_availability_wraps_an_empty_body(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.availability_body = b""
+        with pytest.raises(ServiceInternalError, match="Empty availability response"):
+            sdmx_client.get_availability("TN1", "MILLED_RICE", "1.0")
+
+    def test_get_availability_wraps_an_unreadable_body(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.availability_body = b"Internal Server Error"
+        with pytest.raises(ServiceInternalError, match="Unusable response"):
+            sdmx_client.get_availability("TN1", "MILLED_RICE", "1.0")
 
     def test_get_availability_rejects_an_unknown_component(self, sdmx_client) -> None:
         with pytest.raises(ValueError, match="unknown component id"):
@@ -705,6 +736,32 @@ class TestXcoreCheckDataArguments:
     def test_generic_rules_still_apply(self, xcore_client) -> None:
         with pytest.raises(ValueError, match="4 parts but the dataflow has 3"):
             xcore_client.get_data("TN1", "MILLED_RICE", "1.0", key="A.B.C.D")
+
+
+class TestXcoreGetAvailability:
+    def test_get_availability_reports_an_empty_result_without_key_values(
+        self, xcore_client, fake_service
+    ) -> None:
+        fake_service.availability_body = example_bytes("availability-empty.json")
+        result = xcore_client.get_availability("TN1", "MILLED_RICE", "1.0")
+        assert (result.obs_count, result.cube_region.key_values) == (0, ())
+
+    def test_get_availability_reads_is_included_when_include_is_absent(
+        self, xcore_client, fake_service
+    ) -> None:
+        cube_region = {
+            "isIncluded": False,
+            "keyValues": [{"id": "FREQ", "values": ["A"]}],
+        }
+        fake_service.availability_body = availability_message(
+            availability_constraint(cubeRegions=[cube_region])
+        )
+        result = xcore_client.get_availability("TN1", "MILLED_RICE", "1.0")
+        assert result.cube_region.is_included is False
+
+    def test_get_availability_keeps_a_populated_result(self, xcore_client) -> None:
+        result = xcore_client.get_availability("TN1", "MILLED_RICE", "1.0")
+        assert (result.obs_count, len(result.cube_region.key_values)) == (97, 4)
 
 
 class TestXcoreCheckAvailabilityArguments:

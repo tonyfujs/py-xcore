@@ -9,8 +9,14 @@ from io import BytesIO
 import pandas as pd
 from pysdmx.errors import Invalid
 from pysdmx.io import read_sdmx
+from pysdmx.io.json.sdmxjson2.reader.structure import read as read_structure_message
 from pysdmx.io.pd import PandasDataset
-from pysdmx.model import Dataflow, DataStructureDefinition, Schema
+from pysdmx.model import (
+    AvailabilityConstraint,
+    Dataflow,
+    DataStructureDefinition,
+    Schema,
+)
 from pysdmx.model.dataset import ActionType
 from pysdmx.model.message import StructureMessage
 
@@ -32,6 +38,12 @@ CONSUMED_STRUCTURE_ARRAYS: frozenset[str] = frozenset(
 
 #: Attachment level pysdmx uses for dataset-level attributes.
 _DATASET_LEVEL: str = "D"
+
+#: The annotation an availability constraint carries its observation count in.
+_OBS_COUNT_ANNOTATION: str = "obs_count"
+
+#: The annotation type pysdmx reads the availability counts from.
+_METRICS_ANNOTATION_TYPE: str = "sdmx_metrics"
 
 
 def keep_structure_arrays(
@@ -86,6 +98,119 @@ def read_structures(body: bytes, *, validate: bool) -> StructureMessage:
     if not body.strip():
         raise Invalid("Empty structure response")
     return read_sdmx(BytesIO(body), validate=validate)
+
+
+def read_availability(body: bytes, *, validate: bool) -> AvailabilityConstraint:
+    """Parse an SDMX-JSON availability message with pysdmx.
+
+    An availability message is a structure message holding one data constraint
+    with role ``Actual``, which pysdmx models as an ``AvailabilityConstraint``.
+
+    Args:
+        body: The raw message.
+        validate: Run pysdmx's JSON-schema validation first.
+
+    Returns:
+        The constraint: the observation count, and the cube region listing the
+        values and the time range that hold data.
+
+    Raises:
+        Invalid: If the body is empty or not UTF-8, if pysdmx cannot parse it,
+            or if it does not hold exactly one availability constraint.
+    """
+    if not body.strip():
+        raise Invalid("Empty availability response")
+    try:
+        text = body.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise Invalid("Availability response is not UTF-8", str(exc)) from exc
+    # WORKAROUND(P-03, D-32): read_sdmx recognises a message by its schema URL
+    # alone, and xcore's availability messages name a data schema. The client
+    # asked for SDMX-JSON, so it reads the answer with pysdmx's reader for it.
+    message = read_structure_message(text, validate=validate)
+    constraints = message.get_availability_constraints()
+    if len(constraints) != 1:
+        raise Invalid(
+            "Expected exactly one availability constraint",
+            f"Found {len(constraints)} data constraint(s) with role Actual",
+        )
+    return constraints[0]
+
+
+def repair_availability(body: bytes) -> bytes:
+    """Bring an xcore availability message in line with SDMX-JSON 2.0.0.
+
+    Two things are repaired, each only where it is needed:
+
+    - a cube region that says whether it is included with ``isIncluded`` alone
+      gets the normative ``include``;
+    - a result that matched nothing loses its key values, which xcore fills
+      with empty value lists and a 1970 time range.
+
+    Args:
+        body: The raw availability message.
+
+    Returns:
+        The repaired message, or ``body`` itself when there is nothing to
+        repair or it is not a data-constraint message. Such a body is left for
+        :func:`read_availability` to report.
+    """
+    try:
+        decoded: object = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return body
+    data = decoded.get("data") if isinstance(decoded, dict) else None
+    constraints = data.get("dataConstraints") if isinstance(data, dict) else None
+    if not isinstance(constraints, list):
+        return body
+    repaired = False
+    for constraint in constraints:
+        if not isinstance(constraint, dict):
+            continue
+        regions = constraint.get("cubeRegions")
+        if not isinstance(regions, list):
+            continue
+        matched_nothing = _matched_nothing(constraint)
+        for region in regions:
+            if isinstance(region, dict) and _repair_region(region, matched_nothing):
+                repaired = True
+    return json.dumps(decoded).encode("utf-8") if repaired else body
+
+
+def _matched_nothing(constraint: dict[str, object]) -> bool:
+    """Whether a constraint's observation count is zero."""
+    annotations = constraint.get("annotations")
+    if not isinstance(annotations, list):
+        return False
+    for annotation in annotations:
+        if not isinstance(annotation, dict):
+            continue
+        if annotation.get("id") != _OBS_COUNT_ANNOTATION:
+            continue
+        if annotation.get("type") != _METRICS_ANNOTATION_TYPE:
+            continue
+        title = annotation.get("title")
+        if isinstance(title, str) and title.isdecimal() and int(title) == 0:
+            return True
+    return False
+
+
+def _repair_region(region: dict[str, object], matched_nothing: bool) -> bool:
+    """Repair one cube region in place; say whether anything changed."""
+    changed = False
+    # WORKAROUND(D-42): ``include`` is normative; xcore sometimes sends only
+    # ``isIncluded``, which pysdmx does not read.
+    included = region.get("isIncluded")
+    if region.get("include") is None and isinstance(included, bool):
+        region["include"] = included
+        changed = True
+    # WORKAROUND(D-41, D-49): an empty result lists every dimension with no
+    # value, which the schema forbids, and pins the time range to the 1970
+    # epoch. Neither is coverage: an empty result has no key values.
+    if matched_nothing and region.get("keyValues") != []:
+        region["keyValues"] = []
+        changed = True
+    return changed
 
 
 def dataflow_schema(message: StructureMessage) -> tuple[Dataflow, Schema]:

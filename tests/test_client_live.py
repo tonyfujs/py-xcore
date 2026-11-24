@@ -96,7 +96,7 @@ class TestXcore:
 
     def test_availability_counts_every_observation(self, xcore: XcoreClient) -> None:
         result = xcore.get_availability(QA_AGENCY, QA_DATAFLOW, QA_VERSION)
-        assert result.observation_count == QA_TOTAL_OBSERVATIONS
+        assert result.obs_count == QA_TOTAL_OBSERVATIONS
 
     def test_unknown_dataflow_is_not_found(self, xcore: XcoreClient) -> None:
         with pytest.raises(ServiceNotFoundError, match="Not Found"):

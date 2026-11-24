@@ -56,6 +56,59 @@ def codelist_message() -> bytes:
     return json.dumps(doc).encode("utf-8")
 
 
+def availability_message(*constraints: dict[str, Any]) -> bytes:
+    """An availability message holding ``constraints``.
+
+    With no argument it holds one :func:`availability_constraint`.
+    """
+    doc = {
+        "meta": {
+            "id": "IREF000001",
+            "prepared": "2026-01-01T00:00:00Z",
+            "sender": {"id": "TEST"},
+        },
+        "data": {"dataConstraints": list(constraints or [availability_constraint()])},
+    }
+    return json.dumps(doc).encode("utf-8")
+
+
+def availability_constraint(**overrides: Any) -> dict[str, Any]:
+    """A minimal constraint with role ``Actual``; ``overrides`` replace its keys.
+
+    Passing ``None`` for a key removes it.
+    """
+    constraint: dict[str, Any] = {
+        "role": "Actual",
+        "id": "C",
+        "agencyID": "SDMX",
+        "version": "1.0",
+        "name": "Availability",
+        "annotations": [{"id": "obs_count", "title": "3", "type": "sdmx_metrics"}],
+        "constraintAttachment": {
+            "dataflows": [
+                "urn:sdmx:org.sdmx.infomodel.datastructure.Dataflow=TN1:F(1.0)"
+            ]
+        },
+        "cubeRegions": [
+            {
+                "include": True,
+                "keyValues": [
+                    {"id": "REF_AREA", "values": ["A", "B"]},
+                    {
+                        "id": "TIME_PERIOD",
+                        "timeRange": {
+                            "startPeriod": {"period": "2014", "isInclusive": True},
+                            "endPeriod": {"period": "2017", "isInclusive": True},
+                        },
+                    },
+                ],
+            }
+        ],
+    }
+    constraint.update(overrides)
+    return {key: value for key, value in constraint.items() if value is not None}
+
+
 def header_only_csv() -> bytes:
     """The SDMX-CSV header of ``data.csv`` alone: what an empty result looks like."""
     return example_bytes("data.csv").split(b"\n", 1)[0] + b"\n"
