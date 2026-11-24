@@ -8,6 +8,19 @@ underneath it.
 
 <!-- version list -->
 
+## v0.4.0 (2026-11-24)
+
+### Bug Fixes
+
+- **deps**: Require pysdmx 1.23 and retire the workarounds it fixes
+  ([`db5286f`](https://github.com/tonyfujs/py-xcore/commit/db5286f2ce66cd49d01186473d3de67badc4bd6c))
+
+### Features
+
+- Support python 3.14
+  ([`ba6932a`](https://github.com/tonyfujs/py-xcore/commit/ba6932ae61b776885ee5fad479ece65d3139f39f))
+
+
 ## v0.3.0 (2026-11-19)
 
 ### Bug Fixes
