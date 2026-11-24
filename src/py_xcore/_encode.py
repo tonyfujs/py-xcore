@@ -8,10 +8,8 @@ only.
 from __future__ import annotations
 
 import json
-import uuid
 from collections import Counter
 from collections.abc import Sequence
-from datetime import UTC, datetime
 
 from pysdmx.api.qb import StructureQuery
 from pysdmx.errors import Invalid
@@ -52,19 +50,11 @@ def structure_message(artefacts: Sequence[MaintainableArtefact]) -> bytes:
         )
     for artefact in artefacts:
         _check_enumerations(artefact)
-    # WORKAROUND(P-14): pysdmx's Header defaults are fixed at import, so every
-    # default header of a process carries the same id and preparation time.
-    header = Header(
-        id=str(uuid.uuid4()),
-        prepared=datetime.now(UTC),
-        sender=Organisation(id=agency_id(artefacts[0])),
-    )
+    # pysdmx gives each header a fresh id and the current time; only the
+    # sender is the client's to state.
+    header = Header(sender=Organisation(id=agency_id(artefacts[0])))
     try:
-        # WORKAROUND(P-15): the writer refuses a tuple, with a message that
-        # blames the artefacts rather than the container.
-        text = write_sdmx(
-            list(artefacts), STRUCTURE_FORMAT, prettyprint=False, header=header
-        )
+        text = write_sdmx(artefacts, STRUCTURE_FORMAT, prettyprint=False, header=header)
     except Invalid as exc:
         raise ValueError(f"pysdmx cannot write {', '.join(urns)}: {exc}") from exc
     if text is None:  # pragma: no cover - only None when writing to a file

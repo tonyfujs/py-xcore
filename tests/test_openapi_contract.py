@@ -50,6 +50,7 @@ from pysdmx.io import read_sdmx
 
 from _probe_manifest import expand, load_manifest
 from _sandbox import check_write
+from py_xcore._encode import MaintainableArtefact
 from tests.fixtures.fxtr_openapi import (
     EXAMPLE_SCHEMA_MAP,
     EXAMPLE_SDMX_SCHEMA_MAP,
@@ -847,8 +848,13 @@ class TestPublishFixtures:
     def test_json_body_parses_with_pysdmx(self, text: str) -> None:
         # pysdmx's XML reader needs the `xml` extra, which is not installed, so
         # pysdmx covers the JSON bodies only. An empty parse fails here too.
-        artefacts = read_sdmx(text).structures or []
-        assert {artefact.agency for artefact in artefacts} == {SANDBOX_AGENCY}
+        agencies = set()
+        for artefact in read_sdmx(text).structures or []:
+            # pysdmx 1.20 lets a message carry availability constraints, which
+            # have no agency; a write body holds maintainable artefacts only.
+            assert isinstance(artefact, MaintainableArtefact)
+            agencies.add(artefact.agency)
+        assert agencies == {SANDBOX_AGENCY}
 
     @pytest.mark.parametrize(
         "path",

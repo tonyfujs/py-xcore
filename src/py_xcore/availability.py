@@ -1,8 +1,10 @@
 """The result of an availability query, and its decoder.
 
-Decoded here rather than by pysdmx because pysdmx rejects the string form of
-cube-region values and drops ``timeRange`` (P-05), and cannot recognise the
-message without a schema URL (P-03).
+Decoded here rather than by pysdmx. Since 1.22 pysdmx models these messages as
+an ``AvailabilityConstraint`` (P-05), but ``read_sdmx`` recognises a message by
+its schema URL alone (P-03), and xcore's availability messages name a data
+schema (D-32). Returning pysdmx's type is a change to the public API, planned
+separately.
 """
 
 from __future__ import annotations
@@ -46,8 +48,9 @@ def parse_availability(body: bytes) -> Availability:
     Raises:
         Invalid: If the body is not a data-constraint message.
     """
-    # WORKAROUND(P-05, P-03): pysdmx cannot decode a populated availability
-    # message, nor detect one without a schema URL.
+    # WORKAROUND(P-05, P-03): pysdmx does not recognise an availability message
+    # that names no structure schema, and the client's result type predates
+    # pysdmx's AvailabilityConstraint.
     if not body.strip():
         return Availability(dataflow_urn=None, observation_count=0)
     try:

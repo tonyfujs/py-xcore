@@ -6,12 +6,10 @@ from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
-from pysdmx.errors import Invalid
 from pysdmx.io import write_sdmx
 from pysdmx.io.format import Format
 from pysdmx.model import Component, Concept, MetadataReport, Role
 from pysdmx.model.__base import MaintainableArtefact
-from pysdmx.model.message import Header
 
 from py_xcore import _encode
 from tests.fixtures.fxtr_openapi import load_sdmx_schema
@@ -225,13 +223,6 @@ class TestPysdmxCanaries:
         assert body is not None
         components = json.loads(body)["data"]["dataStructures"][0]
         assert components["dataStructureComponents"]["groups"] == []
-
-    def test_p14_header_defaults_are_fixed_at_import(self) -> None:
-        assert (Header().id, Header().prepared) == (Header().id, Header().prepared)
-
-    def test_p15_the_writer_rejects_a_tuple(self) -> None:
-        with pytest.raises(Invalid, match="Only maintainable artefacts"):
-            write_sdmx((workflow_codelist(),), Format.STRUCTURE_SDMX_JSON_2_0_0)
 
     def test_p16_the_writer_emits_no_names_map(self) -> None:
         body = write_sdmx([workflow_codelist()], Format.STRUCTURE_SDMX_JSON_2_0_0)

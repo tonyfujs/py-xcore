@@ -23,13 +23,14 @@ classifiers = [
     "Typing :: Typed",
     "Operating System :: OS Independent",
 ]
-# Python 3.14 is excluded on purpose: pysdmx's `data` extra pins numpy<2.3,
-# which has no CPython 3.14 wheels (docs/upstream/pysdmx-issues.md, P-09).
-# `json` is needed because pysdmx's SDMX-JSON structure reader imports
-# jsonschema at module level even when validation is off (P-02).
+# The pysdmx floor is the release the workaround register was last checked
+# against (docs/upstream/pysdmx-issues.md): the client relies on fixes that
+# 1.20-1.22 shipped (P-14, P-15), and the test suite runs against this release.
+# `json` is what `validate=True` needs; reading with validation off has not
+# needed it since pysdmx 1.22 (P-02).
 dependencies = [
     "httpx>=0.28",
-    "pysdmx[data,json]>=1.19",
+    "pysdmx[data,json]>=1.23",
 ]
 
 [project.urls]
