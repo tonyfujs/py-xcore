@@ -1,7 +1,14 @@
 # pysdmx issues found while building py_xcore
 
-Package: `pysdmx` **1.19.0** (PyPI, 2026-09-03), `github.com/bis-med-it/pysdmx`.
-All file references are to the installed package (`pysdmx/…`). Normative
+Package: `pysdmx` **1.23.0** (PyPI, 2026-11-20), `github.com/bis-med-it/pysdmx`.
+The register was first written against 1.19.0 and re-checked against 1.23.0 on
+2026-11-24: every offline reproduction was run again. The ones that need a live
+service (P-10, P-12, and the BIS line of P-03) were checked against the source
+they describe instead. An entry pysdmx has fixed keeps its id and says which
+release fixed it.
+
+All file references are to the installed package (`pysdmx/…`) at 1.23.0, unless
+an entry says it describes 1.19.0. Normative
 references are to the SDMX-JSON 2.0.0 schemas vendored in
 [`../api/schemas/`](../api/schemas/) and to the payloads in
 [`../api/examples/`](../api/examples/), which were captured verbatim from the
@@ -11,27 +18,27 @@ xcore QA service and validate against those schemas
 **Entry ids are stable, not ordered**, following the convention of
 `DEVIATIONS.md`. Each entry is written to be pasted into a GitHub issue.
 
-| Id | Title | Kind | py_xcore today |
-|---|---|---|---|
-| P-01 | No SDMX-JSON data reader, in any version | gap | requests SDMX-CSV instead |
-| P-02 | SDMX-JSON structure reader needs the `json` extra even with `validate=False` | bug | depends on `pysdmx[json]` |
-| P-03 | Format detection trusts the `$schema` / `meta.schema` URL and cannot be overridden | bug | reads with `validate=False`; decodes availability itself |
-| P-04 | Metadata attributes require `minOccurs`, `maxOccurs`, `isPresentational`; the schema requires only `conceptIdentity` | bug | drops `metadataStructures` before decoding |
-| P-05 | Cube-region `values` must be objects; the normative string form is rejected and `timeRange` is dropped | bug | decodes availability itself |
-| P-06 | SDMX-CSV reader rejects a header-only file (an empty result) | bug | builds the empty dataset from the schema |
-| P-07 | No `Merge` action; CSV `M` maps to `Append` | gap | documents it |
-| P-08 | `RestService` percent-encodes path segments and opens a client per request | improvement | own transport |
-| P-09 | `pysdmx[data]` cannot install on CPython 3.14 | packaging | supports 3.11–3.13 |
-| P-10 | `RegistryClient.get_dataflow_details` requires `/schema` | improvement | own `get_schema` |
-| P-11 | `get_datasets` hoists dataset-level attributes by taking the first distinct value, without checking uniqueness | bug | attaches the schema itself; hoists only constant values |
-| P-12 | SDMX-CSV 2.0 attribute-only rows are returned as observations | gap | documents it |
-| P-13 | The SDMX-JSON writer emits `"groups": []` for a DSD without groups, which the schema forbids | bug | drops the empty list |
-| P-14 | `Header()` defaults are evaluated once, at import | bug | builds every header explicitly |
-| P-15 | `write_sdmx` refuses a tuple, and silently drops an artefact it cannot serialise | bug | passes a list; counts what was written |
-| P-16 | The SDMX-JSON writer emits `name` but never `names`, so the language of every name is lost | gap | `XcoreClient` fills in `names` |
-| P-17 | The DSD writer ignores `Component.local_codes`; only `local_enum_ref` reaches the message | bug | refuses such a component |
-| P-18 | A DSD read from a message whose concepts carry no URN cannot be written back | bug | documents it |
-| P-19 | `MaintainableArtefact` is not exported from `pysdmx.model` | improvement | imports it from `pysdmx.model.__base` |
+| Id | Title | Kind | At 1.23.0 | py_xcore today |
+|---|---|---|---|---|
+| P-01 | No SDMX-JSON data reader, in any version | gap | open | requests SDMX-CSV instead |
+| P-02 | SDMX-JSON structure reader needs the `json` extra even with `validate=False` | bug | **fixed in 1.22.0** | keeps `pysdmx[json]`, which `validate=True` needs |
+| P-03 | Format detection trusts the `$schema` / `meta.schema` URL and cannot be overridden | bug | open | reads with `validate=False`; decodes availability itself |
+| P-04 | Metadata attributes require `minOccurs`, `maxOccurs`, `isPresentational`; the schema requires only `conceptIdentity` | bug | open | drops `metadataStructures` before decoding |
+| P-05 | Cube-region `values` must be objects; the normative string form is rejected and `timeRange` is dropped | bug | **mostly fixed in 1.22.0** | decodes availability itself, until it returns pysdmx's type |
+| P-06 | SDMX-CSV reader rejects a header-only file (an empty result) | bug | open | builds the empty dataset from the schema |
+| P-07 | No `Merge` action; CSV `M` maps to `Append` | gap | open | documents it |
+| P-08 | `RestService` percent-encodes path segments and opens a client per request | improvement | open | own transport |
+| P-09 | `pysdmx[data]` cannot install on CPython 3.14 | packaging | **fixed in 1.20.0** | supports 3.11–3.14 |
+| P-10 | `RegistryClient.get_dataflow_details` requires `/schema` | improvement | open | own `get_schema` |
+| P-11 | `get_datasets` hoists dataset-level attributes by taking the first distinct value, without checking uniqueness | bug | open | attaches the schema itself; hoists only constant values |
+| P-12 | SDMX-CSV 2.0 attribute-only rows are returned as observations | gap | open | documents it |
+| P-13 | The SDMX-JSON writer emits `"groups": []` for a DSD without groups, which the schema forbids | bug | open | drops the empty list |
+| P-14 | `Header()` defaults are evaluated once, at import | bug | **fixed in 1.21.0** | workaround retired |
+| P-15 | `write_sdmx` refuses a tuple, and silently drops an artefact it cannot serialise | bug | **half fixed in 1.20.0** | counts what was written |
+| P-16 | The SDMX-JSON writer emits `name` but never `names`, so the language of every name is lost | gap | open | `XcoreClient` fills in `names` |
+| P-17 | The DSD writer ignores `Component.local_codes`; only `local_enum_ref` reaches the message | bug | open | refuses such a component |
+| P-18 | A DSD read from a message whose concepts carry no URN cannot be written back | bug | open | documents it |
+| P-19 | `MaintainableArtefact` is not exported from `pysdmx.model` | improvement | open | imports it from `pysdmx.model.__base` |
 
 ---
 
@@ -47,7 +54,7 @@ read_sdmx("docs/api/examples/data-flat.json")
 
 **Observed:** `NotImplemented: Unsupported format: This flavour of SDMX-JSON is
 not supported.` The dispatch table in `pysdmx/io/reader.py` (`read_sdmx`,
-lines 67–197) has branches for `STRUCTURE_SDMX_JSON_*` and `REFMETA_SDMX_JSON_*`
+lines 33–229) has branches for `STRUCTURE_SDMX_JSON_*` and `REFMETA_SDMX_JSON_*`
 only. `pysdmx/io/json/sdmxjson2/reader/` contains `structure.py` and
 `metadata.py`; there is no data reader. `Format.DATA_SDMX_JSON_1_0_0`,
 `DATA_SDMX_JSON_2_0_0` and `DATA_SDMX_JSON_2_1_0` exist in
@@ -63,7 +70,7 @@ package cannot read.
 reader exists, `data_format=DataFormat.SDMX_JSON_2_0_0` will work with no other
 client change, because `read_sdmx` detects the format itself.
 
-### P-02 — the SDMX-JSON structure reader needs the `json` extra even with `validate=False` · bug
+### P-02 — the SDMX-JSON structure reader needs the `json` extra even with `validate=False` · bug · fixed in 1.22.0
 
 **Reproduction** (in an environment with `pysdmx` but without `jsonschema`):
 
@@ -76,7 +83,7 @@ body = open("docs/api/examples/structure-dataflow.json", "rb").read()
 read_sdmx(BytesIO(body), validate=False)
 ```
 
-**Observed:** `ModuleNotFoundError: No module named 'jsonschema'`.
+**Observed (1.19.0):** `ModuleNotFoundError: No module named 'jsonschema'`.
 `pysdmx/io/json/sdmxjson2/reader/structure.py` imports
 `pysdmx.io.json.sdmxjson2.reader.doc_validation`, which imports `jsonschema`
 and `sdmxschemas` at module level (lines 8–22), before `validate` is looked at.
@@ -88,8 +95,14 @@ passing the parameter `validate=False`"*. Importing the validator lazily inside
 same messages without `jsonschema` (`pysdmx/api/fmr/__init__.py`, `decode(…)`
 at line 103).
 
-**Impact on py_xcore:** the runtime dependency is `pysdmx[data,json]` although
-validation is off by default.
+**Fixed in 1.22.0:** the reader imports the validator inside `if validate:`
+(`reader/structure.py` lines 22–27), and the reproduction returns the dataflow
+in an environment without `jsonschema`. With `validate=True` and no extra,
+pysdmx raises an `ImportError` naming the extra.
+
+**Impact on py_xcore:** none any more. The runtime dependency stays
+`pysdmx[data,json]`, for a different reason: `validate=True` is part of the
+client's public API and needs the extra.
 
 ### P-03 — format detection trusts the `$schema` / `meta.schema` URL and cannot be overridden · bug
 
@@ -105,7 +118,7 @@ read_sdmx("docs/api/examples/availability-exact.json")
 not supported.` The file is a structure message (`data.dataConstraints`) that
 validates against the 2.0.0 structure schema. It carries no `$schema`, and its
 `meta.schema` points at a *data* schema URL (a defect of the emitting service,
-`D-32`). `pysdmx/io/input_processor.py` lines 135–153 decide the format by
+`D-32`). `pysdmx/io/input_processor.py` lines 151–169 decide the format by
 searching those two strings for `…/sdmx-json-structure-schema.json` and give
 up otherwise, without looking at the `data` keys.
 
@@ -134,6 +147,11 @@ emitting 2.0.0 (`D-32`), so pysdmx validates a 2.0.0 message against the closed
 `GET https://stats.bis.org/api/v2/structure/dataflow/BIS/WS_EER/1.0?references=descendants`
 fails `validate=True` on a URN pattern and parses with `validate=False`.
 
+Since 1.22.0 validation reads the top-level `$schema` when `meta.schema` is
+absent, and raises `Invalid` when neither names a schema pysdmx knows. Neither
+changes the two reproductions: detection still looks at the URL alone, and
+`meta.schema` still wins when present.
+
 **Expected:** structural detection (`data.dataflows`, `data.dataConstraints`,
 `data.dataSets`, …) with the URL as a hint, and a way for the caller to state
 the format or schema version (`read_sdmx(..., format=Format.…)`).
@@ -158,7 +176,7 @@ read_sdmx(BytesIO(body), validate=False)
 SDMX-JSON 2.0.0 or 2.1.0 structure message.`, caused by
 `msgspec.ValidationError: Object missing required field 'isPresentational' - at
 '$.data.metadataStructures[0].metadataStructureComponents.metadataAttributeList.metadataAttributes[0]'`.
-`pysdmx/io/json/sdmxjson2/messages/msd.py` lines 37–46 declare `id`,
+`pysdmx/io/json/sdmxjson2/messages/msd.py` lines 39–47 declare `id`,
 `conceptIdentity`, `minOccurs`, `maxOccurs` and `isPresentational` without
 defaults.
 
@@ -176,7 +194,7 @@ natural way to obtain DSD, codelists and concepts in one round trip) is
 undecodable as served. The client removes `metadataStructures` from the payload
 before handing it to pysdmx.
 
-### P-05 — cube-region `values` must be objects; the normative string form is rejected and `timeRange` is dropped · bug
+### P-05 — cube-region `values` must be objects; the normative string form is rejected and `timeRange` is dropped · bug · mostly fixed in 1.22.0
 
 **Reproduction** (offline):
 
@@ -190,13 +208,13 @@ text = open("docs/api/examples/availability-exact.json", encoding="utf-8").read(
 msgspec.json.Decoder(JsonStructureMessage, dec_hook=decoders).decode(text)
 ```
 
-**Observed:** `msgspec.ValidationError: Expected 'object', got 'str' - at
+**Observed (1.19.0):** `msgspec.ValidationError: Expected 'object', got 'str' - at
 '$.data.dataConstraints[0].cubeRegions[0].keyValues[1].values[0]'`. The payload
 has `"values": ["ASIKHM020"]`. `pysdmx/io/json/sdmxjson2/messages/constraint.py`
-line 30 models each value as `JsonValue` with a required `value: str`, i.e. the
-object form only. The same file, lines 49–51, documents that `timeRange` and
-other properties "are supported in the model but not by the FMR. Therefore,
-they are ignored for now."
+modelled each value as `JsonValue` with a required `value: str`, i.e. the
+object form only, and documented that `timeRange` and other properties "are
+supported in the model but not by the FMR. Therefore, they are ignored for
+now."
 
 **Expected:** `CubeRegionKeyType.values` items are `SimpleComponentValueType`,
 a `oneOf` of a plain string and a `{"value": …}` object
@@ -205,10 +223,29 @@ forms must decode. `timeRange` is a first-class alternative to `values`
 (`anyOf`, lines 1225–1236); dropping it silently loses the time coverage of
 every availability result.
 
-**Impact on py_xcore:** availability responses from a conforming service that
-uses the string form cannot be read through pysdmx at all; the client decodes
-them itself into a small `Availability` type. When both forms and `timeRange`
-are modelled, the client can return pysdmx's `DataConstraint` instead.
+**At 1.23.0:** the reproduction decodes. 1.20.0 modelled `timeRange`
+(`CubeKeyValue.time_range`, a `CubeTimeRange`) and added
+`AvailabilityConstraint`, which a constraint with `role: "Actual"` becomes;
+1.22.0 accepted plain-string values (`constraint.py` line 119). Calling
+`to_model()` on the decoded message gives an `AvailabilityConstraint` attached
+to `Dataflow=TN1:MILLED_RICE(1.0)`, with `obs_count == 97`, the 26 `REF_AREA`
+values and the `TIME_PERIOD` range. `availability-empty.json` decodes the same
+way, with `obs_count == 0`.
+
+What is left:
+
+- `read_sdmx` still cannot reach that decoder for this file, because of P-03:
+  the message names a data schema (`D-32`). With `meta.schema` rewritten to a
+  structure schema URL, `read_sdmx(..., validate=False)` returns the
+  constraint through `get_availability_constraints()`.
+- `include` and `removePrefix` on a key value are still ignored
+  (`constraint.py` lines 123–124).
+
+**Impact on py_xcore:** the client still decodes availability itself, into its
+own `Availability` type. Nothing in pysdmx now prevents returning
+`AvailabilityConstraint` instead, once the xcore profile corrects the schema
+URL before decoding; that changes a public return type, so it is a separate,
+breaking change.
 
 ### P-06 — the SDMX-CSV reader rejects a header-only file, which is how an empty result arrives · bug
 
@@ -227,8 +264,10 @@ read_sdmx(BytesIO(header))
 Check the docs for the proper structure on content.` The same header followed
 by one data row parses. Cause: `pysdmx/io/csv/sdmx21/reader/__init__.py` line 31
 runs `df_csv.dropna(axis=1, how="all")`, which removes every column of a
-zero-row frame, so the `STRUCTURE` / `STRUCTURE_ID` check at lines 34–42 fails
-with a misleading message.
+zero-row frame, so the `STRUCTURE` / `STRUCTURE_ID` check at lines 34–43 fails
+with a misleading message. 1.20.0 stopped rejecting empty data and
+reference-metadata messages in `read_sdmx`; SDMX-CSV fails before it gets that
+far.
 
 **Expected:** an empty `PandasDataset` carrying the header's columns (or an
 empty sequence). A header-only body is what SDMX-REST services return for a
@@ -252,7 +291,7 @@ read_sdmx(BytesIO(body)).data[0].action  # ActionType.Append
 ```
 
 **Observed:** `pysdmx/model/dataset.py` defines `Append`, `Replace`, `Delete`,
-`Information`. `pysdmx/io/csv/__csv_aux_reader.py` lines 32–39 accept `M` only
+`Information`. `pysdmx/io/csv/__csv_aux_reader.py` lines 100–107 accept `M` only
 for SDMX-CSV 2.1 input and map it to `Append`.
 
 **Expected:** an `ActionType.Merge` distinct from `Append` — SDMX 3.1 defines
@@ -265,11 +304,17 @@ result is described as informational.
 
 ### P-08 — `RestService` percent-encodes path segments and opens a client per request · improvement
 
-**Reproduction** (source): `pysdmx/api/qb/service.py` lines 420–428,
+**Reproduction** (source): `pysdmx/api/qb/service.py` lines 441–449,
 `_sanitize_query`, replaces `[`, `]`, `:`, `+`, `*` and `,` throughout the URL
-string returned by `get_url()`, path segments included; `__fetch` (lines
-177–192) applies it and creates a new `httpx.Client` for every call, with no
+string returned by `get_url()`, path segments included; `_fetch` (lines
+189–204) applies it and creates a new `httpx.Client` for every call, with no
 way to supply one.
+
+1.23.0 added a `token` argument (sent as `Authorization: Bearer`) and
+`LenientRestService`, which tolerates gzip bodies without a `Content-Encoding`
+header and follows Eurostat's asynchronous extractions. Neither touches path
+encoding or client creation: the lenient services call the same
+`_sanitize_query` and open a client per request too.
 
 **Observed against a service that matches paths before decoding** (xcore,
 `D-04`): `/data/dataflow/TN1/MILLED_RICE/%2A` → `400 Invalid SemVer Range:
@@ -287,13 +332,13 @@ certificates and testability.
 `%2B` in the query, one pooled client, one retry for `D-35`). When `RestService`
 leaves paths raw and takes an injected client, py_xcore can delegate to it.
 
-### P-09 — `pysdmx[data]` cannot install on CPython 3.14 · packaging
+### P-09 — `pysdmx[data]` cannot install on CPython 3.14 · packaging · fixed in 1.20.0
 
 **Reproduction:** `uv pip install --only-binary :all: "pysdmx[data]"` on a
 CPython 3.14 interpreter resolves to `pysdmx 1.10.1`; pinning
 `pysdmx==1.19.0` with `numpy==2.2.6` is unsatisfiable with wheels only.
 
-**Observed:** the distribution metadata declares
+**Observed (1.19.0):** the distribution metadata declares
 `numpy (>=2.1.0,<2.3) ; python_version >= "3.10" and extra == "data"` while
 also declaring `pyarrow (>=22.0,<25.0) ; python_version >= "3.14" and extra ==
 "data"`. numpy 2.2.x publishes no CPython 3.14 wheels; 2.3 is the first release
@@ -301,8 +346,11 @@ that does. The pyarrow marker shows 3.14 was intended.
 
 **Expected:** allow `numpy>=2.3` (at least for `python_version >= "3.14"`).
 
-**Impact on py_xcore:** the package supports Python 3.11–3.13. 3.14 is
-re-added to `requires-python` and CI when this is fixed.
+**Fixed in 1.20.0:** the `data` extra is now `pandas>=2.1.4` and
+`pyarrow>=14.0,<26.0`, with no numpy constraint. py_xcore's lock resolves for
+CPython 3.14 with numpy 2.5, and its unit suite passes there.
+
+**Impact on py_xcore:** none any more; the package supports Python 3.11–3.14.
 
 ### P-10 — `RegistryClient.get_dataflow_details` requires `/schema` · improvement
 
@@ -353,7 +401,7 @@ dataset.attributes  # {'SOURCE': 'MAFF_Agricultural Statistics_2017'}
 
 **Observed:** `data.csv` carries four distinct `SOURCE` values, one per year,
 while the DSD attaches `SOURCE` at dataflow level (`D-53`).
-`pysdmx/io/reader.py` lines 229–252 (`__manage_dataset_level_attributes`) take
+`pysdmx/io/reader.py` lines 280–303 (`__manage_dataset_level_attributes`) take
 `dataset.data[att.id].unique().tolist()[0]`, store it in `attributes` and delete
 the column. Three of the four values are gone, with no warning and nothing in
 the result to show it.
@@ -458,18 +506,18 @@ every other optional array.
 **Impact on py_xcore:** the client deletes an empty `groups` before submitting
 (`_encode.structure_message`).
 
-### P-14 — `Header()` defaults are evaluated once, at import · bug
+### P-14 — `Header()` defaults are evaluated once, at import · bug · fixed in 1.21.0
 
 **Reproduction** (offline):
 
 ```python
 from pysdmx.model.message import Header
 
-Header().id == Header().id  # True
-Header().prepared == Header().prepared  # True
+Header().id == Header().id  # True at 1.19.0, False at 1.23.0
+Header().prepared == Header().prepared  # True at 1.19.0, False at 1.23.0
 ```
 
-**Observed:** `pysdmx/model/message.py` lines 101 and 103 declare
+**Observed (1.19.0):** `pysdmx/model/message.py` lines 101 and 103 declare
 `id: str = str(uuid.uuid4())` and `prepared: datetime = datetime.now(timezone.utc)`
 as plain field defaults, computed once when the module is imported. Every
 message written with a default header in one process shares one id and one
@@ -479,10 +527,13 @@ a default header when none is passed.
 **Expected:** per-instance defaults (a `default_factory`), so that each header
 gets a fresh id and the time it was built.
 
-**Impact on py_xcore:** the client passes an explicit header with a fresh
-`uuid4` and the current time (`_encode.structure_message`).
+**Fixed in 1.21.0:** both fields use a `default_factory`
+(`pysdmx/model/message.py` lines 103–107).
 
-### P-15 — `write_sdmx` refuses a tuple, and silently drops an artefact it cannot serialise · bug
+**Impact on py_xcore:** none any more. `_encode.structure_message` states only
+the header's sender and leaves the id and the time to pysdmx.
+
+### P-15 — `write_sdmx` refuses a tuple, and silently drops an artefact it cannot serialise · bug · half fixed in 1.20.0
 
 **Reproduction** (offline):
 
@@ -495,7 +546,8 @@ from pysdmx.model import Code, Codelist, MetadataReport
 
 codelist = Codelist(id="CL_X", agency="A", name="X", items=[Code(id="A", name="Alpha")])
 write_sdmx((codelist,), Format.STRUCTURE_SDMX_JSON_2_0_0)
-# Invalid: Only maintainable artefacts can be written to structure formats.
+# 1.19.0: Invalid: Only maintainable artefacts can be written to structure
+# formats. 1.23.0: the message, as for a list.
 
 report = MetadataReport(
     id="R",
@@ -510,19 +562,20 @@ body = json.loads(write_sdmx([codelist, report], Format.STRUCTURE_SDMX_JSON_2_0_
 
 **Observed:** two defects in one call path.
 
-- `pysdmx/io/writer.py` line 142 wraps anything that is not a `list` in a new
-  list, so a tuple of codelists becomes a list holding one tuple, and the
-  "maintainable artefacts" check on line 145 blames the artefacts.
-- `MetadataReport` passes that check, because it is a `MaintainableArtefact`,
-  but `JsonStructures.from_model`
-  (`pysdmx/io/json/sdmxjson2/messages/structure.py` lines 163–335) gathers
+- **Fixed in 1.20.0.** At 1.19.0, `pysdmx/io/writer.py` wrapped anything that
+  was not a `list` in a new list, so a tuple of codelists became a list holding
+  one tuple, and the "maintainable artefacts" check blamed the artefacts. Line
+  143 now tests for a `Sequence`.
+- **Still open.** `MetadataReport` passes the check on line 147, because it is
+  a `MaintainableArtefact`, but `JsonStructures.from_model`
+  (`pysdmx/io/json/sdmxjson2/messages/structure.py`, from line 173) gathers
   artefacts through a fixed list of `get_*` getters, none of which returns it.
   Two artefacts go in, one comes out, and nothing says so.
 
-**Expected:** accept any `Sequence`; and raise for an artefact the format
-cannot carry, rather than drop it.
+**Expected:** raise for an artefact the format cannot carry, rather than drop
+it.
 
-**Impact on py_xcore:** the client passes `list(artefacts)` and raises
+**Impact on py_xcore:** the client passes the artefacts as given, and raises
 `ValueError` when the message holds fewer artefacts than it was given
 (`_encode.structure_message`).
 
@@ -612,7 +665,7 @@ body["data"]["dataStructures"][0]["dataStructureComponents"]["dimensionList"][
 
 **Observed:** the dimension is written with no `localRepresentation`: a coded
 dimension becomes an uncoded one, with no error.
-`pysdmx/io/json/sdmxjson2/messages/dsd.py` lines 106–112
+`pysdmx/io/json/sdmxjson2/messages/dsd.py` lines 108–116
 (`_get_json_representation`) read `comp.local_enum_ref` only. A DSD read from a
 message has both fields set, so a round trip works; a DSD built in Python with
 the natural `local_codes=codelist` does not.
@@ -647,7 +700,7 @@ write_sdmx(list(message.structures), Format.STRUCTURE_SDMX_JSON_2_0_0)
 `conceptIdentity` is a full URN. The reader resolves that URN to the `Concept`
 object in the message's own concept scheme; the concept, as written in the
 message, has no `urn` field, so the reference is lost. The writer
-(`pysdmx/io/json/sdmxjson2/messages/dsd.py` lines 83–103,
+(`pysdmx/io/json/sdmxjson2/messages/dsd.py` lines 85–107,
 `_get_concept_reference`) needs either an `ItemReference` or a concept with a
 `urn`, and raises. A DSD read from xcore's own responses round-trips, because
 xcore writes every concept's URN.
@@ -670,7 +723,7 @@ from pysdmx.model import MaintainableArtefact
 ```
 
 **Observed:** the class every artefact of a structure message derives from, and
-the one `write_sdmx` checks against (`pysdmx/io/writer.py` line 145), lives in
+the one `write_sdmx` checks against (`pysdmx/io/writer.py` line 147), lives in
 `pysdmx.model.__base` and is absent from `pysdmx.model.__all__`. A typed caller
 that accepts "any artefact that can be written" has to import it from a private
 module.

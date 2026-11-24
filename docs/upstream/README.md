@@ -29,10 +29,20 @@ The id must exist in one of the two registers, and every row of
 
 `grep -rn "WORKAROUND(" src/` therefore lists the complete debt at any time.
 
+## Noticing that upstream changed
+
+CI installs the pysdmx named in `uv.lock`, so on its own it never meets a newer
+release. `make drift` runs the unit tests against the newest one, and
+`upstream-drift.yml` does so every week. The canaries in `tests/` call pysdmx
+directly on the payload that triggers a defect, so a red drift run names the
+register entry to re-check: either pysdmx fixed something a workaround answers,
+or it changed behaviour the client relies on.
+
 ## Retiring a workaround
 
 1. Confirm the upstream fix against the version that ships it (a new pysdmx
-   release, or a re-probe of the service documented in `DEVIATIONS.md`).
+   release, or a re-probe of the service documented in `DEVIATIONS.md`). Run the
+   entry's reproduction; reading the changelog is not confirmation.
 2. Delete the code and its marker; delete or invert the tests that exercised it.
 3. Move the row in `workarounds.md` to the "Retired" table with the version or
    date that made it unnecessary.
