@@ -17,10 +17,9 @@ the design it tests is
 
 **In scope.** The public API: the 23 names in `__all__`
 (`src/py_xcore/__init__.py`), chiefly `SdmxClient` (generic SDMX-REST) and
-`XcoreClient` (the xcore profile) in `client.py`, the `Availability` and
-`SubmissionReceipt` result types, and the `ServiceError` hierarchy — plus the
-private modules behind them (`_transport`, `_queries`, `_decode`, `_encode`,
-`availability`). Since 2026-11-19 that includes the structure writes
+`XcoreClient` (the xcore profile) in `client.py`, the `SubmissionReceipt`
+result type, and the `ServiceError` hierarchy — plus the private modules behind
+them (`_transport`, `_queries`, `_decode`, `_encode`). Since 2026-11-19 that includes the structure writes
 (`submit_structures`, `replace_structure`, `delete_structure`) and the API key;
 §5.8 lists their tests.
 
@@ -50,7 +49,7 @@ pull request on Python 3.11–3.14 (`ci.yml`, `ubuntu-latest` only):
 | `tests/test_client.py` | 54 | `TestSdmxClientInit` … `TestGetAvailability`, then `TestXcore*` |
 | `tests/test_transport.py` | 34 | `TestEncodeQuery`, `TestParseServerMessage`, `TestErrorForStatus`, `TestTransportGet` |
 | `tests/test_decode.py` | 32 | `TestKeepStructureArrays`, `TestReadStructures`, `TestDataflowSchema`, `TestIsEmptyData`, `TestReadDataset` |
-| `tests/test_availability.py` | 15 | `TestParseAvailability` |
+| `tests/test_availability.py` | — | removed: `get_availability` returns pysdmx's `AvailabilityConstraint`, and the cases live in `tests/test_decode.py` as `TestReadAvailability` and `TestRepairAvailability` |
 | `tests/test_errors.py` | 8 | `TestServiceError` |
 | `tests/test_workarounds.py` | 5 | module-level: marker ↔ register consistency |
 
@@ -72,7 +71,6 @@ overstates how much of the decision logic is exercised. The gate is
 | `_queries.py` | 98.4 % | 323-324 — an unknown `detail` value |
 | `_transport.py` | 98.0 % | 106 — a JSON body with neither `errors` nor `message`; 111 — an `errors[]` entry that is not an object |
 | `_decode.py` | 93.1 % | 58 — a top-level JSON value that is not an object; 204 — several datasets; 207 — a non-`PandasDataset`; 230 — a non-dataset-level attribute; 232-233 — a dataset-level attribute absent from the columns |
-| `availability.py` | 90.0 % | 131, 138, 141, 150, 154 — odd time ranges, annotations, attachments; 159, 169 — `None` shapes; **161, 171, 179 — every shape error `_dict`/`_list`/`_str` can raise** |
 
 **Live suite.** `tests/test_client_live.py` (13 tests, `integration`): 11
 against xcore QA — the counts 97 / 3 / 46 / 26, paging, a future
@@ -113,7 +111,7 @@ first, then fix the code or correct the document, whichever is wrong.
 | CL-DEF-02 | `XcoreClient.get_structures` never calls `_check_version`, so it sends version `+`, which `SKILL.md:40` says is rejected "on every call". (`get_dataflows` passes no version, so it is not affected) | `client.py:110-146` | `xcore.get_structures("dataflow", "TN1", "MILLED_RICE", "+")` raises `ValueError` and sends nothing | call `_check_version` in `get_structures` |
 | CL-DEF-03 | The profile checks run only after the schema request, so an invalid call can send a request before raising — the quick start says validation raises "before anything is sent" | `client.py:308-309,391-399`; `user_guide/02-quick-start.qmd:127` | an invalid `attributes`, `measures`, offset-without-limit or availability `updated_after` sends **no** request | run the checks that need no schema before `_resolve`; key and filter checks need the schema and stay after, so reword the quick start to "before any data is requested" |
 | CL-DEF-04 | The `TIME_PERIOD`-in-`filters` guard (D-13) exists for `get_data` but not `get_availability` | `client.py:571-603,605-611` | blocked until the API plan's API-AVAIL-09 confirms that `/availability` shares D-13 | add the guard to `_check_availability_arguments` if it does |
-| CL-DEF-05 | `parse_availability` catches only `JSONDecodeError`, so a non-UTF-8 body escapes as a bare `UnicodeDecodeError` — a `ValueError` subclass, which callers read as their own input error | `availability.py:53-56`; compare `_decode.py:55`, which catches both | invalid UTF-8 raises `Invalid`, and through the client `ServiceInternalError` | catch `UnicodeDecodeError` too |
+| CL-DEF-05 | Fixed. `parse_availability` caught only `JSONDecodeError`, so a non-UTF-8 body escaped as a bare `UnicodeDecodeError` | — | `tests/test_decode.py::TestReadAvailability::test_read_availability_rejects_undecodable_bytes` | `_decode.read_availability`, which replaced it, raises `Invalid` |
 | CL-DEF-06 | `SdmxClient._decode` wraps only `PysdmxError`, so an `ImportError` (SDMX-ML without `pysdmx[xml]`) or an Arrow cast error escapes unwrapped, without the URL | `client.py:484-490` | an SDMX-ML `data_format` without the extra, and a body whose values fail the schema's dtypes | fail at construction, with a message naming the missing extra, when the reader for `data_format` is not installed; decide whether cast errors become `ServiceInternalError` |
 | CL-DEF-07 | Documentation drift | coverage floor: 80 in `.claude/rules/testing-conventions.md:61`, 90 in `pyproject.toml:289`; dataflow count: two in `user_guide/02-quick-start.qmd:31-32`, one in `README.md:59` | — | correct the rule to match `pyproject.toml`; settle the dataflow count by re-probe (API plan C-7) |
 
@@ -170,8 +168,14 @@ dataset-level attribute and one measure.
 
 ### 5.4 `availability`
 
-Existing: `TestParseAvailability` (15), over `availability-exact.json`,
-`availability-empty.json` and `metadata-alias.json`.
+pysdmx decodes the message since `get_availability` returns its
+`AvailabilityConstraint`; the client only chooses the reader
+(`_decode.read_availability`) and, on xcore, repairs the message first
+(`_decode.repair_availability`). Existing: `TestReadAvailability` and
+`TestRepairAvailability` in `tests/test_decode.py`, over
+`availability-exact.json`, `availability-empty.json` and `metadata-alias.json`.
+CL-AV-01 to CL-AV-03 below described the client's own decoder and no longer
+apply; CL-AV-04 is done.
 
 | ID | Test | Pri |
 |---|---|---|
@@ -264,7 +268,7 @@ example only.
 | CL-PROP-01 | `encode_query` never changes the path, leaves no raw `+`, `[`, `]` or `#` in the query, and is idempotent on already-encoded input | P2 |
 | CL-PROP-02 | `parse_server_message` returns a non-empty string for any body and any status | P2 |
 | CL-PROP-03 | `is_empty_data` never raises, for any bytes | P2 |
-| CL-PROP-04 | `parse_availability` raises only `Invalid`, for any JSON value | P2 |
+| CL-PROP-04 | `repair_availability` never raises, for any bytes; `read_availability` raises only a `PysdmxError` | P2 |
 | CL-PROP-05 | `error_for_status` returns a `ServiceError` subclass for every status 100–599, matching the mapping table | P2 |
 
 ### 6.2 Branch coverage and the gate

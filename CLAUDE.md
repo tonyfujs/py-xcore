@@ -96,13 +96,13 @@ src/py_xcore/
 ├── __init__.py       — public API re-exports, __all__, __version__
 ├── client.py         — SdmxClient (generic) and XcoreClient (xcore profile):
 │                       reads, structure writes, the API key
-├── availability.py   — Availability result type and its decoder
 ├── submission.py     — SubmissionReceipt, what a structure write returns
 ├── errors.py         — ServiceError hierarchy (subclasses pysdmx's errors)
 ├── _transport.py     — httpx session, retry on reads, one-shot writes,
 │                       query encoding, status mapping, ApiKeyAuth
 ├── _queries.py       — argument checks, pysdmx query objects, write paths
-├── _decode.py        — bytes → StructureMessage / Schema / PandasDataset
+├── _decode.py        — bytes → StructureMessage / Schema / PandasDataset /
+│                       AvailabilityConstraint
 ├── _encode.py        — pysdmx artefacts → an SDMX-JSON structure submission
 └── py.typed          — PEP 561 marker; this package ships its types
 
@@ -196,7 +196,7 @@ name, and it is the difference between correct code and plausible code.
   `py.typed`, so annotations are part of the public contract — a wrong annotation
   is a bug in downstream users' type checking. Static checking is not input
   validation: untrusted values crossing the public API are narrowed at runtime —
-  see the `_dict`/`_list`/`_str` helpers in `py_xcore/availability.py`.
+  see `keep_structure_arrays` and `repair_availability` in `py_xcore/_decode.py`.
 - **Pythonic API.** Names and signatures should read naturally to someone who has
   never seen this package's internals.
 - **Google docstrings** on every public function, enforced by ruff's `D` rules.

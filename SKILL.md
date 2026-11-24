@@ -25,7 +25,7 @@ Both are context managers. Methods, all synchronous:
 | `get_codelist(agency, resource_id, version=None)` | `Codelist` |
 | `get_schema(agency, resource_id, version=None)` | `Schema` (dataflow context, cached) |
 | `get_structures(artefact_type, agency="*", resource_id="*", version=None, *, references="none", detail="full")` | `StructureMessage` |
-| `get_availability(agency, resource_id, version=None, *, key, filters, start_period, end_period, updated_after, component_id, mode)` | `Availability` |
+| `get_availability(agency, resource_id, version=None, *, key, filters, start_period, end_period, updated_after, component_id, mode)` | `pysdmx.model.AvailabilityConstraint`: `obs_count`, and `cube_region.key_values` with the `values` or `time_range` per component |
 | `get_data(agency, resource_id, version=None, *, key, filters, start_period, end_period, updated_after, first_n_observations, last_n_observations, attributes, measures, limit, offset)` | `pysdmx.io.pd.PandasDataset` (`.data` is the DataFrame) |
 | `submit_structures(artefacts)` | `SubmissionReceipt`; `POST /structure` with any pysdmx maintainable artefacts |
 | `replace_structure(artefact)` | `SubmissionReceipt`; `PUT` on the artefact's own path (`POST` on xcore) |

@@ -12,14 +12,19 @@ import httpx
 from pysdmx.api.qb import ApiVersion, DataFormat, StructureFormat, StructureQuery
 from pysdmx.errors import PysdmxError, Unauthorized
 from pysdmx.io.pd import PandasDataset
-from pysdmx.model import Codelist, Dataflow, DataStructureDefinition, Schema
+from pysdmx.model import (
+    AvailabilityConstraint,
+    Codelist,
+    Dataflow,
+    DataStructureDefinition,
+    Schema,
+)
 from pysdmx.model.message import StructureMessage
 
 from py_xcore import _decode, _encode, _queries
 from py_xcore._encode import MaintainableArtefact
 from py_xcore._queries import Filters
 from py_xcore._transport import ApiKeyAuth, Transport, parse_server_message
-from py_xcore.availability import Availability, parse_availability
 from py_xcore.errors import (
     ServiceInternalError,
     ServiceNotFoundError,
@@ -77,8 +82,8 @@ class SdmxClient:
     """A client for any SDMX-REST 2.x service.
 
     Structures come back as pysdmx model objects, data as a pysdmx
-    ``PandasDataset`` typed by the dataflow's schema, availability as
-    :class:`~py_xcore.availability.Availability`. Data and availability queries
+    ``PandasDataset`` typed by the dataflow's schema, availability as a pysdmx
+    ``AvailabilityConstraint``. Data and availability queries
     resolve the dataflow's schema first (one cached structure request), which is
     what validates keys and filters and settles the version sent.
 
@@ -88,9 +93,9 @@ class SdmxClient:
             decides which parameters are legal; ``offset`` needs 2.2 or later.
         data_format: The format data is requested in. Must be one pysdmx can
             read: SDMX-CSV, or SDMX-ML with the ``pysdmx[xml]`` extra installed.
-        validate: Run pysdmx's JSON-schema validation on structure messages.
-            Off by default because real services declare versions they do not
-            emit.
+        validate: Run pysdmx's JSON-schema validation on structure and
+            availability messages. Off by default because real services
+            declare versions they do not emit.
         timeout: Seconds to wait for a response.
         http_client: An existing ``httpx.Client`` to send through (proxies,
             certificates, tests). It is not closed by :meth:`close`.
@@ -319,7 +324,7 @@ class SdmxClient:
         updated_after: datetime | None = None,
         component_id: str | None = None,
         mode: Literal["exact", "available"] = "exact",
-    ) -> Availability:
+    ) -> AvailabilityConstraint:
         """What the dataflow can answer for a query.
 
         Args:
@@ -336,12 +341,18 @@ class SdmxClient:
                 (values that would still match if the query were relaxed).
 
         Returns:
-            The available values, time range and observation count.
+            pysdmx's availability constraint. ``obs_count`` is the number of
+            observations the query would return, ``None`` if the service does
+            not say. ``cube_region.key_values`` holds one entry per component:
+            its ``values`` list the codes that hold data, and the time
+            dimension's entry carries a ``time_range`` instead. ``reference``
+            is the URN of the dataflow.
 
         Raises:
             ValueError: If an argument fails validation.
             ServiceError: If the service fails the request or its answer is
-                unusable.
+                unusable: an empty body, a message pysdmx cannot read, or one
+                that does not hold exactly one availability constraint.
         """
         resolved = self._resolve(agency, resource_id, version)
         self._check_availability_arguments(updated_after=updated_after)
@@ -359,8 +370,11 @@ class SdmxClient:
             mode=mode,
         )
         url = _queries.render(query, self.api_version)
-        body = self._transport.get(url, accept=STRUCTURE_ACCEPT)
-        return self._decode(url, lambda: parse_availability(body))
+        raw = self._transport.get(url, accept=STRUCTURE_ACCEPT)
+        body = self._prepare_availability_message(raw)
+        return self._decode(
+            url, lambda: _decode.read_availability(body, validate=self.validate)
+        )
 
     # -- data ---------------------------------------------------------------
 
@@ -562,6 +576,10 @@ class SdmxClient:
         """Adjust a structure message before pysdmx decodes it. Identity here."""
         return body
 
+    def _prepare_availability_message(self, body: bytes) -> bytes:
+        """Adjust an availability message before pysdmx decodes it. Identity here."""
+        return body
+
     def _check_submission(self, artefacts: Sequence[MaintainableArtefact]) -> None:
         """Profile rules for the artefacts of a write. Accepts all here."""
 
@@ -693,7 +711,10 @@ class XcoreClient(SdmxClient):
     ``api_version`` defaults to SDMX-REST 2.2.2 because xcore implements the
     ``limit`` and ``offset`` parameters that arrived in that revision.
     ``get_structures`` returns only the artefact arrays the client consumes;
-    the others are dropped before decoding (P-04).
+    the others are dropped before decoding (P-04). ``get_availability`` reports
+    a query that matches nothing with an observation count of zero and no key
+    values, where xcore sends empty value lists and a 1970 time range (D-41,
+    D-49).
 
     Reads are anonymous. Writes need the API key the xcore team issues for the
     instance, which is sent as an ``x-api-key`` header on writes only. The
@@ -842,6 +863,10 @@ class XcoreClient(SdmxClient):
         # WORKAROUND(P-04): pysdmx rejects xcore's metadataStructures, which
         # every descendants query carries.
         return _decode.keep_structure_arrays(body)
+
+    def _prepare_availability_message(self, body: bytes) -> bytes:
+        """Repair what xcore's availability messages get wrong (D-41, D-42, D-49)."""
+        return _decode.repair_availability(body)
 
     def _check_version(self, version: str | None) -> None:
         """Reject version tokens this service cannot resolve.

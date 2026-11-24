@@ -96,21 +96,33 @@ without downloading any of them:
 ```{python}
 #| eval: false
 # Get availability for the full dataflow
-client.get_availability(*FLOW).observation_count
+client.get_availability(*FLOW).obs_count
 ```
+
+The result is pysdmx's `AvailabilityConstraint`. `obs_count` is the number of
+observations the query would return. `cube_region.key_values` has one entry per
+component: `values` lists the codes that hold data, and the time dimension's
+entry carries a `time_range` instead.
 
 ```{python}
 #| eval: false
 # Get availability for a subset of the dataflow
 kenya = client.get_availability(*FLOW, filters={"REF_AREA": "KEN"})
-kenya.observation_count
-# sorted(kenya.values["INDICATOR"])  # ['POP', 'POP_PC']: two of the nine have data
-# sorted(kenya.values["SEX"])  # ['F', 'M', '_T']
-# kenya.time_range  # ('1950-01-01T00:00:00.000', '2050-12-31T23:59:59.999')
+kenya.obs_count
+
+available = {kv.id: kv for kv in kenya.cube_region.key_values}
+# sorted(v.value for v in available["INDICATOR"].values)
+# ['POP', 'POP_PC']: two of the nine have data
+# sorted(v.value for v in available["SEX"].values)  # ['F', 'M', '_T']
+
+period = available["TIME_PERIOD"].time_range
+# (period.start_period.period, period.end_period.period)
+# ('1950-01-01T00:00:00.000', '2050-12-31T23:59:59.999')
 ```
 
-`values` lists codes in whatever order the service sends them, which varies
-between calls; sort them when the order matters.
+Codes come in whatever order the service sends them, which varies between
+calls; sort them when the order matters. A query that matches nothing has an
+`obs_count` of `0` and, on xcore, no key values at all.
 
 `get_availability()` takes the same `key`, `filters`, `start_period` and
 `end_period` as `get_data()`, so you can size a slice before you fetch it.

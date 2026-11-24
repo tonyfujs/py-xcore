@@ -22,9 +22,9 @@ xcore QA service and validate against those schemas
 |---|---|---|---|---|
 | P-01 | No SDMX-JSON data reader, in any version | gap | open | requests SDMX-CSV instead |
 | P-02 | SDMX-JSON structure reader needs the `json` extra even with `validate=False` | bug | **fixed in 1.22.0** | keeps `pysdmx[json]`, which `validate=True` needs |
-| P-03 | Format detection trusts the `$schema` / `meta.schema` URL and cannot be overridden | bug | open | reads with `validate=False`; decodes availability itself |
+| P-03 | Format detection trusts the `$schema` / `meta.schema` URL and cannot be overridden | bug | open | reads with `validate=False`; reads availability with the format's own reader |
 | P-04 | Metadata attributes require `minOccurs`, `maxOccurs`, `isPresentational`; the schema requires only `conceptIdentity` | bug | open | drops `metadataStructures` before decoding |
-| P-05 | Cube-region `values` must be objects; the normative string form is rejected and `timeRange` is dropped | bug | **mostly fixed in 1.22.0** | decodes availability itself, until it returns pysdmx's type |
+| P-05 | Cube-region `values` must be objects; the normative string form is rejected and `timeRange` is dropped | bug | **mostly fixed in 1.22.0** | returns pysdmx's `AvailabilityConstraint` |
 | P-06 | SDMX-CSV reader rejects a header-only file (an empty result) | bug | open | builds the empty dataset from the schema |
 | P-07 | No `Merge` action; CSV `M` maps to `Append` | gap | open | documents it |
 | P-08 | `RestService` percent-encodes path segments and opens a client per request | improvement | open | own transport |
@@ -156,8 +156,10 @@ changes the two reproductions: detection still looks at the URL alone, and
 `data.dataSets`, …) with the URL as a hint, and a way for the caller to state
 the format or schema version (`read_sdmx(..., format=Format.…)`).
 
-**Impact on py_xcore:** structures are read with `validate=False`; availability
-messages are decoded by the client (see also P-05).
+**Impact on py_xcore:** structures are read with `validate=False`. Availability
+messages are not read with `read_sdmx` at all: the client calls
+`pysdmx.io.json.sdmxjson2.reader.structure.read`, the reader `read_sdmx` would
+dispatch to if it recognised the message (`_decode.read_availability`).
 
 ### P-04 — metadata attributes require `minOccurs`, `maxOccurs` and `isPresentational`; the schema requires only `conceptIdentity` · bug
 
@@ -235,17 +237,16 @@ way, with `obs_count == 0`.
 What is left:
 
 - `read_sdmx` still cannot reach that decoder for this file, because of P-03:
-  the message names a data schema (`D-32`). With `meta.schema` rewritten to a
-  structure schema URL, `read_sdmx(..., validate=False)` returns the
-  constraint through `get_availability_constraints()`.
+  the message names a data schema (`D-32`). The SDMX-JSON structure reader,
+  called directly, returns the constraint through
+  `get_availability_constraints()`.
 - `include` and `removePrefix` on a key value are still ignored
   (`constraint.py` lines 123–124).
 
-**Impact on py_xcore:** the client still decodes availability itself, into its
-own `Availability` type. Nothing in pysdmx now prevents returning
-`AvailabilityConstraint` instead, once the xcore profile corrects the schema
-URL before decoding; that changes a public return type, so it is a separate,
-breaking change.
+**Impact on py_xcore:** none any more. `get_availability` returns pysdmx's
+`AvailabilityConstraint`, and the client's own decoder and `Availability` type
+are gone. What the xcore profile still does to the message before pysdmx reads
+it answers the service, not pysdmx (`D-41`, `D-42`, `D-49`).
 
 ### P-06 — the SDMX-CSV reader rejects a header-only file, which is how an empty result arrives · bug
 
