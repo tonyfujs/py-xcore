@@ -42,7 +42,7 @@ private modules behind them (`_transport`, `_queries`, `_decode`, `_encode`,
 ## 2. Current state
 
 **Offline suite.** 206 tests across seven files, all green, run in CI on every
-pull request on Python 3.11–3.13 (`ci.yml`, `ubuntu-latest` only):
+pull request on Python 3.11–3.14 (`ci.yml`, `ubuntu-latest` only):
 
 | File | Tests | Classes |
 |---|---|---|
@@ -91,7 +91,7 @@ untested unless a unit test happens to cover it (§8).
 
 | Level | What it proves | Where | When |
 |---|---|---|---|
-| **Unit** | each module's contract, one function at a time | GitHub Actions `ci.yml`, Python 3.11–3.13 | every pull request |
+| **Unit** | each module's contract, one function at a time | GitHub Actions `ci.yml`, Python 3.11–3.14 | every pull request |
 | **Client end-to-end, offline** | the public methods over `FakeService` and captured payloads, including the URL sent and the object returned | GitHub Actions | every pull request |
 | **pysdmx canaries** | each pysdmx defect we work around is still present | GitHub Actions | every pull request, and against pysdmx's newest release (§6.4) |
 | **Live** | the client against the real service, and the documentation examples executed | scheduled Quarto report on Posit Connect (§7) | on a schedule; `make live` on demand |
