@@ -72,8 +72,8 @@ commands, and update the `Makefile` rather than inventing new invocations.
   subresource-integrity digests (both need network)
 - `make audit` — pip-audit over the locked dependencies
 - `make drift` — unit tests against the newest pysdmx release instead of the
-  locked one (needs network; not part of `check`; `upstream-drift.yml` runs it
-  weekly)
+  locked one, with a warning when `uv.lock` is behind it (needs network; not
+  part of `check`; `upstream-drift.yml` runs it weekly)
 - `make release-dry` — show what the next release would be, changing nothing
 
 Single test: `uv run python -m pytest -k test_name -v`
@@ -141,7 +141,8 @@ docs/testing/       — test plans: the upstream API (conformance + drift lanes)
 scripts/            — developer CLIs: the probe runner (run_api_probes.py), the
                       Insomnia/Postman builders, and their shared modules
                       (_probe_*.py, _collection_tree.py, _insomnia_export.py,
-                      _workflow_manifest.py)
+                      _workflow_manifest.py); report_pysdmx_drift.py, which
+                      `make drift` runs to say when uv.lock is behind pysdmx
 docs/roadmap.md     — proposal: from client to analyst-level workflows, gap by gap
 
 docs/openapi/, docs/sdmx-api/, docs/sdmx-json/
@@ -216,7 +217,8 @@ name, and it is the difference between correct code and plausible code.
 - **`docs.yml`** — builds the great-docs/Quarto site and deploys it to GitHub Pages from `main`.
 - **`security.yml`** — pip-audit over the lockfile, plus zizmor on the workflows.
 - **`upstream-drift.yml`** — weekly, the unit tests against the newest pysdmx
-  release rather than the locked one. A failure means pysdmx changed.
+  release rather than the locked one. A failure means pysdmx changed; a warning
+  means `uv.lock` is behind, which Dependabot does not report for pysdmx.
 
 Actions are pinned to full commit SHAs. If you add a workflow step, pin it the
 same way and add the `# vX.Y.Z` comment.
