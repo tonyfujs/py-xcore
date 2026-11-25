@@ -6,7 +6,8 @@ how versions get cut.
 ## Getting set up
 
 You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and
-Python 3.11 or newer.
+Python 3.11 or newer. The docs tools (`make docs`, the `docs` dependency group)
+need 3.11.5 or newer; `pyproject.toml` says why.
 
 ```bash
 git clone https://github.com/WB-DECIS/py-xcore.git

@@ -159,6 +159,16 @@ changelog_file = "CHANGELOG.md"
 # ----------------------------------------------------------------------
 # Lint and format
 # ----------------------------------------------------------------------
+# The docs group resolves for Python 3.11.5 and later only; the package itself
+# still supports 3.11.0. The docs tools pull in soupsieve (through jupyter,
+# nbconvert and beautifulsoup4), and every soupsieve release without a known
+# vulnerability needs 3.11.5. With one floor for everything, uv kept a
+# vulnerable soupsieve for 3.11.0-3.11.4 and `make audit` failed on it. No one
+# installs the docs group on those patch releases: CI and .python-version are
+# both newer.
+[tool.uv.dependency-groups]
+docs = { requires-python = ">=3.11.5" }
+
 [tool.ruff]
 # docs/api and probes/supercore-latency are listed so isort treats their Connect
 # render modules (_profile, _render, _latency) as first-party; without it they
