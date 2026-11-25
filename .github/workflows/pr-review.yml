@@ -53,6 +53,12 @@ jobs:
         uses: anthropics/claude-code-action@9d7150bc8a3dae8149739a88019d192b579ad90c # v1.0.193
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # TEMPORARY, for diagnosis only: the review ends 0.2 s into its first
+          # API request and the action hides the reason. This prints the
+          # action's full output to the job log, the API's error included.
+          # Remove it once the cause is known: it also prints everything a
+          # working review reads and writes.
+          show_full_output: true
           prompt: |
             Review this pull request. Focus on:
 
