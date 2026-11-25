@@ -4,6 +4,17 @@ updates:
   # Dependabot has understood pyproject.toml + uv.lock natively since the uv
   # ecosystem reached GA in March 2025, so it keeps the lockfile in sync rather
   # than only bumping constraints.
+  #
+  # With one exception that matters here: a dependency declared with extras.
+  # Dependabot reads `pysdmx[data,json]` as having no current version and ends
+  # its check with "No update possible", so it has never proposed a pysdmx bump
+  # (dependabot/dependabot-core#16431; the job log of any weekly run shows it).
+  # `jsonschema[format]` in the spec group is declared the same way, and the
+  # same report says a grouped pull request can be skipped when such a
+  # dependency is due. Nothing in this file works around that. For pysdmx,
+  # the weekly upstream-drift.yml run warns when uv.lock is behind the newest
+  # release, and `uv lock --upgrade-package pysdmx` moves it; see
+  # docs/upstream/README.md.
   - package-ecosystem: uv
     directory: /
     schedule:

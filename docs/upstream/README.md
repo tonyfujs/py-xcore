@@ -38,6 +38,15 @@ directly on the payload that triggers a defect, so a red drift run names the
 register entry to re-check: either pysdmx fixed something a workaround answers,
 or it changed behaviour the client relies on.
 
+The same run says when `uv.lock` is behind: `scripts/report_pysdmx_drift.py`
+prints a warning on the workflow run naming the locked release and the one under
+test. Moving the lock is a manual step, `uv lock --upgrade-package pysdmx`,
+because Dependabot does not propose it. It reads a dependency declared with
+extras (`pysdmx[data,json]`) as having no current version and concludes that no
+update is possible (dependabot/dependabot-core#16431). Raise the floor in
+`pyproject.toml` in the same change when the client starts relying on the new
+release, as it does whenever a workaround is retired.
+
 ## Retiring a workaround
 
 1. Confirm the upstream fix against the version that ships it (a new pysdmx

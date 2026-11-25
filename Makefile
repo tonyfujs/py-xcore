@@ -206,10 +206,16 @@ audit: ## Audit locked dependencies for known vulnerabilities
 # new one) before a user does. The upgrade lands in the environment only: uv.lock
 # is untouched, and the next `uv sync` or `uv run` restores the locked pysdmx.
 # upstream-drift.yml runs this same target weekly.
+#
+# report_pysdmx_drift.py says whether uv.lock is behind the release under test,
+# as a warning on the workflow run. That stands in for the pull request
+# Dependabot never opens for pysdmx: it reads a dependency declared with extras
+# as having no current version (dependabot/dependabot-core#16431). The report
+# runs before the tests, so a red run still says which release it was red on.
 drift: ## Run the unit tests against the newest pysdmx release (needs network)
 	uv sync --locked --group spec
 	uv pip install --upgrade "pysdmx[data,json]"
-	uv run --no-sync python -c "import pysdmx; print('pysdmx', pysdmx.__version__)"
+	uv run --no-sync python scripts/report_pysdmx_drift.py
 	uv run --no-sync python -m pytest -m "not integration"
 
 release-dry: ## Show the version the next release would produce, changing nothing
