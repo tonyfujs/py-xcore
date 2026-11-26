@@ -403,7 +403,9 @@ workflows:
       appends, R replaces, D deletes). The service has no such method: with
       the key, the first one got 400 "Malformed request, Unknown method: post
       for service: dataV3" (2026-11-12, CF-RAY a5945c01dce75d98-FRA). No route
-      names a data load, and the xcore team has been asked for theirs (see
+      names a data load. The vendor's documentation says why: the server loads
+      data through its ingestion queue and message bus, not over SDMX REST.
+      The xcore team has been asked which route this deployment offers (see
       the asks in docs/api/probes.yaml). Replace these steps once it is known.
       Their checks are labelled `none`: no SDMX rule is being tested, only
       whether the workflow works.

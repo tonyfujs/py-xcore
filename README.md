@@ -91,10 +91,12 @@ output, publishing — measured gap by gap against two runnable pipelines.
 
 ## Browsing and testing the upstream API
 
-The service this package wraps ships no documentation of its own.
-[`docs/api/`](docs/api/) is that documentation, reconstructed by probing — an
-OpenAPI 3.1 description of what the service **actually does**, plus a register of
-64 numbered deviations from SDMX 3.0.
+The service this package wraps is a deployment of the sxs SDMX server, whose
+vendor documents the product ([sxs guide](https://sxs.dbmx.io/guide/)) but not
+how this deployment behaves. [`docs/api/`](docs/api/) is that description,
+reconstructed by probing — an OpenAPI 3.1 description of what the service
+**actually does**, plus a register of 64 numbered deviations from SDMX 3.0. It
+covers the service's v3 API (SDMX 3.0), the only one this package uses.
 
 ### Browse it, and fire requests from it
 
@@ -128,7 +130,7 @@ Import `docs/api/insomnia/py-xcore-deviations.insomnia_v4.json` into
 [Insomnia](https://insomnia.rest/). Every deviation in
 [`docs/api/DEVIATIONS.md`](docs/api/DEVIATIONS.md) appears as a request — most as
 a **control/deviation pair**, so you can see the correct response and the wrong
-one side by side. Folders are ordered by severity, with the six that return
+one side by side. Folders are ordered by severity, with the seven that return
 wrong data under a `200` first.
 
 Run folder `0 — baseline` first. If those fail you cannot reach the service, and

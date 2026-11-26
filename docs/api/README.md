@@ -1,8 +1,41 @@
 # xcore SDMX API — as-built documentation
 
-The service at `https://idpms-qa.worldbank.org/disseminate/sdmx` ships no
-documentation of any kind: no OpenAPI description, no service root, no discovery
-endpoint. This directory is that documentation, reconstructed by probing.
+The service at `https://idpms-qa.worldbank.org/disseminate/sdmx` describes
+itself nowhere: no OpenAPI description, no service root, no discovery endpoint.
+Its vendor documents the product it runs, but not how this deployment behaves.
+This directory is that description, reconstructed by probing.
+
+## Which API, and whose documentation
+
+xcore is a deployment of the **sxs** SDMX server (`meta.server: "sXs"` on every
+response), which answers two REST APIs. **Everything here is the v3 API, and
+only the v3 API is to be used:**
+
+| Path | sxs API | Standard |
+|---|---|---|
+| `/disseminate/sdmx/…` | v3, the default | SDMX-REST v2.x (SDMX 3.0) |
+| `/disseminate/v3/sdmx/…` | v3, named explicitly | the same |
+| `/disseminate/v2/sdmx/…` | v2 | SDMX-REST v1.x (SDMX 2.1) |
+
+Every URL in this directory uses the first form. Mind the numbering: the
+vendor's "v3" is SDMX-REST **v2.x**, so the "v2.0.0" that appears throughout is
+the standard, never the v2 API.
+
+The vendor's documentation is at <https://sxs.dbmx.io/guide/> — the
+[API](https://sxs.dbmx.io/guide/API/index.html),
+[output formats](https://sxs.dbmx.io/guide/Formats/index.html) and
+[authorization](https://sxs.dbmx.io/guide/Authorisation/index.html) pages are
+the relevant ones — and the source is published at
+<https://gitlab.com/dbmx/sxs>. Read them with two cautions:
+
+- **They describe the vendor's current release, not QA's.** QA differs in places
+  (`dataconstraint` is an artefact name in the published source and a `400` on
+  QA), so a vendor statement is a lead to probe, not an observation. What was
+  observed is in `openapi.yaml`; what the vendor documents and nobody has
+  probed is listed under "Unverified surface" in `DEVIATIONS.md`.
+- **They are not the baseline.** The deviation register measures the service
+  against SDMX. A behaviour the vendor documents is still a deviation when SDMX
+  says otherwise.
 
 | File | What it is |
 |---|---|
@@ -23,7 +56,7 @@ endpoint. This directory is that documentation, reconstructed by probing.
 
 If you are about to write code against this API, read
 **"Read this before writing a client"** in `openapi.yaml`'s `info.description`,
-or the six `data-loss` entries in `DEVIATIONS.md`. They cover the ways this
+or the seven `data-loss` entries in `DEVIATIONS.md`. They cover the ways this
 service returns wrong results with a `200` and no warning — which no amount of
 careful SDMX knowledge will protect you from.
 
@@ -178,8 +211,8 @@ documented because the service answers the path. Three work:
 
 | Resource | Status |
 |---|---|
-| `/data` | implemented, plus non-SDMX-3.0 `limit` / `offset` / `sort` |
-| `/structure` | implemented for 9 of ~35 artefact types |
+| `/data` | implemented, plus `limit` / `offset` / `sort`, which arrive in SDMX-REST v2.2.0 |
+| `/structure` | implemented for 8 of the 34 documented artefact types, plus the SDMX 2.1 `contentconstraint` |
 | `/availability` | implemented for the `dataflow` context only |
 | `/schema` | `501` |
 | `/metadata` | normative shapes unroutable; a vendor shape aliases `/availability` |

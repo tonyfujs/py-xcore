@@ -157,8 +157,18 @@ SKILL.md          — API summary published for AI agents consuming this package
 ## The Upstream API
 
 `py_xcore` wraps the SDMX service at
-`https://idpms-qa.worldbank.org/disseminate/sdmx`, which ships **no documentation
-of its own**. `docs/api/` is that documentation, reconstructed by probing — and
+`https://idpms-qa.worldbank.org/disseminate/sdmx`, a deployment of the **sxs**
+server. That unprefixed URL is sxs's **v3 API** (SDMX 3.0);
+`/disseminate/v3/sdmx` is the same API named explicitly, and
+`/disseminate/v2/sdmx` is the SDMX 2.1 API. **Use v3 everywhere — never the v2
+API, its paths or its formats.** The numbering is a trap: the vendor's "v3" is
+SDMX-REST **v2.x**, so "v2.0.0" in this repository means the standard.
+
+The vendor documents sxs at `https://sxs.dbmx.io/guide/` and publishes its
+source at `https://gitlab.com/dbmx/sxs` — for its current release, which QA
+does not match everywhere, so treat a vendor statement as a lead to probe, not
+as an observation. Nothing describes how this deployment actually behaves.
+`docs/api/` is that description, reconstructed by probing — and
 it is published as a browsable site on Posit Connect, deployed straight from that
 directory. See `docs/api/README.md` for how that works; the one rule you cannot
 skip is that `manifest.json` must be regenerated in the same commit as any change

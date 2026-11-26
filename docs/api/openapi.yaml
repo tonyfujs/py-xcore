@@ -18,6 +18,28 @@ info:
     their prose instead. A test asserts that every registered id is either cited
     here or listed as deliberately uncited.
 
+    ## API version
+
+    The service is a deployment of the **sxs** SDMX server — every response
+    names it in `meta.server` — and sxs answers two REST APIs. This document
+    describes the **v3 API** only, the SDMX 3.0 one:
+
+    | Path | API | Standard |
+    |---|---|---|
+    | `/disseminate/sdmx/…` | v3, the default | SDMX-REST v2.x (SDMX 3.0) |
+    | `/disseminate/v3/sdmx/…` | v3, named explicitly | the same |
+    | `/disseminate/v2/sdmx/…` | v2 | SDMX-REST v1.x (SDMX 2.1) |
+
+    Every request here uses the first form. That it is the v3 API comes from
+    the vendor's documentation
+    ([sxs API guide](https://sxs.dbmx.io/guide/API/index.html)) and from the
+    service itself, whose errors name the handler (`service: dataV3`). The
+    other two forms were never probed, and the v2 API — SDMX 2.1 paths,
+    SDMX-JSON 1.0, SDMX-CSV 1.0 — is out of scope: do not use it.
+
+    Mind the numbering. The vendor's "v3" is SDMX-REST **v2.x**, so "v2.0.0"
+    below always names the standard, never the v2 API.
+
     ## Read this before writing a client
 
     These behaviours are not guessable from the SDMX standard and will silently
@@ -32,10 +54,11 @@ info:
 
     1. **`attributes` and `measures` fail open to "strip".** `attributes`
        includes data only for `all`, `dsd` or explicit attribute ids; `measures`
-       only for `all` or a measure id. **Every** other value — including a typo,
-       and including the standard values `none`, `msd`, `series`, `obs`,
-       `dataset` — silently removes data and still returns `200`. `obs` strips
-       attributes that the DSD declares at observation level. See `D-11`.
+       only for `all` or a measure id. **Every** other value removes them all
+       and still returns `200`. That is right for `none`, and cannot be judged
+       for `msd` and `series`, which no QA flow can exercise. It is wrong for
+       a typo, and for `obs` and `dataset`, which strip the very attributes
+       they name. See `D-11`.
 
     2. **A typo'd dimension in `c[...]` silently broadens the query.**
        `c[NOSUCHDIM]=X` returns the full unfiltered result set with `200`.
@@ -68,9 +91,10 @@ info:
        than `406` — but **two `Accept` values do change the response**, and neither
        changes a header:
 
-       - `application/vnd.sdmx.data+csv;version=2.0.0` → SDMX-CSV. The exact vendor
-         string is required; generic `text/csv` does nothing. `?format=csv` is the
-         easier trigger.
+       - `application/vnd.sdmx.data+csv`, with or without `;version=2.0.0` →
+         SDMX-CSV. The SDMX media type is required; generic `text/csv` does
+         nothing. `?format=csv` triggers it too — read the `format` parameter
+         before relying on that.
        - `application/vnd.sdmx.data+json;version=1.0.0` → the **SDMX-JSON 1.0**
          payload shape, where `data.structure` is a single object instead of
          `data.structures` being an array (`D-47`).
@@ -85,8 +109,9 @@ info:
        unparseable (`values 0-969/97`, `values undefined-NaN/undefined`) and is
        deliberately not described below. Derive counts from the payload. See `D-19`.
 
-    8. **`+` is not an OR operator.** In a series key, `,` is OR and `+` matches
-       nothing. In `sort`, `+` is form-decoded to a space and produces `406`.
+    8. **`+` is not an OR operator.** In a series key, `,` separates whole keys
+       and `+` matches nothing. In `sort`, `+` is form-decoded to a space and
+       produces `406`.
 
     9. **The gateway blocks some wildcard URLs.** A Cloudflare WAF rule answers,
        for example, `/data/dataflow/*/*/*` and
@@ -139,17 +164,22 @@ info:
     established the scheme:
 
     - **Writes authenticate with an `x-api-key` header** (`apiKeyAuth`): the
-      static key issued by the xcore team, sent as `x-api-key: <key>`. Nothing
-      in the service documents it or announces it (`D-64`). With it, a
-      `POST /structure` reaches the service.
+      static key issued by the xcore team, sent as `x-api-key: <key>`. The
+      service announces it nowhere (`D-64`). The vendor's documentation gives
+      the other form sxs accepts for an API key, `Authorization: Basic <key>`;
+      that form was never sent here. With `x-api-key`, a `POST /structure`
+      reaches the service.
     - **Reads are anonymous.** No `GET` needs credentials, and a key on a read
       changes nothing (`x-api-key` with a wrong key is still `200`). No `GET`
       below declares `security`.
     - **A bearer token fails.** Any `Authorization: Bearer …` header — the
       valid key, a wrong one, or the bare word `Bearer` — makes the service
       answer `500`, `text/plain`, `Internal Server Error` (`D-62`), on reads
-      and writes, even with `x-api-key` alongside. Bearer is not the
-      service's scheme.
+      and writes, even with `x-api-key` alongside. The API key is not a
+      bearer token. The vendor documents bearer (OIDC) tokens as a second
+      scheme of the product, so this is a scheme that fails on this
+      deployment rather than one sxs lacks; no real token was available, so
+      what one gets is unknown.
     - **Writes without the key are refused.** An anonymous `POST /structure`
       gets `401` and `{"message":"Unauthorized"}`, whatever the body, and that
       `401` carries no `WWW-Authenticate` challenge (`D-64`). Credentials in
@@ -157,7 +187,9 @@ info:
     - **`PUT`, `PATCH` and `DELETE` are blocked at the gateway.** The
       Cloudflare WAF answers every one under `/structure` with `403` and an
       HTML page — a `DELETE` whatever the credentials (`D-63`). They never
-      reach the service, so its rules for them are unknown.
+      reach the service, so nothing about them could be observed. The
+      vendor's published source defines `GET`, `POST` and `DELETE` on the
+      structure service, and no `PUT` or `PATCH`.
 
     ## Scope of this document
 
@@ -186,10 +218,16 @@ info:
     described. The other SDMX 3.0 maintenance shapes (`POST
     /structure/{artefactType}`, deleting an item) were never probed, so they
     are absent: documenting an endpoint that was never exercised would be
-    fabrication. No data write path is known: SDMX-REST v2.0.0 defines none,
+    fabrication. There is no data write path: SDMX-REST v2.0.0 defines none,
     and `POST /data/dataflow/…` is answered
     `400 {"message":"Malformed request, Unknown method: post for service: dataV3"}`
-    (2026-11-12). See `DEVIATIONS.md`, "Unverified surface".
+    (2026-11-12). The vendor's documentation says where data goes instead:
+    sxs loads it through its ingestion queue and message bus, not through
+    the SDMX REST API. See `DEVIATIONS.md`, "Unverified surface".
+
+    The maintenance rules quoted below as "SDMX-REST v2.0.0" come from its
+    `doc/maintenance.md`. The part of SDMX-REST that calls itself normative,
+    the OpenAPI definition, declares `GET` operations only.
 
   contact:
     name: py-xcore maintainers
@@ -205,13 +243,13 @@ servers:
 tags:
   - name: Data
     description: |
-      Retrieve observations. Implemented, with vendor extensions
-      (`limit`, `offset`, `sort`) that are not part of SDMX 3.0.
+      Retrieve observations. Implemented, with `limit`, `offset` and `sort`,
+      which are not in the SDMX-REST v2.0.0 baseline: they arrive in v2.2.0.
   - name: Structure
     description: |
-      Retrieve structural metadata. Implemented for 8 of the 34 SDMX 3.0
-      artefact types (plus the SDMX 2.1 `contentconstraint`); the rest return
-      `400`, `404` or `501` (`D-56`).
+      Retrieve structural metadata. Implemented for 8 of the 34 artefact types
+      SDMX-REST v2.0.0 documents (plus the SDMX 2.1 `contentconstraint`); the
+      rest return `400`, `404` or `501` (`D-56`).
   - name: Availability
     description: |
       Report which component values actually carry data. Implemented for the
@@ -371,10 +409,12 @@ paths:
         The `{version}` segment may be omitted entirely
         (`/structure/dataflow/TN1/MILLED_RICE`), which resolves the latest version.
 
-        **`detail` only has a visible effect when `references` is also set**, which
-        is correct SDMX semantics rather than a defect: `detail` controls the depth
-        of each returned artefact, `references` controls which *other* artefacts
-        are returned at all.
+        **`detail` and `references` do different jobs**: `detail` sets the depth
+        of each returned artefact, `references` which *other* artefacts are
+        returned at all. The `reference…` values of `detail` act on referenced
+        artefacts only, so under the default `references=none` they change
+        nothing, which is correct SDMX semantics. `allstubs` and
+        `allcompletestubs` apply to every returned artefact; see `detail`.
       parameters:
         - $ref: '#/components/parameters/ArtefactType'
         - $ref: '#/components/parameters/AgencyID'
@@ -977,10 +1017,10 @@ components:
       in: path
       required: true
       description: |
-        In SDMX 3.0 this accepts six values (`datastructure`, `dataflow`,
+        SDMX-REST v2.0.0 documents six values (`datastructure`, `dataflow`,
         `provisionagreement`, `metadatastructure`, `metadataflow`,
-        `metadataprovisionagreement`). Immaterial here — the operation returns
-        `501` regardless.
+        `metadataprovisionagreement`); its OpenAPI enum leaves out the last.
+        Immaterial here — the operation returns `501` regardless.
       schema:
         type: string
       example: dataflow
@@ -1056,10 +1096,17 @@ components:
         Grammar:
 
         - `.` separates components
-        - an empty component is a wildcard — `.TONES.A` matches every `REF_AREA`
-        - `,` is **OR** within a component — `ASIKHM005,ASIKHM016` returns the
-          union (verified: 4 + 4 = 8 observations)
-        - `*` alone matches everything
+        - `*` is the wildcard, for a component (`*.*.*`, verified) or for the
+          whole key (`*`); components left off the end are wildcarded too
+        - an empty component is accepted as a wildcard as well — `.TONES.A`
+          matches every `REF_AREA` — but that is the SDMX 2.1 form. SDMX-REST
+          v2.0.0 defines only `*`: write `*`
+        - `,` separates **whole keys**, and the result is their union —
+          `ASIKHM005,ASIKHM016` is two one-component keys (verified:
+          4 + 4 = 8 observations). It is not an OR inside one component: by
+          the standard `A,B.TONES.A` means everything under `A`, plus
+          `B.TONES.A`. Whether the service reads it that way was never tested
+          on a flow where the two readings differ
         - **`+` is NOT OR here.** It is taken as a literal character and matches
           nothing, returning `200` with an empty observations map. This is
           conformant — at the SDMX-REST v2.0.0 baseline `+` has no key semantics
@@ -1079,9 +1126,10 @@ components:
       description: |
         SDMX artefact type, or `*` for all. **`all` is rejected** with
         `400 resource "all" is not an artefact name` — only `*` works. That is
-        conformant (`all` is not in the v2.0.0 `structureType` enum; it was the
-        SDMX 2.1 idiom), but it is the reverse of what many older SDMX clients
-        emit, so it is worth stating.
+        conformant: `all` is in no SDMX-REST v2.x `structureType` enum; it was
+        the SDMX 2.1 idiom. (The standard's own prose still uses it in one
+        example, `/structure/all/ECB?detail=allstubs`.) It is the reverse of
+        what many older SDMX clients emit, so it is worth stating.
 
         Three response classes, which a client must distinguish:
 
@@ -1092,9 +1140,9 @@ components:
         - **Recognised but empty (`404`)** — `hierarchy`, `hierarchyassociation`,
           `provisionagreement`, `dataproviderscheme`. Indistinguishable from a
           genuine miss: a valid type with an unknown agency returns the same `404`.
-        - **"Not an artefact name" (`400`)** — 19 standard SDMX 3.0 types,
-          including `dataconstraint` (the 3.0 name of the constraints the service
-          does hold), `metadataflow`, `structuremap`, `valuelist` and
+        - **"Not an artefact name" (`400`)** — 19 of the types SDMX-REST v2.0.0
+          documents, including `dataconstraint` (the 3.0 name of the
+          constraints the service does hold), `metadataflow`, `structuremap`, `valuelist` and
           `organisationunitscheme` (`D-56`). Also `all`, which is right.
         - **`501`** — `rulesetscheme`, the only type reported as unimplemented.
 
@@ -1201,9 +1249,10 @@ components:
         unknown dimension returns `406` (with a malformed body, see `D-21`).
 
         **Send it explicitly on every request.** Omitted, the service packages
-        flat, where SDMX 3.0 expects the time dimension when the DSD has one
-        (`D-51`) — a conformant client that omits it silently gets a different
-        shape than the standard promises.
+        flat, where SDMX 3.0 — and the vendor's own documentation — expects
+        the time dimension when the DSD has one (`D-51`). A conformant client
+        that omits it silently gets a different shape than the standard
+        promises.
       schema:
         type: string
         examples: [AllDimensions]
@@ -1220,7 +1269,10 @@ components:
         them all — `none`, `msd`, `series`, `obs`, `dataset`, and any typo alike.
         On POPULATION `obs` drops `OBS_STATUS` and `DECIMALS`, which its DSD
         declares at observation level. A misspelling loses data silently with a
-        `200`.
+        `200`. For `none`, excluding everything is the request itself; `msd`
+        and `series` cannot be judged, since no QA flow has reference-metadata
+        or series-level attributes. The vendor documents `all`, `none`, `dsd`,
+        `msd` and a list of ids.
 
         Whatever their declared attachment, attributes are always presented under
         `attributes.observation` (`D-58`).
@@ -1244,10 +1296,11 @@ components:
       in: query
       required: false
       description: |
-        **Effectively binary (`D-12`).** Only `all` includes measures; every other
-        value — including a typo — strips them, leaving position 0 of each
-        observation array occupied by the first *attribute*. A positional decoder
-        that assumes the measure is always first will misread the payload.
+        **Fails open (`D-12`).** `all` or a measure id (`measures=OBS_VALUE`)
+        includes measures; every other value strips them — `none`, as it
+        should, but a typo too — leaving position 0 of each observation array
+        occupied by the first *attribute*. A positional decoder that assumes
+        the measure is always first will misread the payload.
       schema:
         type: string
         default: all
@@ -1376,8 +1429,13 @@ components:
       in: query
       required: false
       description: |
-        Maximum observations to return. **Not part of SDMX 3.0** — a vendor
-        extension (SDMX-REST added it in 2.2.x).
+        Maximum observations to return. **Not in the SDMX-REST v2.0.0
+        baseline**: it arrives in v2.2.0, still an SDMX 3.0 release, so it is
+        later standard surface, not a vendor extension.
+
+        The vendor documents that on a series request (`dimensionAtObservation`
+        naming a dimension) `limit` and `offset` count series, not
+        observations. That was not probed here.
 
         Honoured, but degenerate values succeed rather than erroring (`D-14`):
         `limit=0` → 0 rows, `limit=abc` → 0 rows with `200`, `limit=-1` → exactly
@@ -1385,9 +1443,10 @@ components:
         The standard asks for a positive integer; this service enforces no
         minimum, so none is declared here.
 
-        On a selection spanning several dataflows `limit` counts **per data set**,
-        and with a wildcarded context it is refused with `400 Cannot use range
-        data requests with many contexts` (`D-57`).
+        On a selection spanning several dataflows `limit` counts **per data set**
+        — the vendor documents that ("applied to all subqueries") — and with a
+        wildcarded context it is refused with `400 Cannot use range data
+        requests with many contexts` (`D-57`).
 
         **`limit` also prunes `data.structures[].dimensions[].values[]` to the
         returned page**, so two pages cannot be merged by observation-key index.
@@ -1399,7 +1458,8 @@ components:
       in: query
       required: false
       description: |
-        Observations to skip. **Not part of SDMX 3.0** — a vendor extension.
+        Observations to skip. **Not in the SDMX-REST v2.0.0 baseline** — v2.2.0
+        adds it.
 
         **Only functional together with `limit` (`D-14`).** Sent alone it returns
         zero observations — `?offset=5` yields `206` with an empty map, and even
@@ -1414,7 +1474,7 @@ components:
       required: false
       description: |
         Sort key, as a single component id with an optional `:asc` / `:desc`
-        suffix. **Not part of SDMX 3.0** — a vendor extension.
+        suffix. **Not in the SDMX-REST v2.0.0 baseline** — v2.2.0 adds it.
 
         Two hard constraints (`D-23`):
 
@@ -1435,14 +1495,27 @@ components:
       in: query
       required: false
       description: |
-        Non-normative SDMX extension selecting the response format without an
-        `Accept` header. **Only `csv` does anything** (`D-29`); `xml`, `jsondata`
-        and any other value silently fall back to JSON with no error.
+        Selects the response format without an `Accept` header. SDMX-REST
+        describes such a parameter as a non-normative extension with tokens of
+        its own (`jsondata`, `csvdata`, …); the values here are the vendor's.
+
+        **Three values were sent** (`D-29`): `csv` returns SDMX-CSV 2.0, and
+        `xml` and `jsondata` return JSON with no error. The vendor documents
+        more — `json`, `csv`/`csvfile`, `csvfilewithlabels`, `parquet`,
+        `arrowstream`, `arrow`, `protobuf` — and none of the others was
+        probed, so whether this deployment serves them is unknown.
 
         `?format=csv` returns SDMX-CSV 2.0 with
-        `Content-Disposition: attachment; filename=TN1_MILLED_RICE_1_0.csv`. This
-        is the recommended way to request CSV — the `Accept` route needs the exact
-        vendor string and is easy to get wrong.
+        `Content-Disposition: attachment; filename=TN1_MILLED_RICE_1_0.csv`.
+        **It is not a stable way to ask for SDMX-CSV.** The vendor documents
+        that `csv`, like a plain `Accept: application/vnd.sdmx.data+csv`,
+        gives its *native* CSV — another column layout, `;` as the delimiter —
+        once the operator enables that setting, and that `csvfilewithlabels`
+        "always uses the SDMX-CSV formatter". Its published source keeps an
+        `Accept` header on SDMX-CSV when it carries `labels=both` or
+        `labels=name`; `Accept:
+        application/vnd.sdmx.data+csv;version=2.0.0;labels=both` is verified
+        here.
 
         On `/structure`, `format=xml` falls back to SDMX-JSON the same way
         (2026-11-20; it answered `500` before). SDMX-ML requested through
@@ -1457,7 +1530,8 @@ components:
       description: |
         **Accepted and silently ignored (`D-16`)** — both alone and alongside
         `format=csv`, where the output is byte-identical (10302 bytes, same header
-        row) regardless of the value requested.
+        row) regardless of the value requested. The vendor's documentation
+        agrees: the SDMX-CSV version follows the API, 2.0 on v3 and 1.0 on v2.
       schema:
         type: string
         examples: ["2.0.0"]
@@ -1466,21 +1540,27 @@ components:
       name: asOf
       in: query
       required: false
-      deprecated: true
       description: |
-        **Do not send this parameter. It returns `404` and breaks the request.**
+        **Unsettled: the one request ever sent could only return `404`.**
 
-        `asOf` is *not* part of SDMX 3.0 — it was introduced in SDMX-REST 2.2.x for
-        SDMX 3.1. Its failure here is therefore not a standards deviation, but it
-        is a trap: the service neither ignores it (as it does every other unknown
-        parameter) nor reports it as unsupported. It returns a bare
-        `404 {"message": "Not Found"}`, indistinguishable from a missing dataflow.
+        `asOf` answers a query as of a past instant. It is not in the
+        SDMX-REST v2.0.0 baseline (v2.2.0 adds it), and the vendor documents
+        it as implemented, for versioned datasets.
 
-        Marked `deprecated` so generators discourage its use.
+        The only probe sent `asOf=2019-01-01T00:00:00Z`, years before any QA
+        dataset was published, and got a bare `404 {"message": "Not Found"}`.
+        Earlier revisions read that as "unsupported — never send it". It is
+        more likely the answer to the question asked, since nothing existed at
+        that instant: the vendor's published source selects the datasets
+        published on or before `asOf`, and answers `404` when there is none.
+
+        **No request with a current timestamp was ever sent.** Until one is,
+        treat the parameter as untested, not as broken. Either way that `404`
+        cannot be told from a missing dataflow (`D-33`).
       schema:
         type: string
         format: date-time
-        examples: ["2019-01-01T00:00:00Z"]
+        examples: ["2026-11-01T00:00:00Z"]
 
     Detail:
       name: detail
@@ -1492,11 +1572,20 @@ components:
         `referencestubs`, `allcompletestubs`, `referencecompletestubs`,
         `referencepartial`, `raw`, `partialraw`.
 
-        **Only the stub family has an observable effect, and only when
-        `references` is also set** — with the default `references=none` a stub
-        request is byte-identical to `full`, which is correct SDMX semantics.
-        Under `references=descendants`, `referencestubs` cut the payload 29-fold
-        while returning the same artefact set.
+        **Only the stub family has an observable effect.** Under
+        `references=descendants`, `referencestubs` cut the payload 29-fold
+        while returning the same artefact set; under the default
+        `references=none` a stub request was byte-identical to `full`.
+
+        For `referencestubs`, `referencecompletestubs` and `referencepartial`
+        that is correct SDMX semantics: they act on referenced artefacts only.
+        For `allstubs` and `allcompletestubs` it would not be — SDMX-REST
+        v2.0.0 applies those to every returned artefact, with or without
+        `references` (`doc/structures.md`, example
+        `/structure/codelist?detail=allstubs`). Which value the byte-identical
+        comparison used was not recorded, and `workflows.yaml` WF-1 describes
+        `/structure/dataflow?detail=allstubs` as returning stubs. So `allstubs`
+        without `references` is **to be re-probed**.
 
         `raw` is accepted and has no effect in any configuration tested.
         `allcompletestubs` and `referencecompletestubs` could not be distinguished
@@ -1746,9 +1835,10 @@ components:
     NotFound:
       description: |
         **Completely undifferentiated (`D-33`).** An unknown agency, an unknown
-        dataflow, an unknown version and the `asOf` parameter all produce the
-        byte-identical 23-byte body below. A client cannot tell which segment
-        failed, and must not try to.
+        dataflow, an unknown version and an `asOf` earlier than the data (the
+        only `asOf` ever sent) all produce the byte-identical 23-byte body
+        below. A client cannot tell which part of the request failed, and must
+        not try to.
       content:
         application/json:
           schema:
@@ -1867,8 +1957,10 @@ components:
         alongside. (A bearer `DELETE` gets the gateway's `403` first, `D-63`.)
         The body is the 21-byte plain-text string below, not JSON.
 
-        Bearer is not the service's scheme: send the key as `x-api-key`
-        (`apiKeyAuth`), and no `Authorization` header.
+        The API key is not a bearer token: send it as `x-api-key`
+        (`apiKeyAuth`), and no `Authorization` header. The vendor documents
+        bearer (OIDC) tokens as a second scheme of the product; no real token
+        was available, so what one gets on this deployment is unknown.
       content:
         text/plain:
           schema:
@@ -1966,8 +2058,10 @@ components:
       description: |
         The static key issued by the xcore team, sent as `x-api-key: <key>`
         (established 2026-11-11). Writes need it; reads work without it, and a
-        key on a read changes nothing. The service documents it nowhere, and
-        its `401` names no scheme (`D-64`). **Never send it as
+        key on a read changes nothing. The service announces it nowhere: its
+        `401` names no scheme (`D-64`). The vendor's documentation gives the
+        other form sxs accepts, `Authorization: Basic <key>`, which was never
+        sent here. **Never send it as
         `Authorization: Bearer`**: any bearer header makes every request fail
         with `500` (`D-62`), reads included.
 
@@ -2123,9 +2217,12 @@ components:
           items:
             type: string
           description: |
-            **Cosmetic (`D-36`).** Echoes the `Accept-Language` request header —
+            **Unreliable (`D-36`).** Echoes the `Accept-Language` request header —
             including languages the service does not have — while the payload
-            stays English. Read the keys of a `names` object instead.
+            stays English. Read the keys of a `names` object instead. (Every QA
+            artefact is English-only, so the language selection the vendor
+            documents — `Accept-Language`, then `locales`/`locale` — could not
+            be tested.)
         sender:
           $ref: '#/components/schemas/Sender'
         links:
@@ -2135,9 +2232,9 @@ components:
         server:
           type: string
           description: |
-            Vendor extension, present on **every** response with the value `sXs`.
-            Not defined by SDMX-JSON 2.0.0; tolerated only because that schema
-            leaves objects open.
+            Vendor extension, present on **every** response with the value `sXs`:
+            the name of the server product, sxs. Not defined by SDMX-JSON
+            2.0.0; tolerated only because that schema leaves objects open.
           x-sdmx-vendor-extension: true
 
     VendorDatasetRef:

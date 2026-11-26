@@ -12,8 +12,9 @@ maintainers** get a drift suite that says when the service changed, in either
 direction, so the client's workarounds can be kept or retired on evidence.
 
 Everything here builds on the as-built description in [`docs/api/`](../api/),
-reconstructed by probing because the service ships no documentation of its own:
-[`openapi.yaml`](../api/openapi.yaml), the 62-entry deviation register
+reconstructed by probing because the vendor's documentation describes the
+product and not how this deployment behaves:
+[`openapi.yaml`](../api/openapi.yaml), the 64-entry deviation register
 [`DEVIATIONS.md`](../api/DEVIATIONS.md), the captured payloads in
 [`examples/`](../api/examples/), and the executable probes in
 [`probes.yaml`](../api/probes.yaml). Read `DEVIATIONS.md` first; this plan
@@ -285,7 +286,7 @@ after the 2026-10-19 run: **done** (in `probes.yaml` and run), **runner**
 | API-DATA-10 | `firstNObservations`/`lastNObservations` per series | — | C, D | done (control, `API-INTEG-09`) |
 | API-DATA-11 | `updatedAfter`: past → data, future → none; action enum | D-52, D-61 | C, D | done |
 | API-DATA-12 | `sort` | D-23 | C, D | done |
-| API-DATA-13 | `includeHistory`; `asOf` → `404` | — | D | `asOf` done; `includeHistory` accepted, unobservable on QA |
+| API-DATA-13 | `includeHistory`; `asOf` → `404` | — | D | `asOf` sent only with a 2019 instant that predates the data, so its `404` settles nothing — re-probe with a current timestamp; `includeHistory` accepted, unobservable on QA |
 | API-DATA-14 | `format=csv`, `formatVersion`, other `format` values, CSV media-type parameters, unknown parameters | D-16, D-29 | C, D | done |
 | API-DATA-15 | `SOURCE` declared dataflow-level but varies | D-53 | C, D | done |
 | API-DATA-16 | A multi-dataflow query returns every data set complete | D-54 | C, D | done (new) |

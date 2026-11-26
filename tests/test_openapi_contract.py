@@ -647,8 +647,9 @@ class TestDocumentedDeviations:
             json.loads(response.text)
 
     def test_as_of_returns_404(self) -> None:
-        # D-04 / "not a deviation": asOf is not in SDMX 3.0, but it breaks the
-        # request rather than being ignored like every other unknown parameter.
+        # D-33: an asOf years before any QA dataset was published is answered
+        # with the undifferentiated 404. That is probably the right status for
+        # this instant; whether asOf works with a current one is untested.
         assert _get(DATA_PATH, {"asOf": "2019-01-01T00:00:00Z"}).status_code == 404
 
     def test_unknown_query_parameters_are_ignored(self) -> None:

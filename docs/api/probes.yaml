@@ -30,8 +30,9 @@
 #             be replaced by hand there.
 #   auth      optional; `api_key` sends x-api-key: <XCORE_TOKEN>, how xcore
 #             authenticates. `bearer` sends Authorization: Bearer
-#             <XCORE_TOKEN>, a scheme xcore does not use, kept for the D-62
-#             evidence. The token is shown as `***` everywhere it is printed
+#             <XCORE_TOKEN>: the key is not a bearer token, and any bearer
+#             header gets a 500. Kept for the D-62 evidence. The token is
+#             shown as `***` everywhere it is printed
 #             or committed.
 #   headers   optional mapping.
 #   padding   optional {param, length}, to build an over-long URI.
@@ -136,18 +137,19 @@ report:
     - title: Publishing
       ids: [D-62, D-63, D-64, D-65]
       text: >-
-        Writes authenticate with an `x-api-key` header, which nothing in the
-        service documents or announces (D-64); a bearer token, what an
-        OAuth-style client sends first, turns every request into a `500`
-        (D-62). With the key, a submission is read only when labelled
+        Writes authenticate with an `x-api-key` header, which the service
+        announces nowhere (D-64); a bearer token, a scheme the vendor
+        documents for the product and what an OAuth-style client sends
+        first, turns every request into a `500` (D-62). With the key, a submission is read only when labelled
         `application/json`: under its own SDMX media type the body is ignored,
         and the answer is `400 "Wrong empty message"` (D-65). The gateway blocks
         `PUT`, `PATCH` and `DELETE`, with the key too (D-63). So an artefact can
         be created — on 2026-11-12 a workflow stored four in the sandbox, the
         first write seen to succeed — but not replaced or deleted again. And
-        there is no known way to load data: `POST /data` answers `400
-        "Malformed request, Unknown method: post for service: dataV3"`
-        (2026-11-12), and SDMX-REST defines no data-write API.
+        data cannot be loaded over the SDMX REST API: `POST /data` answers
+        `400 "Malformed request, Unknown method: post for service: dataV3"`
+        (2026-11-12), SDMX-REST defines no data-write API, and the vendor
+        documents loading through its ingestion queue instead.
   changes: >-
     Since the deviation register was last verified (2026-09): QA gained two
     WB.DEC dataflows, which exposed eight new defects (D-54 to D-61), turned
@@ -162,18 +164,24 @@ report:
     `PYXCORE_TEST`, found three more (D-62 to D-64) and created nothing. On
     2026-11-11 the user established that the service authenticates with an
     `x-api-key` header: D-62 is no longer "no authenticated request can
-    succeed" but "a bearer header, which the service does not use, is a
-    `500`", now cosmetic. A writes run that day, with the key, found D-65 (a
+    succeed" but "any bearer header is a `500`", now cosmetic. A writes run that day, with the key, found D-65 (a
     submission labelled with its SDMX media type is not read) and confirmed
     D-63 with the key. On 2026-11-12 a workflow's create stored four
     structures in the sandbox, which cannot be deleted while D-63 stands, and
-    `POST /data` turned out not to be a method of the service.
+    `POST /data` turned out not to be a method of the service. On 2026-11-26
+    the register was read against the vendor's documentation
+    (https://sxs.dbmx.io/guide/) and SDMX-REST v2.0.0 to v2.2.2, with no new
+    probes: `asOf` (D-33), the untested `format=` values (D-29) and
+    `detail=allstubs` are recorded as not settled, D-62 is reframed (bearer
+    is a scheme of the product, not a foreign one), and D-13 rests on a
+    "should".
   asks:
-    - Documentation of the `x-api-key` scheme, and a `401` that names it in a `WWW-Authenticate` challenge (D-64).
+    - 'A `401` that names the scheme in a `WWW-Authenticate` challenge (D-64), and which credential forms this deployment accepts — `x-api-key` works; the vendor documents `Authorization: Basic <key>` and bearer tokens.'
     - A WAF exemption for `PUT` and `DELETE` under `/structure` (D-63), so that structure maintenance can be tested in the sandbox agency `PYXCORE_TEST`; with the key, an artefact can now be created there but not deleted.
     - Submissions read under the SDMX media types, and `415` for a format that is not read (D-65).
-    - 'A documented data-load API — `POST /data/dataflow/…` answers `400 "Malformed request, Unknown method: post for service: dataV3"` (2026-11-12), and SDMX-REST defines no data write, so a client cannot guess it.'
-    - An `Authorization: Bearer` header ignored, or refused with `401`, instead of answered `500` (D-62).
+    - 'The supported way to load data into this deployment — `POST /data/dataflow/…` answers `400 "Malformed request, Unknown method: post for service: dataV3"` (2026-11-12), SDMX-REST defines no data write, and the vendor documents loading through its ingestion queue and message bus, not over REST.'
+    - A bearer token that cannot be validated refused with `401`, or ignored on a public read, instead of answered `500` (D-62) — and whether this deployment accepts tokens at all.
+    - The sxs release QA runs, so the vendor's documentation can be read against the right version.
     - A QA dataflow with revised observations (two or more disseminations), so `includeHistory` and `updatedAfter` revisions can be tested.
     - A dataflow with a series-level attribute, so `attributes=series` can be tested.
     - Access to a production or production-like instance — the QA data is test data, so D-53 and D-60 may be seed-data artefacts.
@@ -469,7 +477,7 @@ probes:
         path: /data/dataflow/{flow}/ASIKHM001,ASIKHM002.TONES.A
         expect: 200, 7 observations
         observed: {status: 200, observations: 7}
-        standard: {basis: normative, rule: "a comma OR in the key selects both codes", status: 200, observations: 7}
+        standard: {basis: normative, rule: "a comma-separated list of keys returns their union", status: 200, observations: 7}
       - name: deviation — encoded comma union returns nothing
         path: /data/dataflow/{flow}/ASIKHM001%2CASIKHM002.TONES.A
         expect: 200, 0 observations
@@ -924,8 +932,9 @@ probes:
       requires: >-
         `c` filters data by component value; the operators are `eq`, `ne`, `lt`,
         `le`, `gt`, `ge`, `co`, `nc`, `sw`, `ew`, and `eq` "is the default if no
-        operator is specified". A filter on a non-existent component is a
-        semantic error (`422` or `400`), never "no filter".
+        operator is specified". A filter on a component the DSD lacks fails a
+        semantic validation, for which a service "should return" `422`; it
+        is never "no filter".
       refs:
         - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md
         - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/availability.md
@@ -952,14 +961,14 @@ probes:
           "c[NOSUCHDIM]": X
         expect: 200, 97 observations — the full unfiltered set
         observed: {status: 200, observations: 97}
-        standard: {basis: normative, rule: "a filter on an unknown component is rejected", status: [400, 422]}
+        standard: {basis: recommended, rule: "a filter on an unknown component is rejected", status: [400, 422]}
       - name: deviation — the same on /availability
         path: /availability/dataflow/{flow}
         query:
           "c[NOSUCHDIM]": X
         expect: 200, obs_count "97" — identical to the unfiltered answer
         observed: {status: 200, json_path: [{path: "data.dataConstraints[0].annotations[0].title", equals: "97"}]}
-        standard: {basis: normative, rule: "an availability filter on an unknown component is rejected", status: [400, 422]}
+        standard: {basis: recommended, rule: "an availability filter on an unknown component is rejected", status: [400, 422]}
       - name: deviation — bare time operand is refused
         path: /data/dataflow/{flow}
         query:
@@ -1351,16 +1360,20 @@ probes:
   - id: D-29
     report:
       summary: >-
-        Of the `format=` extension values only `csv` is implemented; `xml` and
-        `jsondata` silently fall back to JSON with `200`, on `/data` and, since
-        2026-11-20, on `/structure`. Unknown query parameters are ignored.
+        Of the three `format=` values sent, only `csv` changes the format:
+        `xml` returns JSON with `200`, on `/data` and, since 2026-11-20, on
+        `/structure`, and `jsondata` returns JSON without its SDMX media
+        type. The vendor documents further values (`csvfile`,
+        `csvfilewithlabels`, `parquet`, `arrow`, `arrowstream`, `protobuf`);
+        none was probed. Unknown query parameters are ignored.
       requires: >-
-        `format=` is a documented non-normative extension; an unsupported format
-        should not be answered with a different one silently.
+        `format=` is a documented non-normative extension, in which
+        `jsondata` is the token for SDMX-JSON; a format the service does not
+        serve should not be answered with a different one silently.
       refs:
         - https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/extend.md
       impact: A client asking for XML parses JSON, or fails.
-      fix: Answer `406` (or `400`) for `format` values that are not implemented.
+      fix: Answer `406` (or `400`) for `format` values that are not served.
     requests:
       - name: control — format=csv is implemented
         path: /data/dataflow/{flow}
@@ -1383,11 +1396,11 @@ probes:
         expect: 200, application/vnd.sdmx.structure+json, no error (a 500 until 2026-11-20, the retired D-31)
         observed: {status: 200, content_type: application/vnd.sdmx.structure+json}
         standard: {basis: extension, rule: "an unimplemented format is refused", status: [400, 406]}
-      - name: deviation — format=jsondata also falls back
+      - name: deviation — format=jsondata returns JSON without its SDMX media type
         path: /data/dataflow/{flow}
         query:
           format: jsondata
-        expect: 200, application/json
+        expect: 200, application/json — the format asked for, unlabelled
         observed: {status: 200, content_type: application/json}
         standard: {basis: extension, rule: "format=jsondata is labelled as SDMX-JSON data or refused", content_type: application/vnd.sdmx.data+json}
       - name: deviation — an entirely unknown parameter is ignored
@@ -1631,8 +1644,8 @@ probes:
   - id: D-33
     report:
       summary: >-
-        Unknown agency, unknown dataflow, unknown version and the unsupported
-        `asOf` parameter all return the byte-identical 23-byte body
+        Unknown agency, unknown dataflow, unknown version and an `asOf`
+        earlier than the data all return the byte-identical 23-byte body
         `{"message":"Not Found"}`.
       requires: >-
         SDMX-JSON error messages carry `errors[]` with a numeric `code` and a
@@ -1640,7 +1653,7 @@ probes:
       refs:
         - https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/data_message/2.0.0/sdmx-json-data-schema.json
       impact: A client cannot report which part of its request was wrong.
-      fix: Return an SDMX-JSON error naming the artefact that was not found (and `400` for `asOf`).
+      fix: Return an SDMX-JSON error naming what was not found — the artefact, or data as of the instant asked for.
     requests:
       - name: deviation — unknown agency
         path: /data/dataflow/NOSUCHAGENCY/MILLED_RICE/1.0
@@ -1657,16 +1670,19 @@ probes:
         expect: '404 {"message":"Not Found"} — byte-identical'
         observed: {status: 404, message_matches: '^\{"message":"Not Found"\}$'}
         standard: {basis: normative, rule: "the error uses the SDMX-JSON errors[] envelope", json_path: [{path: errors, exists: true}]}
-      - name: deviation — asOf produces the same 404
+      - name: deviation — an asOf before the data existed produces the same 404
         path: /data/dataflow/{flow}
         query:
           asOf: "2019-01-01T00:00:00Z"
         expect: '404 {"message":"Not Found"} — byte-identical'
         observed: {status: 404, message_matches: '^\{"message":"Not Found"\}$'}
-        standard: {basis: recommended, rule: "an unsupported parameter is not reported as a missing artefact", status: [200, 400, 501]}
+        standard: {basis: normative, rule: "the error uses the SDMX-JSON errors[] envelope", json_path: [{path: errors, exists: true}]}
     note: |
       All four return the same 23-byte body, so a client cannot tell a typo'd
-      agency from an unsupported parameter. Never send asOf.
+      agency from an instant with no data. `asOf` was only ever sent with this
+      2019 timestamp, which predates every QA dataset, so the 404 is probably
+      the right status; whether `asOf` works with a current timestamp was
+      never tested (see the register).
 
   - id: D-34
     report:
@@ -1810,8 +1826,9 @@ probes:
   - id: D-62
     report:
       summary: >-
-        The service authenticates with an `x-api-key` header (2026-11-11), not
-        with bearer tokens. Yet every request with an `Authorization: Bearer …`
+        The service reads its API key from an `x-api-key` header (2026-11-11),
+        and the key is not a bearer token. Yet every request with an
+        `Authorization: Bearer …`
         header that reaches it is answered `500`, `text/plain`, `Internal
         Server Error`, on reads and writes alike and whatever follows the word:
         the valid key, a wrong one, or nothing (2026-11-09; re-checked on a
@@ -1820,10 +1837,12 @@ probes:
         reads return `200`; another scheme, `Authorization: Token …`, is
         refused with `401` (control API-AUTH-02).
       requires: >-
-        Credentials in a scheme the server does not support are refused with
-        `401` and a challenge naming the schemes it does (RFC 9110 §11.6.1,
-        §15.5.2); a resource that needs no credentials can ignore them. A `500`
-        means the server met an unexpected condition (RFC 9110 §15.6.1).
+        Credentials the server cannot accept are refused with `401` and a
+        challenge naming the schemes it supports (RFC 9110 §11.6.1, §15.5.2);
+        a resource that needs no credentials can ignore them. A `500` means
+        the server met an unexpected condition (RFC 9110 §15.6.1). The vendor
+        documents bearer (OIDC) tokens as a scheme of the product, so this
+        is its own token validation failing, not a foreign scheme.
       refs:
         - https://www.rfc-editor.org/rfc/rfc9110#section-11.6.1
         - https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2
@@ -1835,8 +1854,8 @@ probes:
         `500`s, reads included, and nothing tells it why (D-64). It hid the
         real scheme until 2026-11-11.
       fix: >-
-        Ignore an `Authorization` header the service does not use, or refuse it
-        with `401` and a challenge, on every route. The responses carry
+        Refuse a bearer token that cannot be validated with `401` and a
+        challenge, or ignore it on a public read, on every route. The responses carry
         `X-Powered-By: Express`, so the `500` comes from the application, not
         the edge: bearer handling probably throws, and the exception reaches
         Express's error handler. The `CF-RAY` ids in the register identify the
@@ -1847,13 +1866,13 @@ probes:
         headers: {Authorization: Bearer pyxcore-probe-invalid-0000000000000000}
         expect: 500 text/plain "Internal Server Error"; without the header this read is 200
         observed: {status: 500, content_type: text/plain}
-        standard: {basis: recommended, rule: "a credential in a scheme the service does not use is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)", status: [200, 401]}
+        standard: {basis: recommended, rule: "a bearer token that cannot be validated is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)", status: [200, 401]}
       - name: deviation — a bearer header on a structure read is 500
         path: /structure/dataflow
         headers: {Authorization: Bearer pyxcore-probe-invalid-0000000000000000}
         expect: 500 (only the status was recorded, by the live contract test); without the header this read is 200
         observed: {status: 500}
-        standard: {basis: recommended, rule: "a credential in a scheme the service does not use is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)", status: [200, 401]}
+        standard: {basis: recommended, rule: "a bearer token that cannot be validated is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)", status: [200, 401]}
     note: |
       Only the deliberately invalid token is sent here, so `make api-probe`
       reproduces this for anyone, without a token. The requests with the valid
@@ -2291,9 +2310,11 @@ probes:
         - https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2
       impact: >-
         Harmless once the scheme is known (it is an `x-api-key` header), but
-        nothing in the service says so: the `401` names no scheme, no document
-        describes it, and a bearer token, what a generic client tries first,
-        crashes the request (D-62). It took until 2026-11-11 to find.
+        the service does not say so: the `401` names no scheme, the vendor's
+        documentation describes API keys sent as `Authorization: Basic`
+        rather than this header, and a bearer token, what a generic client
+        tries first, crashes the request (D-62). It took until 2026-11-11 to
+        find.
       fix: >-
         Send a challenge with every `401`, e.g. `WWW-Authenticate: ApiKey
         realm="xcore", header="x-api-key"`, and document the scheme.
@@ -3318,7 +3339,7 @@ observations:
     summary: >-
       `POST /structure` with `Authorization: Bearer` and no token, or with a
       wrong token, answers `500`, `text/plain`, `Internal Server Error`
-      (2026-11-09). Bearer is a scheme the service does not use, so both should
+      (2026-11-09). Neither is a valid credential, so both should
       be refused with `401` and a challenge (D-62). Neither needs the token,
       but both are writes, so only `make api-probe-writes` sends them.
     fix: See D-62.
@@ -3330,7 +3351,7 @@ observations:
         headers: {Authorization: Bearer, Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
         expect: 500 text/plain "Internal Server Error"
         observed: {status: 500, content_type: text/plain}
-        standard: {basis: normative, rule: "credentials in a scheme the service does not use are refused with 401 (RFC 9110 §11.6.1)", status: [400, 401]}
+        standard: {basis: normative, rule: "a malformed bearer credential is refused with 401 (RFC 9110 §11.6.1)", status: [400, 401]}
       - name: deviation — a wrong bearer token is 500
         path: /structure
         method: POST
@@ -3338,7 +3359,7 @@ observations:
         headers: {Authorization: Bearer pyxcore-probe-invalid-0000000000000000, Content-Type: "application/vnd.sdmx.structure+json; version=2.0.0"}
         expect: 500 text/plain "Internal Server Error"
         observed: {status: 500, content_type: text/plain}
-        standard: {basis: normative, rule: "credentials in a scheme the service does not use are refused with 401 and a challenge (RFC 9110 §11.6.1, §15.5.2)", status: 401, header: {WWW-Authenticate: present}}
+        standard: {basis: normative, rule: "a wrong bearer token is refused with 401 and a challenge (RFC 9110 §11.6.1, §15.5.2)", status: 401, header: {WWW-Authenticate: present}}
 
 # ----------------------------------------------------------------------
 # Multi-request invariants (scripts/_probe_invariants.py). Each compares
