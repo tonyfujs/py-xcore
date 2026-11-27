@@ -114,6 +114,22 @@ class TestXcore:
         values = [float(value) for value in dataset.data["OBS_VALUE"]]
         assert len(values) == 4
 
+    def test_as_of_after_publication_returns_the_data(self, xcore: XcoreClient) -> None:
+        dataset = xcore.get_data(
+            QA_AGENCY, QA_DATAFLOW, QA_VERSION, as_of=datetime(2026, 11, 1, tzinfo=UTC)
+        )
+        assert len(dataset.data) == QA_TOTAL_OBSERVATIONS
+
+    def test_as_of_before_publication_is_not_found(self, xcore: XcoreClient) -> None:
+        # DEVIATIONS.md D-33: the data set was first published in 2020.
+        with pytest.raises(ServiceNotFoundError, match="Not Found"):
+            xcore.get_data(
+                QA_AGENCY,
+                QA_DATAFLOW,
+                QA_VERSION,
+                as_of=datetime(2019, 1, 1, tzinfo=UTC),
+            )
+
     def test_future_cutoff_gives_an_empty_typed_frame(self, xcore: XcoreClient) -> None:
         dataset = xcore.get_data(
             QA_AGENCY,

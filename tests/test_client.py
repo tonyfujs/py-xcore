@@ -229,6 +229,22 @@ class TestGetData:
         assert data_request.headers["accept-language"] == "en"
         assert structure_request.headers["accept-language"] == "fr-FR,fr;q=0.9"
 
+    def test_get_data_sends_as_of_with_its_offset_encoded(
+        self, xcore_client, fake_service
+    ) -> None:
+        xcore_client.get_data(
+            "TN1", "MILLED_RICE", "1.0", as_of=datetime(2026, 11, 1, tzinfo=UTC)
+        )
+        assert fake_service.requests[-1].url.query.endswith(
+            b"asOf=2026-11-01T00:00:00%2B00:00"
+        )
+
+    def test_get_data_as_of_needs_api_version_2_2(self, sdmx_client) -> None:
+        with pytest.raises(Invalid, match="as_of is not supported"):
+            sdmx_client.get_data(
+                "TN1", "MILLED_RICE", "1.0", as_of=datetime(2026, 11, 1, tzinfo=UTC)
+            )
+
     def test_get_data_sends_a_union_of_whole_keys(
         self, sdmx_client, fake_service
     ) -> None:

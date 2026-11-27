@@ -23,6 +23,7 @@ def data_url(schema, api_version=ApiVersion.V2_2_2, **kwargs) -> str:
         "start_period": None,
         "end_period": None,
         "updated_after": None,
+        "as_of": None,
         "first_n_observations": None,
         "last_n_observations": None,
         "attributes": "dsd",
@@ -70,6 +71,16 @@ class TestCheckUpdatedAfter:
     def test_check_updated_after_rejects_naive_datetimes(self) -> None:
         with pytest.raises(ValueError, match="timezone-aware"):
             _queries.check_updated_after(datetime(2020, 1, 1))
+
+
+class TestCheckAsOf:
+    def test_check_as_of_rejects_naive_datetimes(self) -> None:
+        with pytest.raises(ValueError, match="as_of must be timezone-aware"):
+            _queries.check_as_of(datetime(2020, 1, 1))
+
+    def test_check_as_of_accepts_an_aware_datetime_and_none(self) -> None:
+        _queries.check_as_of(datetime(2020, 1, 1, tzinfo=UTC))
+        _queries.check_as_of(None)
 
 
 class TestNonTimeDimensions:
@@ -350,6 +361,21 @@ class TestDataQuery:
             "/data/dataflow/TN1/MILLED_RICE/1.0?firstNObservations=1&lastNObservations=2"
             "&dimensionAtObservation=AllDimensions&attributes=all"
         )
+
+    def test_data_query_with_as_of(self, schema) -> None:
+        url = data_url(schema, as_of=datetime(2026, 11, 1, tzinfo=UTC))
+        assert url == (
+            "/data/dataflow/TN1/MILLED_RICE/1.0?dimensionAtObservation=AllDimensions"
+            "&asOf=2026-11-01T00:00:00+00:00"
+        )
+
+    def test_data_query_as_of_needs_api_version_2_2(self, schema) -> None:
+        with pytest.raises(Invalid, match="as_of is not supported"):
+            data_url(schema, ApiVersion.V2_0_0, as_of=datetime(2026, 11, 1, tzinfo=UTC))
+
+    def test_data_query_rejects_a_naive_as_of(self, schema) -> None:
+        with pytest.raises(ValueError, match="as_of must be timezone-aware"):
+            data_url(schema, as_of=datetime(2026, 11, 1))
 
     def test_data_query_offset_needs_api_version_2_2(self, schema) -> None:
         with pytest.raises(Invalid, match="offset is not supported"):

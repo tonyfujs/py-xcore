@@ -397,6 +397,7 @@ class SdmxClient:
         start_period: str | None = None,
         end_period: str | None = None,
         updated_after: datetime | None = None,
+        as_of: datetime | None = None,
         first_n_observations: int | None = None,
         last_n_observations: int | None = None,
         attributes: str | Sequence[str] = "dsd",
@@ -424,6 +425,8 @@ class SdmxClient:
             end_period: Inclusive upper bound on the time dimension.
             updated_after: Timezone-aware cutoff; only later changes are
                 returned. The dataset's ``action`` is then informational.
+            as_of: Timezone-aware instant; the data comes back as it stood
+                then (needs ``api_version`` 2.2 or later).
             first_n_observations: Keep the first N observations per series.
             last_n_observations: Keep the last N observations per series.
             attributes: The SDMX ``attributes`` parameter.
@@ -469,6 +472,7 @@ class SdmxClient:
             start_period=start_period,
             end_period=end_period,
             updated_after=updated_after,
+            as_of=as_of,
             first_n_observations=first_n_observations,
             last_n_observations=last_n_observations,
             attributes=attributes,
@@ -728,7 +732,9 @@ class XcoreClient(SdmxClient):
     the others are dropped before decoding (P-04). ``get_availability`` reports
     a query that matches nothing with an observation count of zero and no key
     values, where xcore sends empty value lists and a 1970 time range (D-41,
-    D-49).
+    D-49). ``get_data`` with an ``as_of`` earlier than the data set's first
+    publication raises ``ServiceNotFoundError``, as for a dataflow that does
+    not exist (D-33).
 
     Reads are anonymous. Writes need the API key the xcore team issues for the
     instance, which is sent as an ``x-api-key`` header on writes only. The

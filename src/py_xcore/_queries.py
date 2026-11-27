@@ -93,10 +93,25 @@ def check_updated_after(updated_after: datetime | None) -> None:
     Raises:
         ValueError: If the datetime is naive.
     """
-    if updated_after is not None and updated_after.tzinfo is None:
+    _check_aware(updated_after, "updated_after")
+
+
+def check_as_of(as_of: datetime | None) -> None:
+    """Require a timezone-aware ``as_of``.
+
+    Args:
+        as_of: The instant the data is wanted as of, if any.
+
+    Raises:
+        ValueError: If the datetime is naive.
+    """
+    _check_aware(as_of, "as_of")
+
+
+def _check_aware(value: datetime | None, name: str) -> None:
+    if value is not None and value.tzinfo is None:
         raise ValueError(
-            "updated_after must be timezone-aware, "
-            "e.g. datetime(2024, 1, 1, tzinfo=UTC)"
+            f"{name} must be timezone-aware, e.g. datetime(2024, 1, 1, tzinfo=UTC)"
         )
 
 
@@ -405,6 +420,7 @@ def data_query(
     start_period: str | None,
     end_period: str | None,
     updated_after: datetime | None,
+    as_of: datetime | None,
     first_n_observations: int | None,
     last_n_observations: int | None,
     attributes: str | Sequence[str],
@@ -424,6 +440,7 @@ def data_query(
         start_period: Inclusive lower bound on the time dimension.
         end_period: Inclusive upper bound on the time dimension.
         updated_after: Timezone-aware cutoff, if any.
+        as_of: Timezone-aware instant the data is wanted as of, if any.
         first_n_observations: ``firstNObservations``, if any.
         last_n_observations: ``lastNObservations``, if any.
         attributes: The ``attributes`` parameter (pysdmx default ``"dsd"``).
@@ -445,6 +462,7 @@ def data_query(
     check_paging(limit, offset)
     check_observation_counts(first_n_observations, last_n_observations)
     check_updated_after(updated_after)
+    check_as_of(as_of)
     for label, selection in (("attributes", attributes), ("measures", measures)):
         values = [selection] if isinstance(selection, str) else list(selection)
         for value in values:
@@ -457,6 +475,7 @@ def data_query(
         key=key if key is not None else "*",
         components=build_components(filters, start_period, end_period),
         updated_after=updated_after,
+        as_of=as_of,
         first_n_obs=first_n_observations,
         last_n_obs=last_n_observations,
         obs_dimension=OBSERVATION_DIMENSION,
