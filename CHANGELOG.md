@@ -8,6 +8,22 @@ underneath it.
 
 <!-- version list -->
 
+## v0.6.0 (2026-11-27)
+
+### Bug Fixes
+
+- **client**: Ask for data in a locale pysdmx can read
+  ([`c0c6c4d`](https://github.com/tonyfujs/py-xcore/commit/c0c6c4df4c89d5d88377e44d3f6fe431a08a6e73))
+
+- **queries**: Validate a comma key as a union of whole keys
+  ([`90b0f54`](https://github.com/tonyfujs/py-xcore/commit/90b0f5465bb2728083e93592cb41fe0b9b6aebd1))
+
+### Features
+
+- **client**: Add as_of to get_data
+  ([`546f1c8`](https://github.com/tonyfujs/py-xcore/commit/546f1c85d372bc8498ced38af5c0129aa3e1ec92))
+
+
 ## v0.5.0 (2026-11-24)
 
 ### Features

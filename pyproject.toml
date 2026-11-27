@@ -1,7 +1,7 @@
 [project]
 name = "py-xcore"
 # Managed by python-semantic-release — never hand-edit. See RELEASING.md.
-version = "0.5.0"
+version = "0.6.0"
 description = "Python client to the SDMX xcore API"
 readme = "README.md"
 requires-python = ">=3.11,<3.15"
