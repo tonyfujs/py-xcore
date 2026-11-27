@@ -277,6 +277,19 @@ changes = client.get_data(*FLOW, updated_after=since, limit=1000)
 `updated_after` must be timezone-aware. Keep the `limit` while exploring: on this
 dataflow, everything changed since 2024 is 1.4 million rows.
 
+## Data as it stood at a past instant
+
+```{python}
+#| eval: false
+snapshot = client.get_data(
+    *FLOW, key="KEN.POP._T._T._T.PS.A", as_of=datetime(2026, 11, 1, tzinfo=UTC)
+)
+```
+
+`as_of` must be timezone-aware as well. An instant before the dataflow's data
+was first published raises `ServiceNotFoundError`: xcore answers it the way it
+answers a dataflow that does not exist.
+
 ## Errors
 
 Client-side validation raises `ValueError` before anything is sent. Failures

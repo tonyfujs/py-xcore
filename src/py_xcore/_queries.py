@@ -93,10 +93,25 @@ def check_updated_after(updated_after: datetime | None) -> None:
     Raises:
         ValueError: If the datetime is naive.
     """
-    if updated_after is not None and updated_after.tzinfo is None:
+    _check_aware(updated_after, "updated_after")
+
+
+def check_as_of(as_of: datetime | None) -> None:
+    """Require a timezone-aware ``as_of``.
+
+    Args:
+        as_of: The instant the data is wanted as of, if any.
+
+    Raises:
+        ValueError: If the datetime is naive.
+    """
+    _check_aware(as_of, "as_of")
+
+
+def _check_aware(value: datetime | None, name: str) -> None:
+    if value is not None and value.tzinfo is None:
         raise ValueError(
-            "updated_after must be timezone-aware, "
-            "e.g. datetime(2024, 1, 1, tzinfo=UTC)"
+            f"{name} must be timezone-aware, e.g. datetime(2024, 1, 1, tzinfo=UTC)"
         )
 
 
@@ -166,36 +181,51 @@ def non_time_dimensions(schema: Schema) -> list[str]:
 def check_key(key: str | None, schema: Schema) -> None:
     """Reject a positional key that is malformed or unusable in a URL path.
 
-    A key names the non-time dimensions in DSD order, separated by ``.``. A
-    part may be empty (a wildcard) or a comma-separated list of values, but the
-    key as a whole must select something and must survive URL path resolution.
+    A key names the non-time dimensions in DSD order, separated by ``.``; an
+    empty part is a wildcard. ``,`` separates whole keys, each matched on its
+    own (a union), so every one of them is checked: it must select something
+    and must survive URL path resolution.
 
     Args:
-        key: The dot-separated key, if any.
+        key: One dot-separated key, or several joined by ``,``, if any.
         schema: The dataflow schema.
 
     Raises:
-        ValueError: If the key has more parts than the dataflow has non-time
+        ValueError: If a key has more parts than the dataflow has non-time
             dimensions, selects nothing but wildcards, or contains a character
             that cannot appear in a path segment.
     """
     if key is None:
         return
     allowed = non_time_dimensions(schema)
-    parts = key.split(".")
-    if len(parts) > len(allowed):
-        raise ValueError(
-            f"key {key!r} has {len(parts)} parts but the dataflow has {len(allowed)} "
-            f"non-time dimensions ({', '.join(allowed)}); filter the time dimension "
-            "with start_period/end_period"
-        )
-    if not any(parts):
-        raise ValueError(
-            f"key {key!r} selects nothing but wildcards; pass key=None to request "
-            "every series"
-        )
-    for index, part in enumerate(parts):
-        check_path_safe(part, f"key part {index}")
+    members = key.split(",")
+    is_union = len(members) > 1
+    for member in members:
+        parts = member.split(".")
+        if len(parts) > len(allowed):
+            subject = f"{member!r} in key {key!r}" if is_union else f"key {key!r}"
+            advice = "filter the time dimension with start_period/end_period"
+            if is_union:
+                advice += (
+                    "; ',' separates whole keys, so put several values on one "
+                    "dimension with filters"
+                )
+            raise ValueError(
+                f"{subject} has {len(parts)} parts but the dataflow has "
+                f"{len(allowed)} non-time dimensions ({', '.join(allowed)}); {advice}"
+            )
+        if not any(parts):
+            if is_union:
+                raise ValueError(
+                    f"key {key!r} holds a key that selects nothing but wildcards "
+                    f"({member!r}), which would request every series; remove it"
+                )
+            raise ValueError(
+                f"key {key!r} selects nothing but wildcards; pass key=None to "
+                "request every series"
+            )
+        for index, part in enumerate(parts):
+            check_path_safe(part, f"key part {index}")
 
 
 def check_filters(filters: Filters | None, schema: Schema) -> None:
@@ -390,6 +420,7 @@ def data_query(
     start_period: str | None,
     end_period: str | None,
     updated_after: datetime | None,
+    as_of: datetime | None,
     first_n_observations: int | None,
     last_n_observations: int | None,
     attributes: str | Sequence[str],
@@ -409,6 +440,7 @@ def data_query(
         start_period: Inclusive lower bound on the time dimension.
         end_period: Inclusive upper bound on the time dimension.
         updated_after: Timezone-aware cutoff, if any.
+        as_of: Timezone-aware instant the data is wanted as of, if any.
         first_n_observations: ``firstNObservations``, if any.
         last_n_observations: ``lastNObservations``, if any.
         attributes: The ``attributes`` parameter (pysdmx default ``"dsd"``).
@@ -430,6 +462,7 @@ def data_query(
     check_paging(limit, offset)
     check_observation_counts(first_n_observations, last_n_observations)
     check_updated_after(updated_after)
+    check_as_of(as_of)
     for label, selection in (("attributes", attributes), ("measures", measures)):
         values = [selection] if isinstance(selection, str) else list(selection)
         for value in values:
@@ -442,6 +475,7 @@ def data_query(
         key=key if key is not None else "*",
         components=build_components(filters, start_period, end_period),
         updated_after=updated_after,
+        as_of=as_of,
         first_n_obs=first_n_observations,
         last_n_obs=last_n_observations,
         obs_dimension=OBSERVATION_DIMENSION,

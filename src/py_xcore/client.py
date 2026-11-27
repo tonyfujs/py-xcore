@@ -35,6 +35,10 @@ from py_xcore.submission import SubmissionReceipt
 #: ``Accept`` header for structure and availability queries.
 STRUCTURE_ACCEPT: str = StructureFormat.SDMX_JSON_2_0_0.value
 
+#: ``Accept-Language`` of every data request. SDMX-CSV follows the caller's
+#: locale, and pysdmx reads only the ``,`` fields and ``.`` decimals of this one.
+DATA_LANGUAGE: str = "en"
+
 #: ``Content-Type`` of a structure submission: SDMX-JSON 2.0.0.
 STRUCTURE_CONTENT_TYPE: str = _encode.STRUCTURE_FORMAT.value
 
@@ -85,7 +89,9 @@ class SdmxClient:
     ``PandasDataset`` typed by the dataflow's schema, availability as a pysdmx
     ``AvailabilityConstraint``. Data and availability queries
     resolve the dataflow's schema first (one cached structure request), which is
-    what validates keys and filters and settles the version sent.
+    what validates keys and filters and settles the version sent. Data requests
+    always carry ``Accept-Language: en``, because a service may format SDMX-CSV
+    for the caller's locale and pysdmx reads only the English form (P-20).
 
     Args:
         base_url: The service root, e.g. ``https://stats.bis.org/api/v2``.
@@ -331,7 +337,9 @@ class SdmxClient:
             agency: Agency id.
             resource_id: Dataflow id.
             version: Version, or ``None`` for the latest.
-            key: Positional key over the non-time dimensions.
+            key: Positional key over the non-time dimensions (``.`` separates
+                dimensions, an empty part is a wildcard). ``,`` separates whole
+                keys, as in :meth:`get_data`.
             filters: Component id to one value, or several (OR).
             start_period: Inclusive lower bound on the time dimension.
             end_period: Inclusive upper bound on the time dimension.
@@ -389,6 +397,7 @@ class SdmxClient:
         start_period: str | None = None,
         end_period: str | None = None,
         updated_after: datetime | None = None,
+        as_of: datetime | None = None,
         first_n_observations: int | None = None,
         last_n_observations: int | None = None,
         attributes: str | Sequence[str] = "dsd",
@@ -416,6 +425,8 @@ class SdmxClient:
             end_period: Inclusive upper bound on the time dimension.
             updated_after: Timezone-aware cutoff; only later changes are
                 returned. The dataset's ``action`` is then informational.
+            as_of: Timezone-aware instant; the data comes back as it stood
+                then (needs ``api_version`` 2.2 or later).
             first_n_observations: Keep the first N observations per series.
             last_n_observations: Keep the last N observations per series.
             attributes: The SDMX ``attributes`` parameter.
@@ -461,6 +472,7 @@ class SdmxClient:
             start_period=start_period,
             end_period=end_period,
             updated_after=updated_after,
+            as_of=as_of,
             first_n_observations=first_n_observations,
             last_n_observations=last_n_observations,
             attributes=attributes,
@@ -469,7 +481,13 @@ class SdmxClient:
             offset=offset,
         )
         url = _queries.render(query, self.api_version)
-        body = self._transport.get(url, accept=self.data_format.value)
+        # WORKAROUND(P-20): a service may write SDMX-CSV in the caller's
+        # locale (`;` fields and `,` decimals under a French or German
+        # Accept-Language), which pysdmx cannot read, so data is always
+        # requested in English, whatever the HTTP client sends by default.
+        body = self._transport.get(
+            url, accept=self.data_format.value, accept_language=DATA_LANGUAGE
+        )
 
         def decode() -> PandasDataset:
             return _decode.read_dataset(body, schema=resolved.schema)
@@ -714,7 +732,9 @@ class XcoreClient(SdmxClient):
     the others are dropped before decoding (P-04). ``get_availability`` reports
     a query that matches nothing with an observation count of zero and no key
     values, where xcore sends empty value lists and a 1970 time range (D-41,
-    D-49).
+    D-49). ``get_data`` with an ``as_of`` earlier than the data set's first
+    publication raises ``ServiceNotFoundError``, as for a dataflow that does
+    not exist (D-33).
 
     Reads are anonymous. Writes need the API key the xcore team issues for the
     instance, which is sent as an ``x-api-key`` header on writes only. The

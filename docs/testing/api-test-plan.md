@@ -287,7 +287,7 @@ after the 2026-10-19 run: **done** (in `probes.yaml` and run), **runner**
 | API-DATA-11 | `updatedAfter`: past → data, future → none; action enum | D-52, D-61 | C, D | done |
 | API-DATA-12 | `sort` | D-23 | C, D | done |
 | API-DATA-13 | `includeHistory`; `asOf` before and after the first publication | D-33 | C, D | `asOf` done (2026-11-27): `200` from the data set's `validFrom`, `404` before it, `406` for a bad date; `includeHistory` accepted, unobservable on QA |
-| API-DATA-14 | `format=` values (all the vendor's, 2026-11-27), `formatVersion`, CSV media-type parameters, the CSV delimiter under `Accept-Language`, unknown parameters | D-16, D-29, D-36 | C, D | done |
+| API-DATA-14 | `format=` values (all the vendor's, 2026-11-27), `formatVersion`, CSV media-type parameters, the CSV delimiter and decimal separator under `Accept-Language`, unknown parameters | D-16, D-29, D-36 | C, D | done |
 | API-DATA-15 | `SOURCE` declared dataflow-level but varies | D-53 | C, D | done |
 | API-DATA-16 | A multi-dataflow query returns every data set complete | D-54 | C, D | done (new) |
 | API-DATA-17 | `limit` on multi-dataflow and wildcarded-context queries | D-57 | C, D | done (new) |

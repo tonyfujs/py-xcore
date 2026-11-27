@@ -8888,6 +8888,96 @@
       "settingFollowRedirects": "global"
     },
     {
+      "_id": "req_126707c2809a73cfe64ac5db",
+      "_type": "request",
+      "parentId": "fld_6bf4191328dc7b732d5664a7",
+      "created": 0,
+      "modified": 0,
+      "name": "control — a French Accept-Language writes decimals with a comma",
+      "description": "Expected: 200, a measure such as ;12,23906434 — the decimal separator follows the locale with the delimiter (2026-11-27)\n\nSDMX requires (recommended): SDMX-CSV follows the user's locale, decimal separator included (SDMX-CSV 2.0.0, example 4)\n\ncurl: curl -g -i -H 'Accept-Language: fr-FR,fr;q=0.9,en;q=0.8' 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/WB.DEC/DF_WDI_LABOR/1.0?format=csv&limit=1'",
+      "method": "GET",
+      "url": "{{ _.base_url }}/data/dataflow/{{ _.labor }}",
+      "parameters": [
+        {
+          "id": "pair_157b6b90cdb1bc07383d6a17",
+          "name": "format",
+          "value": "csv",
+          "description": "",
+          "disabled": false
+        },
+        {
+          "id": "pair_54792901a48a17c30c4f3d5b",
+          "name": "limit",
+          "value": "1",
+          "description": "",
+          "disabled": false
+        }
+      ],
+      "headers": [
+        {
+          "id": "pair_ef9b2e4b6b25e8465cb8f7cd",
+          "name": "Accept-Language",
+          "value": "fr-FR,fr;q=0.9,en;q=0.8",
+          "description": "",
+          "disabled": false
+        }
+      ],
+      "body": {},
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[control] SDMX-CSV follows the user's locale, decimal separator included (SDMX-CSV 2.0.0, example 4)\", () => { api.expect(body()).to.match(new RegExp(\"\\\";[0-9]+[,.][0-9]+\")); });",
+      "metaSortKey": 320,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": false,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
+      "_id": "req_efdec33626bc03edcac6ffb2",
+      "_type": "request",
+      "parentId": "fld_6bf4191328dc7b732d5664a7",
+      "created": 0,
+      "modified": 0,
+      "name": "control — no Accept-Language keeps the decimal point",
+      "description": "Expected: 200, a measure such as ,12.23906434\n\nSDMX requires (normative): the default SDMX-CSV form uses a comma separator and a decimal point\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/WB.DEC/DF_WDI_LABOR/1.0?format=csv&limit=1'",
+      "method": "GET",
+      "url": "{{ _.base_url }}/data/dataflow/{{ _.labor }}",
+      "parameters": [
+        {
+          "id": "pair_77cfcff0dc53bcd441d3b894",
+          "name": "format",
+          "value": "csv",
+          "description": "",
+          "disabled": false
+        },
+        {
+          "id": "pair_1c4c028222ac832a263dce66",
+          "name": "limit",
+          "value": "1",
+          "description": "",
+          "disabled": false
+        }
+      ],
+      "headers": [],
+      "body": {},
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[control] the default SDMX-CSV form uses a comma separator and a decimal point\", () => { api.expect(body()).to.match(new RegExp(\"\\\",[0-9]+\\\\.[0-9]+\")); });",
+      "metaSortKey": 321,
+      "isPrivate": false,
+      "pathParameters": [],
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": false,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global"
+    },
+    {
       "_id": "fld_16e0b2d59915ed322f196d88",
       "_type": "request_group",
       "parentId": "fld_7e096ed0f4d0f46439a61e15",
@@ -8899,7 +8989,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 320
+      "metaSortKey": 322
     },
     {
       "_id": "req_adcf99b1d29d77390d6f13f9",
@@ -8933,7 +9023,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[control] cross-origin reads are allowed\", () => { api.expect((hdr(\"Access-Control-Allow-Origin\") || '').toLowerCase()).to.include(\"*\"); });",
-      "metaSortKey": 321,
+      "metaSortKey": 323,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -8974,7 +9064,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[control] preflights are answered\", () => { api.expect((hdr(\"Access-Control-Allow-Methods\") || '').toLowerCase()).to.include(\"get\"); });",
-      "metaSortKey": 322,
+      "metaSortKey": 324,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -8996,7 +9086,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 323
+      "metaSortKey": 325
     },
     {
       "_id": "req_f8e18a810f1c0fdc80e8f63b",
@@ -9022,7 +9112,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[control] /data is compressed on request\", () => { api.expect((hdr(\"Content-Encoding\") || '').toLowerCase()).to.include(\"gzip\"); });",
-      "metaSortKey": 324,
+      "metaSortKey": 326,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9056,7 +9146,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[control] /availability is compressed on request\", () => { api.expect((hdr(\"Content-Encoding\") || '').toLowerCase()).to.include(\"gzip\"); });",
-      "metaSortKey": 325,
+      "metaSortKey": 327,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9078,7 +9168,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 326
+      "metaSortKey": 328
     },
     {
       "_id": "req_181ef283e63fdf3b34bc64ed",
@@ -9096,7 +9186,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[control] several versions may be requested\", () => { api.expect((at(doc(), \"data.dataflows\") || []).length).to.equal(1); });",
-      "metaSortKey": 327,
+      "metaSortKey": 329,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9122,7 +9212,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[control] ~ resolves the latest version\", () => { api.expect((at(doc(), \"data.dataflows\") || []).length).to.equal(1); });",
-      "metaSortKey": 328,
+      "metaSortKey": 330,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9144,7 +9234,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 329
+      "metaSortKey": 331
     },
     {
       "_id": "req_9c5c7972b7281c719df3cda5",
@@ -9180,7 +9270,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[control] credentials in an unsupported scheme are 401 (RFC 9110 §11.6.1)\", () => { api.expect([401]).to.include(res.code); });",
-      "metaSortKey": 330,
+      "metaSortKey": 332,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9206,7 +9296,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 331,
+      "metaSortKey": 333,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9228,7 +9318,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 332
+      "metaSortKey": 334
     },
     {
       "_id": "req_d315d733727d5eb7ac8aaae0",
@@ -9252,7 +9342,7 @@
       },
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[control] a credential does not change what a read returns\", () => { api.expect([200]).to.include(res.code); api.expect(obsCount()).to.equal(97); });",
-      "metaSortKey": 333,
+      "metaSortKey": 335,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9295,7 +9385,7 @@
       },
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[control] an authenticated submit with an invalid body is refused as malformed\", () => { api.expect([400, 422]).to.include(res.code); });",
-      "metaSortKey": 334,
+      "metaSortKey": 336,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9338,7 +9428,7 @@
       },
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[control] an authenticated submit with an invalid body is refused as malformed\", () => { api.expect([400, 422]).to.include(res.code); });",
-      "metaSortKey": 335,
+      "metaSortKey": 337,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9382,7 +9472,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[control] an invalid credential is refused with 401 (RFC 9110 §15.5.2)\", () => { api.expect([401]).to.include(res.code); });",
-      "metaSortKey": 336,
+      "metaSortKey": 338,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9404,7 +9494,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 337
+      "metaSortKey": 339
     },
     {
       "_id": "fld_949cb714da65c4a9ac6c272f",
@@ -9418,7 +9508,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 338
+      "metaSortKey": 340
     },
     {
       "_id": "req_df88495d0e565281f1383354",
@@ -9452,7 +9542,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[OBS-01 · recommended] /structure is compressed on request\", () => { api.expect((hdr(\"Content-Encoding\") || '').toLowerCase()).to.include(\"gzip\"); });",
-      "metaSortKey": 339,
+      "metaSortKey": 341,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9494,7 +9584,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 340,
+      "metaSortKey": 342,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9516,7 +9606,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 341
+      "metaSortKey": 343
     },
     {
       "_id": "req_df1b1ba203e656b06e8fedff",
@@ -9534,7 +9624,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[OBS-02 · recommended] no framework banner\", () => { api.expect(hdr(\"X-Powered-By\")).to.equal(null); });",
-      "metaSortKey": 342,
+      "metaSortKey": 344,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9556,7 +9646,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 343
+      "metaSortKey": 345
     },
     {
       "_id": "req_26e900fe5219a1e890b3ad56",
@@ -9579,7 +9669,7 @@
       },
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[OBS-AUTH-01 · recommended] a valid token does not change what a read returns\", () => { api.expect([200]).to.include(res.code); api.expect(obsCount()).to.equal(97); });",
-      "metaSortKey": 344,
+      "metaSortKey": 346,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9610,7 +9700,7 @@
       },
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[OBS-AUTH-01 · recommended] a valid token does not change what a read returns\", () => { api.expect([200]).to.include(res.code); api.expect((at(doc(), \"data.dataflows\") || []).length).to.equal(8); });",
-      "metaSortKey": 345,
+      "metaSortKey": 347,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9652,7 +9742,7 @@
       },
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[OBS-AUTH-01 · normative] an authenticated submit with an invalid body is refused as malformed, not as unauthorised\", () => { api.expect([400, 422]).to.include(res.code); });",
-      "metaSortKey": 346,
+      "metaSortKey": 348,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9674,7 +9764,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 347
+      "metaSortKey": 349
     },
     {
       "_id": "req_e63fa77e8c70980df8a59389",
@@ -9710,7 +9800,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[OBS-AUTH-02 · normative] a malformed bearer credential is refused with 401 (RFC 9110 §11.6.1)\", () => { api.expect([400, 401]).to.include(res.code); });",
-      "metaSortKey": 348,
+      "metaSortKey": 350,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9754,7 +9844,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "const api = typeof pm !== 'undefined' ? pm : insomnia;\nconst res = api.response;\nconst hdr = (n) => {\n  const v = res.headers.get(n);\n  return v == null ? null : String(v);\n};\nconst body = () => { try { return res.text() || ''; } catch (e) { return ''; } };\nconst doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };\nconst isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');\nconst cell = (c) => (c || '').replace(/,$/, '')\n  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');\nconst csvRows = () => {\n  const lines = body().split(/\\r?\\n/).filter((x) => x.length);\n  const head = (lines[0] || '').split(',');\n  return lines.slice(1).map((line) => {\n    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];\n    const row = {};\n    head.forEach((k, i) => { row[k] = cell(cells[i]); });\n    return row;\n  });\n};\nconst data = () => (doc() || {}).data || {};\nconst sets = () => data().dataSets || [];\nconst setObs = (s) => Object.keys(s.observations || {}).length\n  + Object.values(s.series || {})\n    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);\nconst obsCount = () => (isCsv()\n  ? csvRows().length\n  : sets().reduce((n, s) => n + setObs(s), 0));\nconst ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})\n  .observation || []).map((c) => c.id);\nconst inRange = (v, lo, hi) => v >= lo && v <= hi;\nconst at = (o, p) => {\n  let c = o;\n  for (const part of p.split('.')) {\n    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);\n    if (m[1]) {\n      if (c == null || !(m[1] in c)) return undefined;\n      c = c[m[1]];\n    }\n    for (const i of (m[2].match(/\\d+/g) || [])) {\n      if (!Array.isArray(c)) return undefined;\n      c = c[Number(i)];\n    }\n  }\n  return c;\n};\napi.test(\"[OBS-AUTH-02 · normative] a wrong bearer token is refused with 401 and a challenge (RFC 9110 §11.6.1, §15.5.2)\", () => { api.expect([401]).to.include(res.code); api.expect(hdr(\"WWW-Authenticate\")).to.not.equal(null); });",
-      "metaSortKey": 349,
+      "metaSortKey": 351,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9776,7 +9866,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 350
+      "metaSortKey": 352
     },
     {
       "_id": "fld_0bf4b983505d7cb3113c01a7",
@@ -9790,7 +9880,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 351
+      "metaSortKey": 353
     },
     {
       "_id": "req_d3b15c62ee9b05b62f295f69",
@@ -9808,7 +9898,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 352,
+      "metaSortKey": 354,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9834,7 +9924,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 353,
+      "metaSortKey": 355,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9856,7 +9946,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 354
+      "metaSortKey": 356
     },
     {
       "_id": "req_ec8d46a225c5f680c11d7ae0",
@@ -9874,7 +9964,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 355,
+      "metaSortKey": 357,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9900,7 +9990,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 356,
+      "metaSortKey": 358,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9922,7 +10012,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 357
+      "metaSortKey": 359
     },
     {
       "_id": "req_a8d62b35120bb067b2552b02",
@@ -9948,7 +10038,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 358,
+      "metaSortKey": 360,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -9974,7 +10064,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 359,
+      "metaSortKey": 361,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10008,7 +10098,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 360,
+      "metaSortKey": 362,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10030,7 +10120,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 361
+      "metaSortKey": 363
     },
     {
       "_id": "req_cc4270a97e7fa733130007d5",
@@ -10048,7 +10138,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 362,
+      "metaSortKey": 364,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10082,7 +10172,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 363,
+      "metaSortKey": 365,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10104,7 +10194,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 364
+      "metaSortKey": 366
     },
     {
       "_id": "req_3769596530a60b5fe173e11f",
@@ -10122,7 +10212,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 365,
+      "metaSortKey": 367,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10156,7 +10246,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 366,
+      "metaSortKey": 368,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10178,7 +10268,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 367
+      "metaSortKey": 369
     },
     {
       "_id": "req_1697d8e854565434e8004a03",
@@ -10204,7 +10294,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 368,
+      "metaSortKey": 370,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10238,7 +10328,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 369,
+      "metaSortKey": 371,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10260,7 +10350,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 370
+      "metaSortKey": 372
     },
     {
       "_id": "req_5abdaf420990b89386244e31",
@@ -10278,7 +10368,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 371,
+      "metaSortKey": 373,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10312,7 +10402,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 372,
+      "metaSortKey": 374,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10334,7 +10424,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 373
+      "metaSortKey": 375
     },
     {
       "_id": "req_2a70eb288a0df98c5bc1994b",
@@ -10352,7 +10442,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 374,
+      "metaSortKey": 376,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10386,7 +10476,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 375,
+      "metaSortKey": 377,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10420,7 +10510,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 376,
+      "metaSortKey": 378,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10454,7 +10544,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 377,
+      "metaSortKey": 379,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10488,7 +10578,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 378,
+      "metaSortKey": 380,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10522,7 +10612,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 379,
+      "metaSortKey": 381,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10556,7 +10646,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 380,
+      "metaSortKey": 382,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10590,7 +10680,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 381,
+      "metaSortKey": 383,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10624,7 +10714,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 382,
+      "metaSortKey": 384,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10658,7 +10748,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 383,
+      "metaSortKey": 385,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10692,7 +10782,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 384,
+      "metaSortKey": 386,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10726,7 +10816,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 385,
+      "metaSortKey": 387,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10748,7 +10838,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 386
+      "metaSortKey": 388
     },
     {
       "_id": "req_913536c2f3c3eb929210ad4d",
@@ -10766,7 +10856,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 387,
+      "metaSortKey": 389,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10814,7 +10904,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 388,
+      "metaSortKey": 390,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10836,7 +10926,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 389
+      "metaSortKey": 391
     },
     {
       "_id": "req_8b0e68aa5498e61198643bc0",
@@ -10854,7 +10944,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 390,
+      "metaSortKey": 392,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10888,7 +10978,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 391,
+      "metaSortKey": 393,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10910,7 +11000,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 392
+      "metaSortKey": 394
     },
     {
       "_id": "req_35d655d7a7360ec99819bb26",
@@ -10928,7 +11018,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 393,
+      "metaSortKey": 395,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10954,7 +11044,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 394,
+      "metaSortKey": 396,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -10976,7 +11066,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 395
+      "metaSortKey": 397
     },
     {
       "_id": "req_31d7033c2d4dad7ea53f6a41",
@@ -10994,7 +11084,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 396,
+      "metaSortKey": 398,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -11020,7 +11110,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 397,
+      "metaSortKey": 399,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -11042,7 +11132,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 398
+      "metaSortKey": 400
     },
     {
       "_id": "req_a355f979caae32bb4897918d",
@@ -11068,7 +11158,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 399,
+      "metaSortKey": 401,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -11102,7 +11192,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 400,
+      "metaSortKey": 402,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -11124,7 +11214,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 401
+      "metaSortKey": 403
     },
     {
       "_id": "req_b2a2c008593ff1e89bf36724",
@@ -11142,7 +11232,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 402,
+      "metaSortKey": 404,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -11176,7 +11266,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 403,
+      "metaSortKey": 405,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -11198,7 +11288,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 404
+      "metaSortKey": 406
     },
     {
       "_id": "req_414e21aecdb37735dba6a19b",
@@ -11224,7 +11314,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 405,
+      "metaSortKey": 407,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -11258,7 +11348,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 406,
+      "metaSortKey": 408,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -11292,7 +11382,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 407,
+      "metaSortKey": 409,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -11326,7 +11416,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 408,
+      "metaSortKey": 410,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -11348,7 +11438,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 409
+      "metaSortKey": 411
     },
     {
       "_id": "req_69df837008d2246ba72cb0ae",
@@ -11374,7 +11464,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 410,
+      "metaSortKey": 412,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -11408,7 +11498,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 411,
+      "metaSortKey": 413,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -11442,7 +11532,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 412,
+      "metaSortKey": 414,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,
@@ -11464,7 +11554,7 @@
       "environmentPropertyOrder": null,
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 413
+      "metaSortKey": 415
     },
     {
       "_id": "req_14d44f1a7fdf279b17e368d1",
@@ -11482,7 +11572,7 @@
       "authentication": {},
       "preRequestScript": "",
       "afterResponseScript": "",
-      "metaSortKey": 414,
+      "metaSortKey": 416,
       "isPrivate": false,
       "pathParameters": [],
       "settingStoreCookies": true,

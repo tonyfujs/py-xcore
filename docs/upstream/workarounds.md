@@ -19,6 +19,7 @@ deletable.
 | An empty availability result loses its key values before decoding: no empty value lists, no 1970 time range | D-41, D-49 | `_decode._repair_region` | the service omits the key values of an empty result |
 | A header-only SDMX-CSV body becomes an empty schema-typed dataset | P-06 | `_decode.read_dataset` | the reader returns an empty dataset |
 | Dataset-level attributes move into `attributes` only when their value is constant; a varying column stays in the frame with a logged warning | D-53, P-11 | `_decode._hoist_dataset_attributes` | the DSD attaches `SOURCE` where its values live, and pysdmx checks uniqueness before hoisting |
+| Every data request carries `Accept-Language: en`, over the HTTP client's own default | P-20 | `SdmxClient.get_data` | pysdmx takes the SDMX-CSV field separator from the header row and reads `,` decimals |
 | Attribute-only SDMX-CSV rows come back as data rows with an empty measure | P-12 | `get_data` docstrings (no marker) | pysdmx folds attribute rows into the observations they qualify |
 | Path segments are sent raw; only `+`, the brackets and `#` are encoded, in the query only | D-04, D-23, P-08 | `_transport.encode_query` | the service decodes paths before validation — the encoding stays, as it is standard-safe |
 | Own transport instead of `pysdmx.api.qb.RestService` | P-08, D-04 | `_transport.Transport.__init__` | `RestService` leaves paths raw and accepts an injected `httpx.Client` |

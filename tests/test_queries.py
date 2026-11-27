@@ -23,6 +23,7 @@ def data_url(schema, api_version=ApiVersion.V2_2_2, **kwargs) -> str:
         "start_period": None,
         "end_period": None,
         "updated_after": None,
+        "as_of": None,
         "first_n_observations": None,
         "last_n_observations": None,
         "attributes": "dsd",
@@ -72,6 +73,16 @@ class TestCheckUpdatedAfter:
             _queries.check_updated_after(datetime(2020, 1, 1))
 
 
+class TestCheckAsOf:
+    def test_check_as_of_rejects_naive_datetimes(self) -> None:
+        with pytest.raises(ValueError, match="as_of must be timezone-aware"):
+            _queries.check_as_of(datetime(2020, 1, 1))
+
+    def test_check_as_of_accepts_an_aware_datetime_and_none(self) -> None:
+        _queries.check_as_of(datetime(2020, 1, 1, tzinfo=UTC))
+        _queries.check_as_of(None)
+
+
 class TestNonTimeDimensions:
     def test_non_time_dimensions_excludes_time_period(self, schema) -> None:
         assert _queries.non_time_dimensions(schema) == [
@@ -103,6 +114,30 @@ class TestCheckKey:
 
     def test_check_key_accepts_a_trailing_wildcard_part(self, schema) -> None:
         _queries.check_key("ASIKHM005.", schema)
+
+    def test_check_key_accepts_a_union_of_whole_keys(self, schema) -> None:
+        _queries.check_key("ASIKHM005.TONES.A,ASIKHM016.TONES.A", schema)
+
+    def test_check_key_accepts_a_union_of_partial_keys(self, schema) -> None:
+        _queries.check_key("ASIKHM005,ASIKHM016.TONES", schema)
+
+    def test_check_key_rejects_a_union_member_with_too_many_parts(self, schema) -> None:
+        with pytest.raises(
+            ValueError,
+            match=r"'ASIKHM016\.TONES\.A\.2014' in key .* has 4 parts .* whole keys",
+        ):
+            _queries.check_key("ASIKHM005,ASIKHM016.TONES.A.2014", schema)
+
+    @pytest.mark.parametrize("key", [",", "ASIKHM005,", ",ASIKHM005", "ASIKHM005,.."])
+    def test_check_key_rejects_a_union_member_that_is_all_wildcards(
+        self, key, schema
+    ) -> None:
+        with pytest.raises(ValueError, match="selects nothing but wildcards"):
+            _queries.check_key(key, schema)
+
+    def test_check_key_rejects_a_path_separator_in_a_union(self, schema) -> None:
+        with pytest.raises(ValueError, match="cannot appear in a URL path segment"):
+            _queries.check_key("ASIKHM005,ASIKHM016/TONES", schema)
 
 
 class TestCheckFilters:
@@ -326,6 +361,21 @@ class TestDataQuery:
             "/data/dataflow/TN1/MILLED_RICE/1.0?firstNObservations=1&lastNObservations=2"
             "&dimensionAtObservation=AllDimensions&attributes=all"
         )
+
+    def test_data_query_with_as_of(self, schema) -> None:
+        url = data_url(schema, as_of=datetime(2026, 11, 1, tzinfo=UTC))
+        assert url == (
+            "/data/dataflow/TN1/MILLED_RICE/1.0?dimensionAtObservation=AllDimensions"
+            "&asOf=2026-11-01T00:00:00+00:00"
+        )
+
+    def test_data_query_as_of_needs_api_version_2_2(self, schema) -> None:
+        with pytest.raises(Invalid, match="as_of is not supported"):
+            data_url(schema, ApiVersion.V2_0_0, as_of=datetime(2026, 11, 1, tzinfo=UTC))
+
+    def test_data_query_rejects_a_naive_as_of(self, schema) -> None:
+        with pytest.raises(ValueError, match="as_of must be timezone-aware"):
+            data_url(schema, as_of=datetime(2026, 11, 1))
 
     def test_data_query_offset_needs_api_version_2_2(self, schema) -> None:
         with pytest.raises(Invalid, match="offset is not supported"):

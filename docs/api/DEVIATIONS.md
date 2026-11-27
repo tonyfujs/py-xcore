@@ -1345,7 +1345,7 @@ query parameter, then the member's default language. On QA, `locale=fr` and
 
 **`Accept-Language` does change SDMX-CSV** (2026-11-27), as the vendor documents:
 when the first language is French, German, Spanish or Italian, the delimiter is
-`;`.
+`;` and the decimal separator `,`.
 ```
 GET /data/dataflow/TN1/MILLED_RICE/1.0?format=csv
   (no Accept-Language)                 -> STRUCTURE,STRUCTURE_ID,ACTION,REF_AREA,…
@@ -1353,11 +1353,19 @@ GET /data/dataflow/TN1/MILLED_RICE/1.0?format=csv
   Accept-Language: fr-FR,fr;q=0.9,en;q=0.8 -> ;
   Accept-Language: en | en-US | pt | zz -> ,
   Accept-Language: en-US,en;q=0.9,fr;q=0.8 -> ,
+
+GET /data/dataflow/WB.DEC/DF_WDI_LABOR/1.0?format=csv&limit=1
+  (no Accept-Language) | en            -> …,"A","2000",12.23906434
+  Accept-Language: fr-FR,fr;q=0.9      -> …;"A";"2000";12,23906434
 ```
-The same holds through `Accept: application/vnd.sdmx.data+csv;version=2.0.0`.
+Numbers are localised with the delimiter: the decimal separator becomes `,`,
+unquoted. (MILLED_RICE holds integers, which is why the first pass on
+2026-11-27 recorded only the delimiter.) The same holds through
+`Accept: application/vnd.sdmx.data+csv;version=2.0.0`.
 That is conformant, not a deviation — see [What is *not* a
 deviation](#what-is-not-a-deviation) — but a client that parses SDMX-CSV with a
-fixed `,` gets one column per row behind a European `Accept-Language`. No
+fixed `,` gets one column per row behind a European `Accept-Language`, and one
+that only switches the delimiter reads `12,23906434` as text. No
 `Content-Language` header is sent, which SDMX-CSV 2.0.0 recommends.
 
 ### D-48 — no service root or discovery document; the root leaks a JS `undefined` · cosmetic
@@ -1650,7 +1658,7 @@ not, against the SDMX 3.0 baseline.
 | `all` rejected as an artefact type, and literal inside a key (was `D-10`) | Both responses are conformant. `all` is in no SDMX-REST v2.x `structureType` enum, so `400` is right (the standard's own prose does still use it, in the example `/structure/all/ECB?detail=allstubs`); in `/availability/…/1.0/all` the token lands in the `{key}` slot, where the grammar makes it a literal dimension value, so an empty match is right. A **legacy-client compatibility trap** — many SDMX 2.1 clients still emit `all` — but not a deviation. (That same empty response *is* non-conformant, for reasons already registered: `D-49` and `D-41`.) |
 | `detail=referencestubs` (and the other `reference…` values) having no effect under `references=none` | **Correct SDMX semantics.** Those values act on *referenced* artefacts, and there are none. `allstubs` and `allcompletestubs`, which apply to every returned artefact with or without `references` (`doc/structures.md`), do so here (verified 2026-11-27: `/structure/codelist?detail=allstubs` is 8.6 KB against 7.85 MB in full, and `allcompletestubs` adds descriptions and annotations). |
 | A comma in a key | **Conformant, verified 2026-11-27.** `,` unions whole keys, as SDMX-REST v2.0.0 defines it: on POPULATION, `ABW,AFG.*.F.*.*.*.*` returns 164 series — `ABW` (115) plus `AFG.*.F.*.*.*.*` (49) — where an OR inside `REF_AREA` would give 98. |
-| SDMX-CSV separated by `;` | **Conformant** (2026-11-27). When `Accept-Language` puts `fr`, `de`, `es` or `it` first, SDMX-CSV uses `;`. The SDMX-CSV 2.0.0 field guide recommends exactly that: messages "according to the locale of the user (e.g. as indicated in the http Accept-Language header)", the separator being "the character that follows the fixed first column header term *STRUCTURE*". A trap for a client with a fixed `,`, not a defect. (Only the missing `Content-Language` header falls short of a recommendation.) |
+| SDMX-CSV separated by `;`, with `,` decimals | **Conformant** (2026-11-27). When `Accept-Language` puts `fr`, `de`, `es` or `it` first, SDMX-CSV uses `;` between fields and `,` in numbers (`12,23906434`). The SDMX-CSV 2.0.0 field guide recommends exactly that: messages "according to the locale of the user (e.g. as indicated in the http Accept-Language header)", the separator being "the character that follows the fixed first column header term *STRUCTURE*"; its Example 4 transforms "the field separator from comma (,) to semicolon (;), and the decimal separator from dot (.) to comma (,)". A trap for a client with a fixed `,` or a fixed decimal point, not a defect. (Only the missing `Content-Language` header falls short of a recommendation.) |
 | `limit` and `X-Range` counting observations on a series request | **Allowed.** SDMX-REST v2.2.0 defines `limit` as "the maximum number of observations (or series keys)", so either count conforms. The vendor documents series counting; QA counts observations (`D-14`). |
 | `Prefer: respond-async` ignored | **Allowed** (2026-11-27). The vendor documents an asynchronous export (`202`); QA answers synchronously with `200`. RFC 7240 lets a server ignore a preference, and SDMX defines none. |
 | `400` for an unknown first path segment (was `D-20`) | **Withdrawn 2026-10-19.** `/nosuchresource/…` is a query that "doesn't comply with the SDMX REST API", which is exactly what `doc/status.md` assigns `400` to. The entry argued that v2.0.0 merges a `404` into all eight GET operations — but no operation matches an unknown resource, so that response never applies. The robustness problem at the service root is `D-48`; the mishandled *standard* artefact types are `D-56`. |
@@ -1784,7 +1792,8 @@ reading listed these as leads; each was then sent to QA.
 - **`detail=allstubs` and `allcompletestubs` without `references`** — applied,
   as the standard says (see "What is *not* a deviation").
 - **`format=`** — all six further values are served (`D-29`). Native CSV is off.
-- **Language selection** — `Accept-Language` sets the SDMX-CSV delimiter;
+- **Language selection** — `Accept-Language` sets the SDMX-CSV delimiter and
+  decimal separator;
   `locale` and `locales` change nothing observable; names cannot be tested on
   English-only data (`D-36`).
 - **Paging** — `X-Range: values=N-M` pages (`206`, `Content-Range`), and a
