@@ -84,7 +84,7 @@ dev = [
 # rsconnect-python writes docs/api/manifest.json. Connect redeploys only
 # when that file changes, so regenerating it is what publishes a spec edit
 # — see docs/api/README.md and the `api-manifest` target.
-docs = ["great-docs==0.17.0", "quarto-cli==1.10.18", "rsconnect-python>=1.25"]
+docs = ["great-docs==0.17.0", "quarto-cli==1.11.9", "rsconnect-python>=1.25"]
 release = ["python-semantic-release>=10.6,<11"]
 # twine only checks built distribution metadata. It lives in its own group so
 # the build jobs can install it alone, and so it resolves from uv.lock rather
