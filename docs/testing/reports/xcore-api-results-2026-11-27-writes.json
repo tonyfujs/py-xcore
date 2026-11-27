@@ -1,0 +1,966 @@
+{
+ "run": {
+  "started": "2026-11-27T11:14:42+00:00",
+  "finished": "2026-11-27T11:14:59+00:00",
+  "base_url": "https://idpms-qa.worldbank.org/disseminate/sdmx",
+  "git_commit": "438e5da",
+  "curl_version": "curl 8.22.0",
+  "user_agent": "py-xcore-api-probe (+https://github.com/tonyfujs/py-xcore)",
+  "requests_sent": 17,
+  "empty_reply_retries": 0,
+  "writes": true,
+  "teardown_failures": []
+ },
+ "requests": [
+  {
+   "group": "baseline",
+   "name": "data-flat",
+   "method": "GET",
+   "expect": "200 or 206, application/json, 97 observations",
+   "basis": "none",
+   "rule": null,
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": [
+      200,
+      206
+     ],
+     "actual": "200",
+     "passed": true
+    },
+    {
+     "predicate": "content_type",
+     "expected": "application/json",
+     "actual": "application/json; charset=utf-8",
+     "passed": true
+    },
+    {
+     "predicate": "observations",
+     "expected": 97,
+     "actual": "97",
+     "passed": true
+    }
+   ],
+   "standard": [],
+   "observed_ok": true,
+   "standard_ok": null,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?attributes=all&measures=all&dimensionAtObservation=AllDimensions&limit=100",
+   "curl": "curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?attributes=all&measures=all&dimensionAtObservation=AllDimensions&limit=100'",
+   "status": 200,
+   "content_type": "application/json; charset=utf-8",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "transfer-encoding": "chunked",
+    "content-range": "values 0-96/97",
+    "cf-ray": "a610b6045de9f2f4-FRA",
+    "access-control-allow-origin": "*",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 15928,
+   "sha256": "9f03dd79acd533f90cbd5a282b445587d2d2bb240131fae15f96f053a661088e",
+   "excerpt": "{ \"$schema\": \"https://json.sdmx.org/2.1/sdmx-json-data-schema.json\", \"data\": { \"dataSets\": [  { \"observations\": { \"0:0:0:0\":[198984,\"MAFF_Agricultural Statistics_2014\"],\"1:0:0:0\":[30908,\"MAFF_Agricultural Statistics_2014\"],\"2:0:0:0\":[83216,\"MAFF_Agricultural Statistics_2014\"],\"3:0:0:0\":[31625,\"MAFF_Agricultural Statistics_2014\"],\"4:0:0:0\":[646712,\"MAFF_Agricultural Statistics_2014\"],\"5:0:0:0\":[91321,\"MAFF_Agricultural Statistics_2014\"],\"6:0:0:0\":[5228330,\"MAFF_Agricultural Statistics_2014\"],\"7:0:0:0\":[16073,\"MAFF_Agricultural Statistics_2014\"],\"8:0:0:0\":[434461,\"MAFF_Agricultural Statistics_20",
+   "elapsed": 0.875,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "baseline",
+   "name": "data-series",
+   "method": "GET",
+   "expect": "200 or 206, application/json, 26 series",
+   "basis": "none",
+   "rule": null,
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": [
+      200,
+      206
+     ],
+     "actual": "200",
+     "passed": true
+    },
+    {
+     "predicate": "content_type",
+     "expected": "application/json",
+     "actual": "application/json; charset=utf-8",
+     "passed": true
+    },
+    {
+     "predicate": "series",
+     "expected": 26,
+     "actual": "26",
+     "passed": true
+    }
+   ],
+   "standard": [],
+   "observed_ok": true,
+   "standard_ok": null,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?dimensionAtObservation=TIME_PERIOD",
+   "curl": "curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?dimensionAtObservation=TIME_PERIOD'",
+   "status": 200,
+   "content_type": "application/json; charset=utf-8",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "transfer-encoding": "chunked",
+    "cf-ray": "a610b60c9fe61391-FRA",
+    "access-control-allow-origin": "*",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 16228,
+   "sha256": "407cb0fdab169bc89f6a8f70ac02d9fd2302f8d392a32e68104531bfa704422b",
+   "excerpt": "{ \"$schema\": \"https://json.sdmx.org/2.1/sdmx-json-data-schema.json\", \"data\": { \"dataSets\": [  { \"series\": { \"0:0:0\": { \"observations\": {\"0\": [5541424,\"MAFF_Agricultural Statistics_2017\"], \"1\": [5228330,\"MAFF_Agricultural Statistics_2014\"], \"2\": [5191833,\"MAFF_Agricultural Statistics_2015\"]}}, \"1:0:0\": { \"observations\": {\"0\": [433638,\"MAFF_Agricultural Statistics_2017\"], \"2\": [389385,\"MAFF_Agricultural Statistics_2015\"], \"1\": [350154,\"MAFF_Agricultural Statistics_2014\"]}}, \"2:0:0\": { \"observations\": {\"0\": [522296,\"MAFF_Agricultural Statistics_2017\"], \"3\": [479686,\"MAFF_Agricultural Statistics_2",
+   "elapsed": 0.484,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "baseline",
+   "name": "data-empty",
+   "method": "GET",
+   "expect": "200 or 206, application/json, 0 observations",
+   "basis": "none",
+   "rule": null,
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": [
+      200,
+      206
+     ],
+     "actual": "200",
+     "passed": true
+    },
+    {
+     "predicate": "content_type",
+     "expected": "application/json",
+     "actual": "application/json; charset=utf-8",
+     "passed": true
+    },
+    {
+     "predicate": "observations",
+     "expected": 0,
+     "actual": "0",
+     "passed": true
+    }
+   ],
+   "standard": [],
+   "observed_ok": true,
+   "standard_ok": null,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0/BOGUSCODE.TONES.A",
+   "curl": "curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0/BOGUSCODE.TONES.A",
+   "status": 200,
+   "content_type": "application/json; charset=utf-8",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "transfer-encoding": "chunked",
+    "cf-ray": "a610b612fa55ff1f-FRA",
+    "access-control-allow-origin": "*",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 1507,
+   "sha256": "dc24138c957306db31d160eefe932d61087dbb3e7f91b4376fb95ecc32c377e5",
+   "excerpt": "{ \"$schema\": \"https://json.sdmx.org/2.1/sdmx-json-data-schema.json\", \"data\": { \"dataSets\": [  { \"observations\": {  }, \"structure\":0,\"action\":\"Information\",\"links\":[{\"rel\":\"dataflow\",\"urn\":\"urn:sdmx:org.sdmx.infomodel.datastructure.Dataflow=TN1:MILLED_RICE(1.0)\"}],\"annotations\":[0],\"attributes\":[],\"dimensionGroupAttributes\":{},\"validFrom\":\"2020-10-01T12:27:16.000Z\",\"dataset\":{\"name\":\"MILLED_RICE\",\"_id\":\"6a5faf79562e8984711d9d52\"} }  ] , \"structures\": [{\"names\":{\"en\":\"Milled rice\"},\"name\":\"Milled rice\",\"resourceType\":\"dataflow\",\"agencyID\":\"TN1\",\"id\":\"MILLED_RICE\",\"version\":\"1.0\",\"dataset\":{\"_id\"",
+   "elapsed": 1.125,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "baseline",
+   "name": "data-csv",
+   "method": "GET",
+   "expect": "200, application/vnd.sdmx.data+csv, 97 rows",
+   "basis": "none",
+   "rule": null,
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 200,
+     "actual": "200",
+     "passed": true
+    },
+    {
+     "predicate": "content_type",
+     "expected": "application/vnd.sdmx.data+csv",
+     "actual": "application/vnd.sdmx.data+csv",
+     "passed": true
+    },
+    {
+     "predicate": "observations",
+     "expected": 97,
+     "actual": "97",
+     "passed": true
+    }
+   ],
+   "standard": [],
+   "observed_ok": true,
+   "standard_ok": null,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=csv",
+   "curl": "curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=csv'",
+   "status": 200,
+   "content_type": "application/vnd.sdmx.data+csv",
+   "headers": {
+    "content-type": "application/vnd.sdmx.data+csv",
+    "transfer-encoding": "chunked",
+    "cf-ray": "a610b61c2b023a82-FRA",
+    "access-control-allow-origin": "*",
+    "content-disposition": "attachment; filename=TN1_MILLED_RICE_1_0.csv",
+    "server": "cloudflare",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 10302,
+   "sha256": "a2ff3511b29768d3cd450078bbd61598fd2a30fa7db2a5fa16c02bda2ac198fc",
+   "excerpt": "STRUCTURE,STRUCTURE_ID,ACTION,REF_AREA,UNIT_MEASURE,FREQ,TIME_PERIOD,OBS_VALUE,SOURCE\ndataflow,TN1:MILLED_RICE(1.0),I,\"ASIKHM\",\"TONES\",\"A\",\"2017\",5541424,\"MAFF_Agricultural Statistics_2017\"\ndataflow,TN1:MILLED_RICE(1.0),I,\"ASIKHM\",\"TONES\",\"A\",\"2014\",5228330,\"MAFF_Agricultural Statistics_2014\"\ndataflow,TN1:MILLED_RICE(1.0),I,\"ASIKHM\",\"TONES\",\"A\",\"2015\",5191833,\"MAFF_Agricultural Statistics_2015\"\ndataflow,TN1:MILLED_RICE(1.0),I,\"ASIKHM001\",\"TONES\",\"A\",\"2017\",433638,\"MAFF_Agricultural Statistics_2017\"\ndataflow,TN1:MILLED_RICE(1.0),I,\"ASIKHM001\",\"TONES\",\"A\",\"2015\",389385,\"MAFF_Agricultural Statist",
+   "elapsed": 0.468,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "baseline",
+   "name": "structure-dataflow",
+   "method": "GET",
+   "expect": "200, application/vnd.sdmx.structure+json",
+   "basis": "none",
+   "rule": null,
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 200,
+     "actual": "200",
+     "passed": true
+    },
+    {
+     "predicate": "content_type",
+     "expected": "application/vnd.sdmx.structure+json",
+     "actual": "application/vnd.sdmx.structure+json; version=2.0.0; charset=utf-8",
+     "passed": true
+    }
+   ],
+   "standard": [],
+   "observed_ok": true,
+   "standard_ok": null,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0",
+   "curl": "curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0",
+   "status": 200,
+   "content_type": "application/vnd.sdmx.structure+json; version=2.0.0; charset=utf-8",
+   "headers": {
+    "content-type": "application/vnd.sdmx.structure+json; version=2.0.0; charset=utf-8",
+    "content-length": "853",
+    "cf-ray": "a610b5fcfd80dbaf-FRA",
+    "access-control-allow-origin": "*",
+    "etag": "W/\"355-Gb0Ivy2m3dQ8ASRaX+XJmXoV+Xk\"",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 853,
+   "sha256": "869cd34dcdd36edcb7e2e8e44405c8abbfbd28f6e5de41a8ecce89eae4d95862",
+   "excerpt": "{\"$schema\":\"https://json.sdmx.org/2.1/sdmx-json-structure-schema.json\",\"meta\":{\"id\":\"f8fbd0e4-62cc-490c-9446-fb01195f67ed\",\"schema\":\"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/develop/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json\",\"prepared\":\"2026-11-27T11:14:43.747Z\",\"sender\":{\"id\":\"wbg\",\"name\":\"World Bank Group\"},\"contentLanguages\":[\"en\"],\"links\":[{\"href\":\"https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0\",\"rel\":\"self\"}],\"server\":\"sXs\"},\"data\":{\"dataflows\":[{\"id\":\"MILLED_RICE\",\"version\":\"1.0\",\"agencyID\":\"TN1\",\"names\":{\"en",
+   "elapsed": 1.094,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "baseline",
+   "name": "structure-datastructure",
+   "method": "GET",
+   "expect": "200, application/vnd.sdmx.structure+json",
+   "basis": "none",
+   "rule": null,
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 200,
+     "actual": "200",
+     "passed": true
+    },
+    {
+     "predicate": "content_type",
+     "expected": "application/vnd.sdmx.structure+json",
+     "actual": "application/vnd.sdmx.structure+json; version=2.0.0; charset=utf-8",
+     "passed": true
+    }
+   ],
+   "standard": [],
+   "observed_ok": true,
+   "standard_ok": null,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/structure/datastructure/TN1/MILLED_RICE/1.0",
+   "curl": "curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure/datastructure/TN1/MILLED_RICE/1.0",
+   "status": 200,
+   "content_type": "application/vnd.sdmx.structure+json; version=2.0.0; charset=utf-8",
+   "headers": {
+    "content-type": "application/vnd.sdmx.structure+json; version=2.0.0; charset=utf-8",
+    "transfer-encoding": "chunked",
+    "cf-ray": "a610b621db52bd24-FRA",
+    "access-control-allow-origin": "*",
+    "etag": "W/\"aeb-TySDi07HXjQh/Mlylj9vGx9pjyI\"",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 2795,
+   "sha256": "f655c63258b588254adb9db4c1cd5fce5247696e16ae8054b201e22d4ced8dc7",
+   "excerpt": "{\"$schema\":\"https://json.sdmx.org/2.1/sdmx-json-structure-schema.json\",\"meta\":{\"id\":\"f0f25332-6bc8-4067-afc5-5236e2ff8d59\",\"schema\":\"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/develop/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json\",\"prepared\":\"2026-11-27T11:14:49.354Z\",\"sender\":{\"id\":\"wbg\",\"name\":\"World Bank Group\"},\"contentLanguages\":[\"en\"],\"links\":[{\"href\":\"https://idpms-qa.worldbank.org/disseminate/sdmx/structure/datastructure/TN1/MILLED_RICE/1.0\",\"rel\":\"self\"}],\"server\":\"sXs\"},\"data\":{\"dataStructures\":[{\"id\":\"MILLED_RICE\",\"links\":[{\"rel\":\"self\",\"urn\":\"urn:s",
+   "elapsed": 0.422,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "baseline",
+   "name": "structure-references-all",
+   "method": "GET",
+   "expect": "200, application/vnd.sdmx.structure+json, ~90 KB",
+   "basis": "none",
+   "rule": null,
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 200,
+     "actual": "200",
+     "passed": true
+    },
+    {
+     "predicate": "content_type",
+     "expected": "application/vnd.sdmx.structure+json",
+     "actual": "application/vnd.sdmx.structure+json; version=2.0.0; charset=utf-8",
+     "passed": true
+    }
+   ],
+   "standard": [],
+   "observed_ok": true,
+   "standard_ok": null,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0?references=all",
+   "curl": "curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0?references=all'",
+   "status": 200,
+   "content_type": "application/vnd.sdmx.structure+json; version=2.0.0; charset=utf-8",
+   "headers": {
+    "content-type": "application/vnd.sdmx.structure+json; version=2.0.0; charset=utf-8",
+    "transfer-encoding": "chunked",
+    "cf-ray": "a610b62748edd38e-FRA",
+    "access-control-allow-origin": "*",
+    "etag": "W/\"15f07-XY/TtktXe+Pi+gRXkUsiWpK1QK4\"",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 89863,
+   "sha256": "ecca380e23bec17f82b7d6dd2d602ff0cadbe7cc01620f3b59c1c330ace725f1",
+   "excerpt": "{\"$schema\":\"https://json.sdmx.org/2.1/sdmx-json-structure-schema.json\",\"meta\":{\"id\":\"207de6e5-695a-40d3-8c5e-c440229c28fd\",\"schema\":\"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/develop/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json\",\"prepared\":\"2026-11-27T11:14:50.272Z\",\"sender\":{\"id\":\"wbg\",\"name\":\"World Bank Group\"},\"contentLanguages\":[\"en\"],\"links\":[{\"href\":\"https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0?references=all\",\"rel\":\"self\"}],\"server\":\"sXs\"},\"data\":{\"dataflows\":[{\"id\":\"MILLED_RICE\",\"version\":\"1.0\",\"agencyID\":\"TN",
+   "elapsed": 0.5,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "baseline",
+   "name": "availability",
+   "method": "GET",
+   "expect": "200, application/json, data.dataConstraints[]",
+   "basis": "none",
+   "rule": null,
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 200,
+     "actual": "200",
+     "passed": true
+    },
+    {
+     "predicate": "content_type",
+     "expected": "application/json",
+     "actual": "application/json; charset=utf-8",
+     "passed": true
+    },
+    {
+     "predicate": "json_path",
+     "expected": [
+      {
+       "path": "data.dataConstraints",
+       "length": 1
+      }
+     ],
+     "actual": "len(data.dataConstraints)=1",
+     "passed": true
+    }
+   ],
+   "standard": [],
+   "observed_ok": true,
+   "standard_ok": null,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/availability/dataflow/TN1/MILLED_RICE/1.0",
+   "curl": "curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/availability/dataflow/TN1/MILLED_RICE/1.0",
+   "status": 200,
+   "content_type": "application/json; charset=utf-8",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "transfer-encoding": "chunked",
+    "cf-ray": "a610b62d39e4d9dc-FRA",
+    "access-control-allow-origin": "*",
+    "etag": "W/\"5ce-WMQAC6yMZOAH6788yWidj2gP+0I\"",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 1486,
+   "sha256": "cd47279f4857b31879616aa312b101cfd497b37eca33ce3939a337ed454ee2d3",
+   "excerpt": "{\"meta\":{\"id\":\"2f3f5e96-3d3f-4388-9f8e-c3da121dba38\",\"schema\":\"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/sdmx3.0.0/data-message/tools/schemas/2.0.0/sdmx-json-data-schema.json\",\"prepared\":\"2026-11-27T11:14:51.196Z\",\"sender\":{\"id\":\"wbg\",\"name\":\"World Bank Group\"},\"contentLanguages\":[\"en\"],\"links\":[{\"href\":\"https://idpms-qa.worldbank.org/disseminate/sdmx/availability/dataflow/TN1/MILLED_RICE/1.0\",\"rel\":\"self\"}],\"server\":\"sXs\"},\"data\":{\"dataConstraints\":[{\"role\":\"Actual\",\"type\":\"Actual\",\"id\":\"MILLED_RICE_CONSTRAINTS\",\"agencyID\":\"SDMX\",\"version\":\"1.0\",\"name\":\"Autogenerated data constrain",
+   "elapsed": 0.406,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "baseline",
+   "name": "availability-by-component",
+   "method": "GET",
+   "expect": "200, application/json, 26 REF_AREA values (key `*`, because the WAF blocks `*.*.*` here, D-55)",
+   "basis": "none",
+   "rule": null,
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 200,
+     "actual": "200",
+     "passed": true
+    },
+    {
+     "predicate": "content_type",
+     "expected": "application/json",
+     "actual": "application/json; charset=utf-8",
+     "passed": true
+    }
+   ],
+   "standard": [],
+   "observed_ok": true,
+   "standard_ok": null,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/availability/dataflow/TN1/MILLED_RICE/1.0/*/REF_AREA",
+   "curl": "curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/availability/dataflow/TN1/MILLED_RICE/1.0/*/REF_AREA'",
+   "status": 200,
+   "content_type": "application/json; charset=utf-8",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "transfer-encoding": "chunked",
+    "cf-ray": "a610b632baccbbdf-FRA",
+    "access-control-allow-origin": "*",
+    "etag": "W/\"4e6-kLu/ma3zvJLnsL8Vka8nHktPtpQ\"",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 1254,
+   "sha256": "bd0fa56e94872c345718ad30c5c8659a5007b7c96161820ae5622529260296f0",
+   "excerpt": "{\"meta\":{\"id\":\"34239e09-c258-4586-8fec-c812a2c716b7\",\"schema\":\"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/sdmx3.0.0/data-message/tools/schemas/2.0.0/sdmx-json-data-schema.json\",\"prepared\":\"2026-11-27T11:14:52.087Z\",\"sender\":{\"id\":\"wbg\",\"name\":\"World Bank Group\"},\"contentLanguages\":[\"en\"],\"links\":[{\"href\":\"https://idpms-qa.worldbank.org/disseminate/sdmx/availability/dataflow/TN1/MILLED_RICE/1.0/*/REF_AREA\",\"rel\":\"self\"}],\"server\":\"sXs\"},\"data\":{\"dataConstraints\":[{\"role\":\"Actual\",\"type\":\"Actual\",\"id\":\"MILLED_RICE_CONSTRAINTS\",\"agencyID\":\"SDMX\",\"version\":\"1.0\",\"name\":\"Autogenerated dat",
+   "elapsed": 0.438,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "baseline",
+   "name": "metadata-alias",
+   "method": "GET",
+   "expect": "200, application/json, identical to the availability response",
+   "basis": "none",
+   "rule": null,
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 200,
+     "actual": "200",
+     "passed": true
+    },
+    {
+     "predicate": "content_type",
+     "expected": "application/json",
+     "actual": "application/json; charset=utf-8",
+     "passed": true
+    }
+   ],
+   "standard": [],
+   "observed_ok": true,
+   "standard_ok": null,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/metadata/dataflow/TN1/MILLED_RICE/1.0",
+   "curl": "curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/metadata/dataflow/TN1/MILLED_RICE/1.0",
+   "status": 200,
+   "content_type": "application/json; charset=utf-8",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "transfer-encoding": "chunked",
+    "cf-ray": "a610b6388aeefe60-FRA",
+    "access-control-allow-origin": "*",
+    "etag": "W/\"5ca-tklxbvOIJY2rL8mIAgYroSK7BFk\"",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 1482,
+   "sha256": "30c8c9031a64900b2c54c3a25522e1554e68f59fbd9cda1eca75ab8a6a4c3392",
+   "excerpt": "{\"meta\":{\"id\":\"c5fb5c04-64e9-4036-94ad-08e1631222fa\",\"schema\":\"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/sdmx3.0.0/data-message/tools/schemas/2.0.0/sdmx-json-data-schema.json\",\"prepared\":\"2026-11-27T11:14:53.017Z\",\"sender\":{\"id\":\"wbg\",\"name\":\"World Bank Group\"},\"contentLanguages\":[\"en\"],\"links\":[{\"href\":\"https://idpms-qa.worldbank.org/disseminate/sdmx/metadata/dataflow/TN1/MILLED_RICE/1.0\",\"rel\":\"self\"}],\"server\":\"sXs\"},\"data\":{\"dataConstraints\":[{\"role\":\"Actual\",\"type\":\"Actual\",\"id\":\"MILLED_RICE_CONSTRAINTS\",\"agencyID\":\"SDMX\",\"version\":\"1.0\",\"name\":\"Autogenerated data constraints\",",
+   "elapsed": 0.469,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "baseline",
+   "name": "schema-501",
+   "method": "GET",
+   "expect": "501, application/json",
+   "basis": "none",
+   "rule": null,
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 501,
+     "actual": "501",
+     "passed": true
+    },
+    {
+     "predicate": "content_type",
+     "expected": "application/json",
+     "actual": "application/json; charset=utf-8",
+     "passed": true
+    }
+   ],
+   "standard": [],
+   "observed_ok": true,
+   "standard_ok": null,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/schema/dataflow/TN1/MILLED_RICE/1.0",
+   "curl": "curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/schema/dataflow/TN1/MILLED_RICE/1.0",
+   "status": 501,
+   "content_type": "application/json; charset=utf-8",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": "47",
+    "cf-ray": "a610b63e3eded2af-FRA",
+    "access-control-allow-origin": "*",
+    "etag": "W/\"2f-wx3RwMX4rEYvGGuiXWKeYaTW7qI\"",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 47,
+   "sha256": "bb051074993ad4a6415a9bf0195257be578f56006134615979094c6ea048ffc4",
+   "excerpt": "{\"message\":\"schema query not yet implemented!\"}",
+   "elapsed": 0.406,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "baseline",
+   "name": "not-found",
+   "method": "GET",
+   "expect": "404, application/json",
+   "basis": "none",
+   "rule": null,
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 404,
+     "actual": "404",
+     "passed": true
+    },
+    {
+     "predicate": "content_type",
+     "expected": "application/json",
+     "actual": "application/json; charset=utf-8",
+     "passed": true
+    }
+   ],
+   "standard": [],
+   "observed_ok": true,
+   "standard_ok": null,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/NOPE/1.0",
+   "curl": "curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/NOPE/1.0",
+   "status": 404,
+   "content_type": "application/json; charset=utf-8",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": "23",
+    "cf-ray": "a610b6439e951e3e-FRA",
+    "access-control-allow-origin": "*",
+    "etag": "W/\"17-SuRA/yvUWUo8rK6x7dKURLeBo+0\"",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 23,
+   "sha256": "8fd54eee4277f1327015cc0bcaed8a878bf44d1804364cd5d93dfab9e2d1a5af",
+   "excerpt": "{\"message\":\"Not Found\"}",
+   "elapsed": 0.438,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "baseline",
+   "name": "registration-400",
+   "method": "GET",
+   "expect": "400, application/json",
+   "basis": "none",
+   "rule": null,
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 400,
+     "actual": "400",
+     "passed": true
+    },
+    {
+     "predicate": "content_type",
+     "expected": "application/json",
+     "actual": "application/json; charset=utf-8",
+     "passed": true
+    }
+   ],
+   "standard": [],
+   "observed_ok": true,
+   "standard_ok": null,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/registration/id/1",
+   "curl": "curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/registration/id/1",
+   "status": 400,
+   "content_type": "application/json; charset=utf-8",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": "63",
+    "cf-ray": "a610b648fab90de3-FRA",
+    "access-control-allow-origin": "*",
+    "etag": "W/\"3f-IsOmdwagnk4yZL56f3pOLM1Hr8A\"",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 63,
+   "sha256": "2130121a84e52e732735cd738681ee1fcea7133f94bb8e2de8db15974dfe732c",
+   "excerpt": "{\"message\":\"resource \\\"registration\\\" is not an artefact name\"}",
+   "elapsed": 0.375,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "API-AUTH-06",
+   "name": "control — a read with the API key is unchanged",
+   "method": "GET",
+   "expect": "200 with 97 observations, as without the key",
+   "basis": "recommended",
+   "rule": "a credential does not change what a read returns",
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 200,
+     "actual": "200",
+     "passed": true
+    },
+    {
+     "predicate": "observations",
+     "expected": 97,
+     "actual": "97",
+     "passed": true
+    }
+   ],
+   "standard": [
+    {
+     "predicate": "status",
+     "expected": 200,
+     "actual": "200",
+     "passed": true
+    },
+    {
+     "predicate": "observations",
+     "expected": 97,
+     "actual": "97",
+     "passed": true
+    }
+   ],
+   "observed_ok": true,
+   "standard_ok": true,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0",
+   "curl": "curl -g -i -H 'x-api-key: ***' https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0",
+   "status": 200,
+   "content_type": "application/json; charset=utf-8",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "transfer-encoding": "chunked",
+    "cf-ray": "a610b64e5fb81e10-FRA",
+    "access-control-allow-origin": "*",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 15855,
+   "sha256": "f88525a0adc779bd75d42b8f7ff6be58c655b7797e772c4651871d4e6e78b4c1",
+   "excerpt": "{ \"$schema\": \"https://json.sdmx.org/2.1/sdmx-json-data-schema.json\", \"data\": { \"dataSets\": [  { \"observations\": { \"0:0:0:0\":[5541424,\"MAFF_Agricultural Statistics_2017\"],\"0:0:0:1\":[5228330,\"MAFF_Agricultural Statistics_2014\"],\"0:0:0:2\":[5191833,\"MAFF_Agricultural Statistics_2015\"],\"1:0:0:0\":[433638,\"MAFF_Agricultural Statistics_2017\"],\"1:0:0:2\":[389385,\"MAFF_Agricultural Statistics_2015\"],\"1:0:0:1\":[350154,\"MAFF_Agricultural Statistics_2014\"],\"2:0:0:0\":[522296,\"MAFF_Agricultural Statistics_2017\"],\"2:0:0:3\":[479686,\"MAFF_Agricultural Statistics_2016\"],\"2:0:0:1\":[442996,\"MAFF_Agricultural Statis",
+   "elapsed": 0.453,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "API-AUTH-06",
+   "name": "control — a keyed submit labelled application/json is read and refused as malformed",
+   "method": "POST",
+   "expect": "400 {\"message\":\"id cannot be null\"}: read, and refused for the missing id",
+   "basis": "normative",
+   "rule": "an authenticated submit with an invalid body is refused as malformed",
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 400,
+     "actual": "400",
+     "passed": true
+    },
+    {
+     "predicate": "message_matches",
+     "expected": "id cannot be null",
+     "actual": "'id cannot be null'",
+     "passed": true
+    }
+   ],
+   "standard": [
+    {
+     "predicate": "status",
+     "expected": [
+      400,
+      422
+     ],
+     "actual": "400",
+     "passed": true
+    }
+   ],
+   "observed_ok": true,
+   "standard_ok": true,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+   "curl": "curl -g -i -X POST -H 'Content-Type: application/json' -H 'x-api-key: ***' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+   "status": 400,
+   "content_type": "application/json; charset=utf-8",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": "31",
+    "cf-ray": "a610b6540d1030c4-FRA",
+    "access-control-allow-origin": "*",
+    "etag": "W/\"1f-o9BZgQ6wKfZt6yjR2H4Mpc0LBtc\"",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 31,
+   "sha256": "a6d7a69c8b8be842e0a6b6f7eb10d7239ced08bd9f80a69579cdabafd8a75354",
+   "excerpt": "{\"message\":\"id cannot be null\"}",
+   "elapsed": 0.406,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "API-AUTH-06",
+   "name": "control — the API key as Authorization Basic is read too",
+   "method": "POST",
+   "expect": "400 {\"message\":\"id cannot be null\"}, as with x-api-key — expected from the vendor source (getApiKeyFromBasic), never yet sent",
+   "basis": "normative",
+   "rule": "an authenticated submit with an invalid body is refused as malformed",
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 400,
+     "actual": "400",
+     "passed": true
+    },
+    {
+     "predicate": "message_matches",
+     "expected": "id cannot be null",
+     "actual": "'id cannot be null'",
+     "passed": true
+    }
+   ],
+   "standard": [
+    {
+     "predicate": "status",
+     "expected": [
+      400,
+      422
+     ],
+     "actual": "400",
+     "passed": true
+    }
+   ],
+   "observed_ok": true,
+   "standard_ok": true,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+   "curl": "curl -g -i -X POST -H 'Content-Type: application/json' -H 'Authorization: Basic ***' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+   "status": 400,
+   "content_type": "application/json; charset=utf-8",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": "31",
+    "cf-ray": "a610b6597cea5e09-FRA",
+    "access-control-allow-origin": "*",
+    "etag": "W/\"1f-o9BZgQ6wKfZt6yjR2H4Mpc0LBtc\"",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 31,
+   "sha256": "a6d7a69c8b8be842e0a6b6f7eb10d7239ced08bd9f80a69579cdabafd8a75354",
+   "excerpt": "{\"message\":\"id cannot be null\"}",
+   "elapsed": 0.437,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  },
+  {
+   "group": "API-AUTH-06",
+   "name": "control — a wrong API key on a write is 401",
+   "method": "POST",
+   "expect": "401 {\"message\":\"Unauthorized\"}, with no WWW-Authenticate (D-64)",
+   "basis": "normative",
+   "rule": "an invalid credential is refused with 401 (RFC 9110 §15.5.2)",
+   "observed": [
+    {
+     "predicate": "status",
+     "expected": 401,
+     "actual": "401",
+     "passed": true
+    }
+   ],
+   "standard": [
+    {
+     "predicate": "status",
+     "expected": 401,
+     "actual": "401",
+     "passed": true
+    }
+   ],
+   "observed_ok": true,
+   "standard_ok": true,
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+   "curl": "curl -g -i -X POST -H 'x-api-key: pyxcore-probe-invalid-0000000000000000' -H 'Content-Type: application/vnd.sdmx.structure+json; version=2.0.0' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+   "status": 401,
+   "content_type": "application/json; charset=utf-8",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": "26",
+    "cf-ray": "a610b65ed82fbbf2-FRA",
+    "access-control-allow-origin": "*",
+    "etag": "W/\"1a-pljHtlo127JYJR4E/RYOPb6ucbw\"",
+    "server": "cloudflare",
+    "vary": "Accept-Encoding",
+    "x-powered-by": "Express",
+    "access-control-expose-headers": "Accept-Ranges,Content-Range"
+   },
+   "size": 26,
+   "sha256": "3e7db788e384631f8a9f299d1797e6f8af6d16d643a1c91f9e83ae15212de45c",
+   "excerpt": "{\"message\":\"Unauthorized\"}",
+   "elapsed": 0.39,
+   "curl_exit": 0,
+   "error": null,
+   "retried": false
+  }
+ ],
+ "probes": {},
+ "controls": {
+  "API-AUTH-06": {
+   "title": "The x-api-key header authenticates, and a submit labelled application/json is read",
+   "verdict": "holds"
+  }
+ },
+ "observations": {},
+ "invariants": [],
+ "schema": [],
+ "latency": [
+  {
+   "name": "structure-dataflow",
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0",
+   "p50": 0.437,
+   "max": 0.438,
+   "samples": [
+    0.39,
+    0.406,
+    0.437,
+    0.437,
+    0.438
+   ]
+  },
+  {
+   "name": "data-flat",
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?attributes=all&measures=all&dimensionAtObservation=AllDimensions&limit=100",
+   "p50": 0.422,
+   "max": 0.438,
+   "samples": [
+    0.406,
+    0.406,
+    0.422,
+    0.438,
+    0.438
+   ]
+  },
+  {
+   "name": "data-csv",
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=csv",
+   "p50": 0.453,
+   "max": 0.562,
+   "samples": [
+    0.375,
+    0.39,
+    0.453,
+    0.469,
+    0.562
+   ]
+  },
+  {
+   "name": "availability",
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/availability/dataflow/TN1/MILLED_RICE/1.0",
+   "p50": 0.453,
+   "max": 0.688,
+   "samples": [
+    0.406,
+    0.407,
+    0.453,
+    0.578,
+    0.688
+   ]
+  },
+  {
+   "name": "structure-references-all",
+   "url": "https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0?references=all",
+   "p50": 0.484,
+   "max": 0.797,
+   "samples": [
+    0.469,
+    0.469,
+    0.484,
+    0.5,
+    0.797
+   ]
+  }
+ ]
+}

@@ -26,7 +26,7 @@ Both are context managers. Methods, all synchronous:
 | `get_schema(agency, resource_id, version=None)` | `Schema` (dataflow context, cached) |
 | `get_structures(artefact_type, agency="*", resource_id="*", version=None, *, references="none", detail="full")` | `StructureMessage` |
 | `get_availability(agency, resource_id, version=None, *, key, filters, start_period, end_period, updated_after, component_id, mode)` | `pysdmx.model.AvailabilityConstraint`: `obs_count`, and `cube_region.key_values` with the `values` or `time_range` per component |
-| `get_data(agency, resource_id, version=None, *, key, filters, start_period, end_period, updated_after, first_n_observations, last_n_observations, attributes, measures, limit, offset)` | `pysdmx.io.pd.PandasDataset` (`.data` is the DataFrame) |
+| `get_data(agency, resource_id, version=None, *, key, filters, start_period, end_period, updated_after, as_of, first_n_observations, last_n_observations, attributes, measures, limit, offset)` | `pysdmx.io.pd.PandasDataset` (`.data` is the DataFrame) |
 | `submit_structures(artefacts)` | `SubmissionReceipt`; `POST /structure` with any pysdmx maintainable artefacts |
 | `replace_structure(artefact)` | `SubmissionReceipt`; `PUT` on the artefact's own path (`POST` on xcore) |
 | `delete_structure(artefact_type, agency, resource_id, version)` | `SubmissionReceipt`; `DELETE`, every argument exact |
@@ -34,7 +34,10 @@ Both are context managers. Methods, all synchronous:
 Rules that hold on every call: `version=None` means the service's latest;
 `filters` keys must be component ids of the dataflow; `key` covers the non-time
 dimensions only; time is filtered with `start_period` / `end_period`;
-`updated_after` must be timezone-aware; `limit >= 1`, `offset >= 0`. Validation
+`updated_after` and `as_of` must be timezone-aware; `limit >= 1`, `offset >= 0`.
+`as_of` returns the data as it stood at that instant (SDMX-REST 2.2 or later;
+on xcore an instant before the first publication is `ServiceNotFoundError`).
+Validation
 failures are `ValueError` (for a write: nothing was sent); service failures are
 `ServiceError` subclasses (`ServiceNotFoundError`, `ServiceBadRequestError` and
 its `ServiceUnauthorizedError` / `ServiceForbiddenError` / `ServiceConflictError`
@@ -62,7 +65,7 @@ answers an entry in `docs/api/DEVIATIONS.md`.
 ## The upstream API and the registers
 
 - `docs/api/openapi.yaml`, `docs/api/DEVIATIONS.md`, `docs/api/examples/`:
-  the as-built description of the xcore service and its 64 deviations.
+  the as-built description of the xcore service and its 65 deviations.
   **Read `DEVIATIONS.md` before extending the client.**
 - `docs/upstream/pysdmx-issues.md`: pysdmx defects the client works around.
 - `docs/upstream/workarounds.md`: every workaround, where it lives, and what

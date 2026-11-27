@@ -39,6 +39,7 @@ xcore QA service and validate against those schemas
 | P-17 | The DSD writer ignores `Component.local_codes`; only `local_enum_ref` reaches the message | bug | open | refuses such a component |
 | P-18 | A DSD read from a message whose concepts carry no URN cannot be written back | bug | open | documents it |
 | P-19 | `MaintainableArtefact` is not exported from `pysdmx.model` | improvement | open | imports it from `pysdmx.model.__base` |
+| P-20 | The SDMX-CSV readers accept only `,` as the field separator and `.` as the decimal separator | gap | open | asks for data in English (`Accept-Language: en`) |
 
 ---
 
@@ -734,3 +735,55 @@ base types already are.
 
 **Impact on py_xcore:** the client imports it from `pysdmx.model.__base`, which
 any pysdmx release may move.
+
+### P-20 — the SDMX-CSV readers accept only `,` as the field separator and `.` as the decimal separator · gap
+
+**Reproduction** (offline):
+
+```python
+from io import BytesIO
+
+from pysdmx.io import read_sdmx
+
+comma = (
+    b"STRUCTURE,STRUCTURE_ID,ACTION,REF_AREA,TIME_PERIOD,OBS_VALUE\n"
+    b"dataflow,TN1:MILLED_RICE(1.0),I,KH,2017,5.5\n"
+)
+read_sdmx(BytesIO(comma)).data  # one dataset, one row
+
+semicolon = comma.replace(b",", b";").replace(b"5.5", b"5,5")
+read_sdmx(BytesIO(semicolon))
+# Invalid: Validation Error: Cannot parse input as SDMX.
+```
+
+**Observed:** the second message is valid SDMX-CSV 2.0.0 and is refused before
+any reader runs. Format detection (`pysdmx/io/input_processor.py`,
+`__check_csv`) takes a text for SDMX-CSV only when `csv.Sniffer` finds `,` as
+its delimiter, and `__get_sdmx_csv_flavour` splits the header row on `,` to
+look for `STRUCTURE`. The readers themselves have the same limit:
+`read_csv_chunks` (`pysdmx/io/csv/__csv_aux_reader.py`) calls `pd.read_csv`
+with no `sep` and no `decimal`, so a reader handed such a file directly would
+see one column.
+
+**Expected:** the SDMX-CSV 2.0.0 field guide makes both separators depend on
+the reader's locale. "It is recommended for implementers to provide SDMX-CSV
+messages according to the locale of the user (e.g. as indicated in the http
+Accept-Language header)"; `;` "is acceptable as separator", and "the separator
+used in a message can be determined by retrieving the character that follows
+the fixed first column header term STRUCTURE". Its Example 4 (`Accept-Language:
+fr-FR, en;q=0.7`) transforms "the field separator from comma (,) to semicolon
+(;), and the decimal separator from dot (.) to comma (,)". A reader should
+take the separator from the header row, and read numbers with `,` decimals
+when the separator is `;`, or let the caller state both.
+
+**Observed against a service that localises** (xcore QA, 2026-11-27): the same
+request for `WB.DEC:DF_WDI_LABOR(1.0)` returns
+`…,"A","2000",12.23906434` with no `Accept-Language` (or `en`), and
+`…;"A";"2000";12,23906434` when the header leads with `fr`, `de`, `es` or
+`it`, under the same media type.
+
+**Impact on py_xcore:** `get_data` sends `Accept-Language: en` on every data
+request, over whatever the caller's HTTP client sends by default. Without it,
+a client built on an `httpx.Client` with a European `Accept-Language` (or
+behind a proxy that adds one) fails every `get_data` with "Cannot parse input
+as SDMX".
