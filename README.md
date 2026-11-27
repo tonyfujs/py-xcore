@@ -95,7 +95,7 @@ The service this package wraps is a deployment of the sxs SDMX server, whose
 vendor documents the product ([sxs guide](https://sxs.dbmx.io/guide/)) but not
 how this deployment behaves. [`docs/api/`](docs/api/) is that description,
 reconstructed by probing — an OpenAPI 3.1 description of what the service
-**actually does**, plus a register of 64 numbered deviations from SDMX 3.0. It
+**actually does**, plus a register of 65 numbered deviations from SDMX 3.0. It
 covers the service's v3 API (SDMX 3.0), the only one this package uses.
 
 ### Browse it, and fire requests from it

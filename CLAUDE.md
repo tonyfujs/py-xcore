@@ -121,7 +121,7 @@ tests/
 docs/api/           — as-built description of the upstream xcore SDMX API,
                       and the Posit Connect site that publishes it
 ├── openapi.yaml    — OpenAPI 3.1, what the service actually does
-├── DEVIATIONS.md   — 64 numbered deviations from SDMX 3.0, with evidence
+├── DEVIATIONS.md   — 65 numbered deviations from SDMX 3.0, with evidence
 ├── examples/       — response payloads captured verbatim from the QA service
 ├── schemas/        — vendored normative SDMX-JSON 2.0.0 schemas (the baseline)
 ├── probes.yaml     — every deviation probe; source of the deviation collections

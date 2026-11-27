@@ -29,10 +29,11 @@ the relevant ones — and the source is published at
 <https://gitlab.com/dbmx/sxs>. Read them with two cautions:
 
 - **They describe the vendor's current release, not QA's.** QA differs in places
-  (`dataconstraint` is an artefact name in the published source and a `400` on
-  QA), so a vendor statement is a lead to probe, not an observation. What was
-  observed is in `openapi.yaml`; what the vendor documents and nobody has
-  probed is listed under "Unverified surface" in `DEVIATIONS.md`.
+  (the vendor documents that `limit` counts series on a series request; QA
+  counts observations), so a vendor statement is a lead to probe, not an
+  observation. What was observed is in `openapi.yaml`; what the vendor documents
+  and nobody has probed is listed under "Unverified surface" in
+  `DEVIATIONS.md`. Most of the leads were settled against QA on 2026-11-27.
 - **They are not the baseline.** The deviation register measures the service
   against SDMX. A behaviour the vendor documents is still a deviation when SDMX
   says otherwise.

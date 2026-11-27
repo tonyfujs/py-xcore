@@ -647,10 +647,16 @@ class TestDocumentedDeviations:
             json.loads(response.text)
 
     def test_as_of_returns_404(self) -> None:
-        # D-33: an asOf years before any QA dataset was published is answered
-        # with the undifferentiated 404. That is probably the right status for
-        # this instant; whether asOf works with a current one is untested.
+        # D-33: an asOf before the data set was first published (2020-10-01)
+        # has no data to return, and gets the undifferentiated 404.
         assert _get(DATA_PATH, {"asOf": "2019-01-01T00:00:00Z"}).status_code == 404
+
+    def test_as_of_after_publication_returns_the_data(self) -> None:
+        # asOf works (2026-11-27): an instant after the first publication
+        # returns the same data as no asOf at all.
+        response = _get(DATA_PATH, {"asOf": "2026-11-01T00:00:00Z"})
+        assert response.status_code == 200
+        assert observation_count(response.json()) == QA_TOTAL_OBSERVATIONS
 
     def test_unknown_query_parameters_are_ignored(self) -> None:
         # D-29 corollary: a 200 is never evidence that a parameter is supported.
