@@ -197,6 +197,37 @@ class TestTransportGet:
         assert str(seen[0].url) == f"{BASE_URL}/data/dataflow/TN1/X/1.0?limit=1"
         assert seen[0].headers["accept"] == "text/csv"
 
+    def test_get_sends_accept_language_over_the_client_default(self) -> None:
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=b"")
+
+        client = httpx.Client(
+            transport=httpx.MockTransport(handler), headers={"Accept-Language": "fr"}
+        )
+        transport = Transport(BASE_URL, http_client=client)
+        try:
+            transport.get("/data/dataflow/TN1/X/1.0", accept_language="en")
+        finally:
+            client.close()
+        assert seen[0].headers["accept-language"] == "en"
+
+    def test_get_leaves_accept_language_alone_by_default(self) -> None:
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=b"")
+
+        transport, client = make_transport(handler)
+        try:
+            transport.get("/structure/dataflow/TN1", accept="application/json")
+        finally:
+            client.close()
+        assert "accept-language" not in seen[0].headers
+
     def test_get_sends_the_encoded_query(self) -> None:
         seen: list[httpx.Request] = []
 

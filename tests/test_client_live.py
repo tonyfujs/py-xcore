@@ -10,6 +10,7 @@ service before adjusting a number.
 from collections.abc import Iterator
 from datetime import UTC, datetime
 
+import httpx
 import pytest
 
 from py_xcore import SdmxClient, XcoreClient
@@ -30,6 +31,9 @@ BIS_BASE_URL = "https://stats.bis.org/api/v2"
 #: A QA dataflow with seven non-time dimensions and about three million
 #: observations: never query it without a key and an observation count.
 QA_POPULATION = ("WB.DEC", "DF_WDI_POPULATION", "1.0")
+
+#: A QA dataflow whose measure has decimals (about 11 800 observations).
+QA_LABOR = ("WB.DEC", "DF_WDI_LABOR", "1.0")
 
 
 @pytest.fixture(scope="module")
@@ -96,6 +100,19 @@ class TestXcore:
         # One series per row. An OR inside REF_AREA would return fewer rows
         # than the two keys do apart (verified 2026-11-27: 164 = 115 + 49).
         assert rows("ABW,AFG..F") == rows("ABW") + rows("AFG..F")
+
+    def test_data_is_read_when_the_http_client_prefers_french(self) -> None:
+        # Under a French Accept-Language QA writes SDMX-CSV with `;` fields
+        # and `,` decimals (12,23906434), which pysdmx cannot read (P-20).
+        with (
+            httpx.Client(headers={"Accept-Language": "fr-FR,fr;q=0.9"}) as french,
+            XcoreClient(QA_BASE_URL, http_client=french) as client,
+        ):
+            dataset = client.get_data(*QA_LABOR, limit=4)
+        # QA's LABOR structure types its measure as a string, so the values
+        # arrive as text: float() refuses a decimal comma.
+        values = [float(value) for value in dataset.data["OBS_VALUE"]]
+        assert len(values) == 4
 
     def test_future_cutoff_gives_an_empty_typed_frame(self, xcore: XcoreClient) -> None:
         dataset = xcore.get_data(

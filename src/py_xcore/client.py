@@ -35,6 +35,10 @@ from py_xcore.submission import SubmissionReceipt
 #: ``Accept`` header for structure and availability queries.
 STRUCTURE_ACCEPT: str = StructureFormat.SDMX_JSON_2_0_0.value
 
+#: ``Accept-Language`` of every data request. SDMX-CSV follows the caller's
+#: locale, and pysdmx reads only the ``,`` fields and ``.`` decimals of this one.
+DATA_LANGUAGE: str = "en"
+
 #: ``Content-Type`` of a structure submission: SDMX-JSON 2.0.0.
 STRUCTURE_CONTENT_TYPE: str = _encode.STRUCTURE_FORMAT.value
 
@@ -85,7 +89,9 @@ class SdmxClient:
     ``PandasDataset`` typed by the dataflow's schema, availability as a pysdmx
     ``AvailabilityConstraint``. Data and availability queries
     resolve the dataflow's schema first (one cached structure request), which is
-    what validates keys and filters and settles the version sent.
+    what validates keys and filters and settles the version sent. Data requests
+    always carry ``Accept-Language: en``, because a service may format SDMX-CSV
+    for the caller's locale and pysdmx reads only the English form (P-20).
 
     Args:
         base_url: The service root, e.g. ``https://stats.bis.org/api/v2``.
@@ -471,7 +477,13 @@ class SdmxClient:
             offset=offset,
         )
         url = _queries.render(query, self.api_version)
-        body = self._transport.get(url, accept=self.data_format.value)
+        # WORKAROUND(P-20): a service may write SDMX-CSV in the caller's
+        # locale (`;` fields and `,` decimals under a French or German
+        # Accept-Language), which pysdmx cannot read, so data is always
+        # requested in English, whatever the HTTP client sends by default.
+        body = self._transport.get(
+            url, accept=self.data_format.value, accept_language=DATA_LANGUAGE
+        )
 
         def decode() -> PandasDataset:
             return _decode.read_dataset(body, schema=resolved.schema)

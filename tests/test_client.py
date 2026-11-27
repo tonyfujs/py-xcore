@@ -4,6 +4,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 
+import httpx
 import pytest
 from pysdmx.api.qb import ApiVersion, DataFormat
 from pysdmx.errors import Invalid, Unauthorized
@@ -212,6 +213,21 @@ class TestGetData:
         paths = [request.url.path for request in fake_service.requests]
         assert paths.count("/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0") == 1
         assert paths[-1] == "/sdmx/data/dataflow/TN1/MILLED_RICE/1.0/ASIKHM005.TONES.A"
+
+    def test_get_data_asks_for_english_whatever_the_http_client_prefers(
+        self, fake_service
+    ) -> None:
+        http_client = httpx.Client(
+            transport=httpx.MockTransport(fake_service),
+            headers={"Accept-Language": "fr-FR,fr;q=0.9"},
+        )
+        with SdmxClient(BASE_URL, http_client=http_client) as client:
+            client.get_data("TN1", "MILLED_RICE")
+        http_client.close()
+        structure_request, data_request = fake_service.requests
+        # Only the data request is pinned (P-20): structures are JSON.
+        assert data_request.headers["accept-language"] == "en"
+        assert structure_request.headers["accept-language"] == "fr-FR,fr;q=0.9"
 
     def test_get_data_sends_a_union_of_whole_keys(
         self, sdmx_client, fake_service

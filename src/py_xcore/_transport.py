@@ -268,12 +268,20 @@ class Transport:
         if self._owns_client:
             self._client.close()
 
-    def get(self, query: str, *, accept: str | None = None) -> bytes:
+    def get(
+        self,
+        query: str,
+        *,
+        accept: str | None = None,
+        accept_language: str | None = None,
+    ) -> bytes:
         """Fetch ``base_url + query`` and return the body.
 
         Args:
             query: Path and query string, e.g. ``/structure/dataflow/TN1``.
             accept: Value for the ``Accept`` header, if any.
+            accept_language: Value for the ``Accept-Language`` header, if any.
+                It replaces the one the underlying client sends by default.
 
         Returns:
             The response body; ``204 No Content`` yields ``b""``.
@@ -284,9 +292,13 @@ class Transport:
         """
         self._check_open()
         url = f"{self.base_url}{encode_query(query)}"
-        headers = {"Accept": accept} if accept else None
+        headers: dict[str, str] = {}
+        if accept:
+            headers["Accept"] = accept
+        if accept_language:
+            headers["Accept-Language"] = accept_language
         started = time.perf_counter()
-        response = self._send(url, headers)
+        response = self._send(url, headers or None)
         body = response.content
         logger.debug(
             "GET %s -> %s (%d bytes, %.0f ms)",
