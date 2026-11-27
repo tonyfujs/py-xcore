@@ -160,9 +160,21 @@ class TestWriteRequests:
             "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}],
         }
 
+    def test_basic_auth_sends_the_key_itself_after_the_word_basic(self) -> None:
+        # Postman's own basic auth would base64 user:password; sxs reads the
+        # raw key after "Basic ".
+        assert build_postman._auth("basic") == {
+            "type": "apikey",
+            "apikey": [
+                {"key": "key", "value": "Authorization", "type": "string"},
+                {"key": "value", "value": "Basic {{token}}", "type": "string"},
+                {"key": "in", "value": "header", "type": "string"},
+            ],
+        }
+
     def test_an_unknown_auth_mode_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="unknown auth 'basic'"):
-            build_postman._auth("basic")
+        with pytest.raises(ValueError, match="unknown auth 'digest'"):
+            build_postman._auth("digest")
 
 
 class TestBuilderErrorPaths:
@@ -172,6 +184,16 @@ class TestBuilderErrorPaths:
 
     def test_known_placeholder_expands(self) -> None:
         assert build_postman._expand("/d/{flow}", {"flow": "x"}) == "/d/{{flow}}"
+
+    def test_url_starts_with_the_base_url_variable(self) -> None:
+        url = build_postman._url({"path": "/d/{flow}"}, {"flow": "x"})
+        assert url == "{{base_url}}/d/{{flow}}"
+
+    def test_url_starts_with_the_variable_its_base_names(self) -> None:
+        request = {"path": "/d/{flow}", "base": "v3_base_url"}
+        assert (
+            build_postman._url(request, {"flow": "x"}) == "{{v3_base_url}}/d/{{flow}}"
+        )
 
 
 class TestScaffoldLeafStatuses:

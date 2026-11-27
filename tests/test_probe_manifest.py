@@ -37,6 +37,7 @@ from _probe_manifest import (
     needs_token,
     observation_count,
     query_for,
+    request_base,
     request_body,
     request_problems,
     resolve_path,
@@ -100,6 +101,23 @@ class TestBuildUrl:
 
     def test_build_url_without_query_has_no_question_mark(self) -> None:
         assert "?" not in build_url({"path": "/structure"}, ENVIRONMENT)
+
+    def test_build_url_uses_the_base_a_request_names(self) -> None:
+        environment = {**ENVIRONMENT, "v3_base_url": "https://xcore.test/v3/sdmx"}
+        request = {"path": "/structure/dataflow/{flow}", "base": "v3_base_url"}
+        assert build_url(request, environment) == (
+            "https://xcore.test/v3/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0"
+        )
+
+
+class TestRequestBase:
+    def test_request_base_defaults_to_base_url(self) -> None:
+        assert request_base({"path": "/structure"}) == "base_url"
+
+    def test_request_base_returns_the_named_entry(self) -> None:
+        assert request_base({"path": "/structure", "base": "v3_base_url"}) == (
+            "v3_base_url"
+        )
 
 
 class TestCurlArgv:
@@ -404,6 +422,7 @@ class TestTokenRules:
             ({"method": "delete"}, True),
             ({"method": "GET", "auth": "bearer"}, True),
             ({"method": "GET", "auth": "api_key"}, True),
+            ({"method": "GET", "auth": "basic"}, True),
             ({"method": "GET", "headers": {"Authorization": "Bearer nope"}}, False),
             ({"method": "GET", "headers": {"x-api-key": "nope"}}, False),
         ],
@@ -454,9 +473,13 @@ class TestCredentialHeader:
     def test_credential_header_keeps_the_bearer_scheme(self) -> None:
         assert credential_header("bearer", "k") == "Authorization: Bearer k"
 
+    def test_credential_header_sends_the_raw_key_after_basic(self) -> None:
+        # sxs reads authorization.slice(6): the key itself, never base64.
+        assert credential_header("basic", "k") == "Authorization: Basic k"
+
     def test_credential_header_rejects_an_unknown_mode(self) -> None:
-        with pytest.raises(ValueError, match="unknown auth 'basic'"):
-            credential_header("basic", "k")
+        with pytest.raises(ValueError, match="unknown auth 'digest'"):
+            credential_header("digest", "k")
 
     @pytest.mark.parametrize("mode", sorted(AUTH_DISPLAYS))
     def test_every_mode_displays_its_header_redacted(self, mode: str) -> None:
@@ -493,8 +516,8 @@ class TestScaffoldProblems:
         ]
 
     def test_scaffold_problems_rejects_an_unknown_auth(self) -> None:
-        entry = {**TYPED_WRITE, "status": 201, "auth": "basic"}
-        assert scaffold_problems("w", entry) == ["w: unknown auth 'basic'"]
+        entry = {**TYPED_WRITE, "status": 201, "auth": "digest"}
+        assert scaffold_problems("w", entry) == ["w: unknown auth 'digest'"]
 
 
 class TestScaffoldStatuses:
@@ -714,6 +737,63 @@ class TestRequestProblems:
     ) -> None:
         entry = {**_codelist_put(), **change}
         assert problem in request_problems("w", entry, ENVIRONMENT, publish_dir)
+
+
+#: The test environment plus a second prefix of the same instance, and one of
+#: another host.
+BASES: dict[str, str] = {
+    **ENVIRONMENT,
+    "v3_base_url": "https://xcore.test/v3/sdmx",
+    "elsewhere": "https://elsewhere.test/sdmx",
+}
+
+
+class TestBaseProblems:
+    def test_request_problems_accepts_an_anonymous_read_on_another_base(
+        self, publish_dir: Path
+    ) -> None:
+        read = {"name": "r", "path": "/structure", "base": "v3_base_url"}
+        assert request_problems("r", read, BASES, publish_dir) == []
+
+    @pytest.mark.parametrize(
+        ("change", "problem"),
+        [
+            ({"base": "nope"}, "r: base 'nope' is not an environment entry"),
+            ({"base": "elsewhere"}, "r: base 'elsewhere' is not on base_url's host"),
+            (
+                {"base": "v3_base_url", "auth": "api_key"},
+                "r: only an anonymous read may name a base",
+            ),
+            (
+                {"base": "v3_base_url", "headers": {"x-api-key": "nope"}},
+                "r: only an anonymous read may name a base",
+            ),
+        ],
+    )
+    def test_request_problems_reports_each_broken_base_rule(
+        self, publish_dir: Path, change: dict[str, Any], problem: str
+    ) -> None:
+        entry = {"name": "r", "path": "/structure", **change}
+        assert problem in request_problems("r", entry, BASES, publish_dir)
+
+    def test_request_problems_refuses_a_base_on_a_write(
+        self, publish_dir: Path
+    ) -> None:
+        entry = {**_codelist_put(), "base": "v3_base_url"}
+        assert "w: only an anonymous read may name a base" in request_problems(
+            "w", entry, BASES, publish_dir
+        )
+
+    def test_manifest_problems_checks_the_base_of_a_probe_request(
+        self, publish_dir: Path
+    ) -> None:
+        manifest = write_manifest()
+        manifest["probes"][0]["requests"].append(
+            {"name": "v3 read", "path": "/structure", "base": "nope"}
+        )
+        assert (
+            "D-01 / requests / v3 read: base 'nope' is not an environment entry"
+        ) in manifest_problems(manifest, publish_dir)
 
 
 class TestSandboxProblems:

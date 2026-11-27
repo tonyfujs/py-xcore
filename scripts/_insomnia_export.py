@@ -28,6 +28,7 @@ from _probe_manifest import (
     AUTH_MODES,
     content_type,
     query_for,
+    request_base,
     request_headers,
 )
 
@@ -46,8 +47,11 @@ def authentication(mode: str | None) -> dict[str, Any]:
 
     ``api_key`` is Insomnia's API Key auth, which Insomnia 13.4.0 sends as the
     header ``key: value`` (``getAuthHeader``): here ``x-api-key: <token>``, how
-    xcore authenticates. ``bearer`` survives for the probes showing that xcore
-    answers a bearer token with ``500`` (D-62).
+    xcore authenticates. ``basic`` uses the same auth to send
+    ``Authorization: Basic <token>``, the key itself: Insomnia's own Basic auth
+    would base64-encode ``user:password``, which sxs does not read. ``bearer``
+    survives for the probes showing that xcore answers a bearer token with
+    ``500`` (D-62).
 
     Args:
         mode: The request's ``auth`` value, or ``None`` for no credential.
@@ -66,6 +70,14 @@ def authentication(mode: str | None) -> dict[str, Any]:
             "disabled": False,
             "key": API_KEY_HEADER,
             "value": CREDENTIAL_TEMPLATE,
+            "addTo": "header",
+        }
+    if mode == "basic":
+        return {
+            "type": "apikey",
+            "disabled": False,
+            "key": "Authorization",
+            "value": f"Basic {CREDENTIAL_TEMPLATE}",
             "addTo": "header",
         }
     if mode == "bearer":
@@ -162,12 +174,14 @@ def request_url(leaf: Leaf, environment: dict[str, str]) -> str:
         environment: The variables path placeholders must be defined in.
 
     Returns:
-        The URL template, starting with ``{{ _.base_url }}``.
+        The URL template, starting with ``{{ _.base_url }}``, or with the
+        variable the request's ``base`` names.
 
     Raises:
         ValueError: If the path uses a placeholder the environment lacks.
     """
-    return "{{ _.base_url }}" + to_template(str(leaf.request["path"]), environment)
+    base = "{{ _." + request_base(leaf.request) + " }}"
+    return base + to_template(str(leaf.request["path"]), environment)
 
 
 def request_body(leaf: Leaf, environment: dict[str, str]) -> dict[str, Any]:

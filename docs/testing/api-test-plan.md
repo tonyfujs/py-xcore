@@ -12,8 +12,9 @@ maintainers** get a drift suite that says when the service changed, in either
 direction, so the client's workarounds can be kept or retired on evidence.
 
 Everything here builds on the as-built description in [`docs/api/`](../api/),
-reconstructed by probing because the service ships no documentation of its own:
-[`openapi.yaml`](../api/openapi.yaml), the 62-entry deviation register
+reconstructed by probing because the vendor's documentation describes the
+product and not how this deployment behaves:
+[`openapi.yaml`](../api/openapi.yaml), the 65-entry deviation register
 [`DEVIATIONS.md`](../api/DEVIATIONS.md), the captured payloads in
 [`examples/`](../api/examples/), and the executable probes in
 [`probes.yaml`](../api/probes.yaml). Read `DEVIATIONS.md` first; this plan
@@ -257,7 +258,7 @@ after the 2026-10-19 run: **done** (in `probes.yaml` and run), **runner**
 
 | ID | Check | D | Lanes | Status |
 |---|---|---|---|---|
-| API-STRUCT-01 | Every artefact type of the v2.0.0 enum | D-56 | C, D | done — 19 standard types refused as "not an artefact name" |
+| API-STRUCT-01 | Every artefact type of the v2.0.0 enum | D-56 | C, D | done — 20 standard types refused as "not an artefact name", `dataconstraint` a `404` (2026-11-27) |
 | API-STRUCT-02 | Each `detail` value accepted; an invalid one a clean `400` | — | C, D | done (control) |
 | API-STRUCT-03 | `references` by type and relationship; invalid → `400` | — | C, D | done (control); the set relations (`all ⊇ …`) open |
 | API-STRUCT-04 | Item queries resolve child items | D-05 | C, D | done — on `CL_OCCUPATION` and `CL_PROVINCES`; also pytest on `SDMX:CL1` |
@@ -285,8 +286,8 @@ after the 2026-10-19 run: **done** (in `probes.yaml` and run), **runner**
 | API-DATA-10 | `firstNObservations`/`lastNObservations` per series | — | C, D | done (control, `API-INTEG-09`) |
 | API-DATA-11 | `updatedAfter`: past → data, future → none; action enum | D-52, D-61 | C, D | done |
 | API-DATA-12 | `sort` | D-23 | C, D | done |
-| API-DATA-13 | `includeHistory`; `asOf` → `404` | — | D | `asOf` done; `includeHistory` accepted, unobservable on QA |
-| API-DATA-14 | `format=csv`, `formatVersion`, other `format` values, CSV media-type parameters, unknown parameters | D-16, D-29 | C, D | done |
+| API-DATA-13 | `includeHistory`; `asOf` before and after the first publication | D-33 | C, D | `asOf` done (2026-11-27): `200` from the data set's `validFrom`, `404` before it, `406` for a bad date; `includeHistory` accepted, unobservable on QA |
+| API-DATA-14 | `format=` values (all the vendor's, 2026-11-27), `formatVersion`, CSV media-type parameters, the CSV delimiter under `Accept-Language`, unknown parameters | D-16, D-29, D-36 | C, D | done |
 | API-DATA-15 | `SOURCE` declared dataflow-level but varies | D-53 | C, D | done |
 | API-DATA-16 | A multi-dataflow query returns every data set complete | D-54 | C, D | done (new) |
 | API-DATA-17 | `limit` on multi-dataflow and wildcarded-context queries | D-57 | C, D | done (new) |
@@ -423,7 +424,7 @@ lands in one commit with its probes, examples, register entries and spec.
 | API-AUTH-03 | A write with a wrong token → OBS-AUTH-02; "nothing exists under the sandbox" → control API-AUTH-02 | D-62 | C, D | done — 2026-11-09 |
 | API-AUTH-04 | A read with a valid token, compared with the anonymous read → OBS-AUTH-01, with the valid-token `POST` | D-62 | C, D | done — 2026-11-09 |
 | API-AUTH-05 | A read with a bad token → probe D-62 | D-62 | C, D | done — 2026-11-09 |
-| API-AUTH-06 | The API key as `x-api-key`, the service's scheme: a read (unchanged), a submit labelled `application/json` (read), a wrong key (`401`) → control API-AUTH-06; the same submit under the SDMX media types (not read) → probe D-65; a keyed `PUT` and `DELETE` (gateway `403`) → probe D-63 | D-63, D-64, D-65 | C, D | done — 2026-11-11 |
+| API-AUTH-06 | The API key as `x-api-key`, the service's scheme: a read (unchanged), a submit labelled `application/json` (read), the same submit with the key as `Authorization: Basic <key>` (read too, 2026-11-27), a wrong key (`401`) → control API-AUTH-06; the same submit under the SDMX media types (not read) → probe D-65; a keyed `PUT` and `DELETE` (gateway `403`) → probe D-63 | D-63, D-64, D-65 | C, D | done — 2026-11-11, `Basic` 2026-11-27 |
 | API-SMAINT-01 | Bulk `POST /structure`: status and submit-result shape | D-65, D-66 | C, D | done — `201` with the service's own JSON summary, recorded by the client's live write tests (2026-11-19) → probe D-66 |
 | API-SMAINT-02 | `POST /structure/{artefactType}` | — | C, D | open |
 | API-SMAINT-03 | Accepted structure formats | D-65 | C, D | partial — only `application/json` is read; SDMX-JSON and SDMX-ML under their SDMX media types are not (2026-11-11) |
@@ -465,13 +466,16 @@ is unblocked: with the key, a submission labelled `application/json` is read
 
 ## 6. Deviation coverage
 
-All **62** entries have a probe in `probes.yaml` with both blocks. The 58
-read-side entries ran on 2026-10-19 (57 reproduced; D-35 is not observable in
-one run); D-62, D-63 and D-64 were observed on 2026-11-09 by the two
-`make api-probe-writes` runs, before their requests were regrouped into those
-probes, and D-65 on 2026-11-11 by the first writes run with the API key, which
-also re-checked D-62 and D-63. In the collections, **59** carry a
-sandbox-checkable conformance test;
+All **65** entries have a probe in `probes.yaml` with both blocks. The 60
+read-side entries last ran on 2026-11-27, after QA's redeployment of
+2026-11-26 (59 reproduced; D-35 is not observable in one run). D-62, D-63 and
+D-64 were observed on 2026-11-09 by the two `make api-probe-writes` runs,
+before their requests were regrouped into those probes, and D-65 on
+2026-11-11 by the first writes run with the API key, which also re-checked
+D-62 and D-63; D-66 and D-67 come from the client's live write tests
+(2026-11-19), D-68 from the contract suite (2026-11-20) and D-69 from the
+2026-11-27 run. In the collections, **62** carry a sandbox-checkable
+conformance test;
 D-24 and D-37 are multi-request comparisons and D-35 is sporadic, so those three
 are asserted only by the runner's invariants and counters. D-49, D-60 and D-61 combine the
 runner's `schema_valid` with a body or `json_path` proxy that the collections
@@ -482,7 +486,7 @@ can check.
 | data-loss | 7 | D-08, D-11, D-12, D-13, D-14, D-24, **D-54** |
 | breaking | 25 | D-04, D-05, D-09, D-18, D-19, D-21, D-22, D-23, D-25, D-28, D-33, D-47, D-49, D-50, D-51, D-52, D-53, **D-55, D-56, D-57, D-60, D-61, D-63, D-65, D-68** |
 | unimplemented | 6 | D-01, D-02, D-03, D-15, D-17, D-30 |
-| cosmetic | 26 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, **D-58, D-59, D-62, D-64, D-66, D-67** |
+| cosmetic | 27 | D-06, D-16, D-26, D-27, D-29, D-32, D-34, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43, D-44, D-45, D-46, D-48, **D-58, D-59, D-62, D-64, D-66, D-67, D-69** |
 
 **Withdrawn:** D-20 (an unknown resource answered `400` is what
 `doc/status.md` specifies). **Fixed:** D-31 (2026-11-20;

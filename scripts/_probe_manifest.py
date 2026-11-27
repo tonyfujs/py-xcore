@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 from typing import Any, Final
+from urllib.parse import urlsplit
 
 import yaml
 from jsonschema import Draft202012Validator
@@ -64,15 +65,19 @@ BLOCK_META: Final[frozenset[str]] = frozenset({"basis", "rule"})
 #: agency (scripts/_sandbox.py refuses anything else).
 METHODS: Final[frozenset[str]] = frozenset({"GET", "HEAD", "OPTIONS"}) | WRITE_METHODS
 
-#: The header xcore reads its API key from. The service documents it nowhere,
+#: The header xcore reads its API key from. The service announces it nowhere,
 #: and its ``401`` names no scheme (D-64); the user established it (2026-11-11).
 API_KEY_HEADER: Final[str] = "x-api-key"
 
 #: How each ``auth`` mode's header appears in every command the tools print or
-#: commit. ``api_key`` is how xcore authenticates. ``bearer`` is a scheme it
-#: does not use, kept for the probes showing that it crashes a request (D-62).
+#: commit. ``api_key`` is how xcore authenticates. ``basic`` is the other form
+#: the vendor documents for an API key: the key itself, not base64, after the
+#: word ``Basic`` (sxs reads ``authorization.slice(6)``). ``bearer`` sends the
+#: key as a bearer token, which it is not, kept for the probes showing that any
+#: bearer header crashes a request (D-62).
 AUTH_DISPLAYS: Final[dict[str, str]] = {
     "api_key": f"{API_KEY_HEADER}: ***",
+    "basic": "Authorization: Basic ***",
     "bearer": "Authorization: Bearer ***",
 }
 
@@ -178,6 +183,23 @@ def expand(path: str, environment: dict[str, str]) -> str:
     return re.sub(r"\{(\w+)\}", substitute, path)
 
 
+#: The environment entry every request's path is appended to, unless the
+#: request names another with ``base:``.
+DEFAULT_BASE: Final[str] = "base_url"
+
+
+def request_base(request: dict[str, Any]) -> str:
+    """Return the environment entry a request's path is appended to.
+
+    Args:
+        request: A manifest request entry.
+
+    Returns:
+        Its ``base`` value, or :data:`DEFAULT_BASE` when it names none.
+    """
+    return str(request.get("base", DEFAULT_BASE))
+
+
 def build_url(request: dict[str, Any], environment: dict[str, str]) -> str:
     """Build the exact URL a request is sent to, with nothing percent-encoded.
 
@@ -187,13 +209,13 @@ def build_url(request: dict[str, Any], environment: dict[str, str]) -> str:
 
     Args:
         request: A manifest request entry.
-        environment: The manifest's environment block; ``base_url`` is the
-            prefix.
+        environment: The manifest's environment block; ``base_url``, or the
+            entry the request's ``base`` names, is the prefix.
 
     Returns:
         The absolute URL.
     """
-    url = environment["base_url"] + expand(str(request["path"]), environment)
+    url = environment[request_base(request)] + expand(str(request["path"]), environment)
     query = query_for(request)
     if query:
         url += "?" + "&".join(f"{name}={value}" for name, value in query.items())
@@ -240,6 +262,8 @@ def credential_header(mode: str, token: str) -> str:
     """
     if mode == "api_key":
         return f"{API_KEY_HEADER}: {token}"
+    if mode == "basic":
+        return f"Authorization: Basic {token}"
     if mode == "bearer":
         return f"Authorization: Bearer {token}"
     raise ValueError(f"unknown auth {mode!r}; expected one of {sorted(AUTH_MODES)}")
@@ -861,6 +885,33 @@ def _auth_problems(where: str, entry: dict[str, Any]) -> list[str]:
     return []
 
 
+def _origin(url: str) -> tuple[str, str]:
+    parts = urlsplit(url)
+    return parts.scheme, parts.netloc
+
+
+def _base_problems(
+    where: str, entry: dict[str, Any], environment: dict[str, str]
+) -> list[str]:
+    """Describe what is wrong with an entry's ``base``, if it names one.
+
+    Another base reaches another API prefix of the same instance (D-69), so it
+    must name an environment entry on ``base_url``'s scheme and host, and only
+    an anonymous read may use it: the sandbox guard and the credential rules
+    are written for ``base_url``.
+    """
+    if "base" not in entry:
+        return []
+    base = str(entry["base"])
+    if base not in environment:
+        return [f"{where}: base {base!r} is not an environment entry"]
+    if _origin(environment[base]) != _origin(environment.get(DEFAULT_BASE, "")):
+        return [f"{where}: base {base!r} is not on {DEFAULT_BASE}'s host"]
+    if is_write(entry) or carries_credentials(entry):
+        return [f"{where}: only an anonymous read may name a base"]
+    return []
+
+
 def _is_status_value(value: Any) -> bool:
     """Whether ``value`` is an HTTP status: an int that is not a bool."""
     return isinstance(value, int) and not isinstance(value, bool)
@@ -1038,8 +1089,9 @@ def request_problems(
 
     The rules are the ones :func:`manifest_problems` applies to a probe's
     request: a known method in upper case, a body only on a write and always
-    with a ``Content-Type``, a known ``auth`` value, and the sandbox guard on
-    every write, with its path and body expanded exactly as they will be sent.
+    with a ``Content-Type``, a known ``auth`` value, a ``base`` only on an
+    anonymous read and on ``base_url``'s host, and the sandbox guard on every
+    write, with its path and body expanded exactly as they will be sent.
 
     Args:
         where: A label for messages, e.g. ``WF-4 / create the codelist``.
@@ -1053,6 +1105,7 @@ def request_problems(
     """
     problems = _method_problems(where, str(entry.get("method", "GET")), entry)
     problems += _auth_problems(where, entry)
+    problems += _base_problems(where, entry, environment)
     return problems + _write_problems(where, entry, environment, root)
 
 
@@ -1067,6 +1120,7 @@ def _entry_problems(
     else:
         problems = _method_problems(where, str(entry.get("method", "GET")), entry)
         problems += _auth_problems(where, entry)
+    problems += _base_problems(where, entry, environment)
     if kind == ANONYMOUS and needs_token(entry):
         problems.append(
             f"{where}: needs a token, but the gate, baseline and invariants run "
@@ -1086,6 +1140,8 @@ def manifest_problems(manifest: dict[str, Any], root: Path = PUBLISH_DIR) -> lis
     - a request with a ``body`` sets its ``Content-Type`` (curl, Postman and
       Insomnia default differently);
     - every ``auth`` value is one of :data:`AUTH_MODES`;
+    - a ``base`` names an environment entry on ``base_url``'s host, and only
+      an anonymous read names one;
     - every ``setup``/``teardown`` entry passes :func:`scaffold_problems`, so a
       teardown cannot fall back to an authenticated ``GET``;
     - the gate, the baseline and the invariants' requests need no token;

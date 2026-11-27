@@ -68,7 +68,7 @@ def _api_key() -> dict[str, str]:
 
 
 def _bearer() -> dict[str, str]:
-    """The key in a scheme the service does not use (D-62)."""
+    """The key as a bearer token, which it is not (D-62)."""
     return {"Authorization": f"Bearer {os.environ[CREDENTIAL_ENV]}"}
 
 
@@ -117,7 +117,7 @@ class TestAuthentication:
         assert response.status_code == 401
 
     def test_a_bearer_token_currently_fails_with_500(self) -> None:
-        # D-62: the valid key, sent in a scheme the service does not use. When
+        # D-62: the valid key, sent as a bearer token, which it is not. When
         # this starts failing, re-run slice 1 and update the spec.
         response = _write(
             "POST",

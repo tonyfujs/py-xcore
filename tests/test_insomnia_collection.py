@@ -303,6 +303,13 @@ class TestRequestSettings:
             "value": builder.CREDENTIAL_TEMPLATE,
             "addTo": "header",
         }
+        basic = {
+            "type": "apikey",
+            "disabled": False,
+            "key": "Authorization",
+            "value": f"Basic {builder.CREDENTIAL_TEMPLATE}",
+            "addTo": "header",
+        }
         bearer = {
             "type": "bearer",
             "token": builder.CREDENTIAL_TEMPLATE,
@@ -312,7 +319,7 @@ class TestRequestSettings:
         offenders = [
             r["name"]
             for r in requests
-            if r["authentication"] not in ({}, api_key, bearer)
+            if r["authentication"] not in ({}, api_key, basic, bearer)
         ]
         assert not offenders
 

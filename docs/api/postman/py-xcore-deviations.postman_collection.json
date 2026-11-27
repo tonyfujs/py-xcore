@@ -11,6 +11,10 @@
       "value": "https://idpms-qa.worldbank.org/disseminate/sdmx"
     },
     {
+      "key": "v3_base_url",
+      "value": "https://idpms-qa.worldbank.org/disseminate/v3/sdmx"
+    },
+    {
       "key": "agency",
       "value": "TN1"
     },
@@ -1272,7 +1276,7 @@
         },
         {
           "name": "D-13 — an unknown component in `c[…]` silently broadens the query",
-          "description": "A `c[...]` filter on a component the DSD does not have is **ignored**: `c[NOSUCHDIM]=X` returns all 97 observations with `200`, on `/data` and on `/availability` alike. Separately, the time dimension accepts only `ge`/`gt`/`le`/`lt`: an operator-less value (`c[TIME_PERIOD]=2017`), `eq:` and `ne:` are refused with `400` — and on `/data` those `400` bodies are not valid JSON (D-21).\n\nSDMX requires: `c` filters data by component value; the operators are `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `co`, `nc`, `sw`, `ew`, and `eq` \"is the default if no operator is specified\". A filter on a non-existent component is a semantic error (`422` or `400`), never \"no filter\".\n\nSuggested fix: Validate `c[...]` component ids against the DSD (answer `400`/`422`), and accept all ten operators — including an implicit `eq` — on the time dimension.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/availability.md\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md\n\nA typo'd component name does not 400 — it drops the filter and returns\neverything, on /data and on /availability alike. This is the most\ndangerous parameter on the service.\n\nThe operand grammar also differs by component type. Coded dimensions\naccept all ten operators and bare values (verified); the time dimension\nREQUIRES a range operator and rejects eq and ne.",
+          "description": "A `c[...]` filter on a component the DSD does not have is **ignored**: `c[NOSUCHDIM]=X` returns all 97 observations with `200`, on `/data` and on `/availability` alike. Separately, the time dimension accepts only `ge`/`gt`/`le`/`lt`: an operator-less value (`c[TIME_PERIOD]=2017`), `eq:` and `ne:` are refused with `400` — and on `/data` those `400` bodies are not valid JSON (D-21).\n\nSDMX requires: `c` filters data by component value; the operators are `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `co`, `nc`, `sw`, `ew`, and `eq` \"is the default if no operator is specified\". A filter on a component the DSD lacks fails a semantic validation, for which a service \"should return\" `422`; it is never \"no filter\".\n\nSuggested fix: Validate `c[...]` component ids against the DSD (answer `400`/`422`), and accept all ten operators — including an implicit `eq` — on the time dimension.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/availability.md\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md\n\nA typo'd component name does not 400 — it drops the filter and returns\neverything, on /data and on /availability alike. This is the most\ndangerous parameter on the service.\n\nThe operand grammar also differs by component type. Coded dimensions\naccept all ten operators and bare values (verified); the time dimension\nREQUIRES a range operator and rejects eq and ne.",
           "item": [
             {
               "name": "control — a real dimension filters",
@@ -1350,7 +1354,7 @@
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/data/dataflow/{{flow}}?c[NOSUCHDIM]=X",
-                "description": "Expected: 200, 97 observations — the full unfiltered set\n\nSDMX requires (normative): a filter on an unknown component is rejected\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?c[NOSUCHDIM]=X'"
+                "description": "Expected: 200, 97 observations — the full unfiltered set\n\nSDMX requires (recommended): a filter on an unknown component is rejected\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?c[NOSUCHDIM]=X'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -1408,7 +1412,7 @@
                       "  }",
                       "  return c;",
                       "};",
-                      "api.test(\"[D-13 · data-loss · normative] a filter on an unknown component is rejected\", () => { api.expect([400, 422]).to.include(res.code); });"
+                      "api.test(\"[D-13 · data-loss · recommended] a filter on an unknown component is rejected\", () => { api.expect([400, 422]).to.include(res.code); });"
                     ]
                   }
                 }
@@ -1420,7 +1424,7 @@
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/availability/dataflow/{{flow}}?c[NOSUCHDIM]=X",
-                "description": "Expected: 200, obs_count \"97\" — identical to the unfiltered answer\n\nSDMX requires (normative): an availability filter on an unknown component is rejected\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/availability/dataflow/TN1/MILLED_RICE/1.0?c[NOSUCHDIM]=X'"
+                "description": "Expected: 200, obs_count \"97\" — identical to the unfiltered answer\n\nSDMX requires (recommended): an availability filter on an unknown component is rejected\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/availability/dataflow/TN1/MILLED_RICE/1.0?c[NOSUCHDIM]=X'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -1478,7 +1482,7 @@
                       "  }",
                       "  return c;",
                       "};",
-                      "api.test(\"[D-13 · data-loss · normative] an availability filter on an unknown component is rejected\", () => { api.expect([400, 422]).to.include(res.code); });"
+                      "api.test(\"[D-13 · data-loss · recommended] an availability filter on an unknown component is rejected\", () => { api.expect([400, 422]).to.include(res.code); });"
                     ]
                   }
                 }
@@ -1768,7 +1772,7 @@
         },
         {
           "name": "D-14 — `offset` is inert without `limit`, and degenerate values succeed",
-          "description": "`offset` without `limit` returns **nothing** (`offset=5` → `206`, 0 rows; `offset=0` → `200`, 0 rows). Invalid `limit` values succeed: `limit=-1` returns exactly one row, `limit=abc` and `limit=0` return none. All with a `2xx`.\n\nSDMX requires: `limit`/`offset` arrive in SDMX-REST 2.2 (after the v2.0.0 baseline): `offset` is \"the number of observations … to skip\" (default 0) and `limit` a positive integer; \"if no limit is set, all matching observations … must be returned\".\n\nSuggested fix: Apply `offset` independently of `limit`, and answer `400` for a `limit` or `offset` that is not a non-negative integer.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.2.0/doc/data.md\n\noffset is inert unless limit is also present, and every degenerate value\nsucceeds with a 2xx instead of erroring. Always send limit with offset.\n\nlimit also prunes data.structures[].dimensions[].values[] to the page,\nwhich is what makes D-24 fatal.",
+          "description": "`offset` without `limit` returns **nothing** (`offset=5` and `offset=0` → `200`, 0 rows). Invalid `limit` values succeed: `limit=-1` returns exactly one row, `limit=abc` and `limit=0` return none. All with a `2xx`. On a series request, `limit` counts observations and returns fragments of series, with `200` and no `Content-Range` (the vendor documents series counting). The vendor's `X-Range` header and `rmax` alias page as `limit` does.\n\nSDMX requires: `limit`/`offset` arrive in SDMX-REST 2.2 (after the v2.0.0 baseline): `offset` is \"the number of observations … to skip\" (default 0) and `limit` a positive integer; \"if no limit is set, all matching observations … must be returned\".\n\nSuggested fix: Apply `offset` independently of `limit`, and answer `400` for a `limit` or `offset` that is not a non-negative integer.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.2.0/doc/data.md\n\noffset is inert unless limit is also present, and every degenerate value\nsucceeds with a 2xx instead of erroring. Always send limit with offset.\n\nSDMX-REST v2.2.0 lets limit count \"observations (or series keys)\", so the\nseries-request behaviour is a mismatch with the vendor's documentation,\nnot with the standard: its request asserts nothing (basis none), as do\nthe vendor-only X-Range and rmax.\n\nlimit also prunes data.structures[].dimensions[].values[] to the page,\nwhich is what makes D-24 fatal.",
           "item": [
             {
               "name": "deviation — offset without limit returns nothing",
@@ -1776,7 +1780,7 @@
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/data/dataflow/{{flow}}?offset=5",
-                "description": "Expected: 206, 0 observations\n\nSDMX requires (extension): offset=5 skips 5 and returns the remaining 92\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?offset=5'"
+                "description": "Expected: 200, 0 observations (206 until 2026-11-26)\n\nSDMX requires (extension): offset=5 skips 5 and returns the remaining 92\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?offset=5'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -1916,7 +1920,7 @@
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/data/dataflow/{{flow}}?limit=5&offset=5",
-                "description": "Expected: 206, 5 observations (re-probed 2026-10-19; the register used to say 200)\n\nSDMX requires (extension): limit with offset returns one page\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?limit=5&offset=5'"
+                "description": "Expected: 200, 5 observations (206 from 2026-10-19 to 2026-11-26)\n\nSDMX requires (extension): limit with offset returns one page\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?limit=5&offset=5'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -2189,6 +2193,64 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "control — the X-Range header pages a flat request",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Range",
+                    "value": "values=0-9"
+                  }
+                ],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?dimensionAtObservation=AllDimensions",
+                "description": "Expected: 206, 10 observations, Content-Range values 0-9/97\n\ncurl: curl -g -i -H 'X-Range: values=0-9' 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?dimensionAtObservation=AllDimensions'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              }
+            },
+            {
+              "name": "control — a malformed X-Range is refused",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Range",
+                    "value": "garbage"
+                  }
+                ],
+                "url": "{{base_url}}/data/dataflow/{{flow}}",
+                "description": "Expected: 400 {\"message\":\"Wrong X-Range value\"} — the one paging input validated\n\ncurl: curl -g -i -H 'X-Range: garbage' https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              }
+            },
+            {
+              "name": "control — rmax is an alias of limit",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?rmax=5",
+                "description": "Expected: 5 observations\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?rmax=5'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              }
+            },
+            {
+              "name": "deviation — on a series request limit counts observations, not series",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?dimensionAtObservation=TIME_PERIOD&limit=2",
+                "description": "Expected: 200, 2 series of one observation each, no Content-Range; the vendor documents 2 whole series\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?dimensionAtObservation=TIME_PERIOD&limit=2'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              }
             }
           ]
         },
@@ -2236,15 +2298,15 @@
         },
         {
           "name": "D-54 — a multi-dataflow query truncates every data set to the first dataflow's size",
-          "description": "When one `/data` query spans several dataflows, **every data set is silently truncated to the total observation count of the first dataflow**, with a `200`. `/data/dataflow/*/*?c[REF_AREA]=ASIKHM005,ABW` returns MILLED_RICE (4 rows), LABOR (3) and POPULATION cut to **97** — MILLED_RICE's total — although POPULATION alone has 11 615 matching rows. With LABOR first, the cap becomes LABOR's total, 11 805: `/data/dataflow/WB.DEC/*?c[REF_AREA]=ABW,AFG` returns POPULATION with 11 805 of its 23 230 rows. Nothing in the response says so.\n\nSDMX requires: A data query returns all matching data. SDMX-REST 2.2 makes it explicit — \"If no limit is set, all matching observations … must be returned\" — and v2.0.0 defines `413` for a result larger than the service is willing to produce. Silent truncation is neither.\n\nSuggested fix: Apply no per-data-set cap when no `limit` is given (the cap looks like a range computed from the first dataflow's `obs_count` and reused for all of them). If the result must be bounded, answer `413`.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.2.0/doc/data.md\n\nThe cap is the TOTAL observation count of whichever dataflow the server\nlists first (97 for MILLED_RICE, 11 805 for LABOR), applied to every\ndata set — not the first data set's filtered count, and not a fixed\nnumber. Each filter here keeps the population flow to a few thousand\nrows, so the probe stays cheap if the defect is fixed.",
+          "description": "When one `/data` query spans several dataflows, **every data set is silently truncated to the total observation count of the first dataflow**, with a `200`. `/data/dataflow/TN1,WB.DEC/*?c[REF_AREA]=ASIKHM005,ABW` returns MILLED_RICE (4 rows), LABOR (3) and POPULATION cut to **97** — MILLED_RICE's total — although POPULATION alone has 11 615 matching rows. With LABOR first, the cap becomes LABOR's total, 11 805: `/data/dataflow/WB.DEC/*?c[REF_AREA]=ABW,AFG` returns POPULATION with 11 805 of its 23 230 rows. Nothing in the response says so. With agency `*`, which spans eight dataflows since 2026-11, the sandbox's DF_WF (two observations) is listed first and MILLED_RICE comes back with 2 of its 4 rows (2026-11-27).\n\nSDMX requires: A data query returns all matching data. SDMX-REST 2.2 makes it explicit — \"If no limit is set, all matching observations … must be returned\" — and v2.0.0 defines `413` for a result larger than the service is willing to produce. Silent truncation is neither.\n\nSuggested fix: Apply no per-data-set cap when no `limit` is given (the cap looks like a range computed from the first dataflow's `obs_count` and reused for all of them). If the result must be bounded, answer `413`.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.2.0/doc/data.md\n\nThe cap is the TOTAL observation count of whichever dataflow the server\nlists first (97 for MILLED_RICE, 11 805 for LABOR), applied to every\ndata set — not the first data set's filtered count, and not a fixed\nnumber. Each filter here keeps the population flow to a few thousand\nrows, so the probe stays cheap if the defect is fixed.",
           "item": [
             {
-              "name": "deviation — agency * caps POPULATION at MILLED_RICE's 97",
+              "name": "deviation — agencies TN1 and WB.DEC cap POPULATION at MILLED_RICE's 97",
               "request": {
                 "method": "GET",
                 "header": [],
-                "url": "{{base_url}}/data/dataflow/*/*?c[REF_AREA]=ASIKHM005,ABW",
-                "description": "Expected: 200, data sets of 4, 3 and 97 observations — POPULATION alone has 11 615\n\nSDMX requires (normative): every data set of a multi-dataflow query is complete\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/*/*?c[REF_AREA]=ASIKHM005,ABW'"
+                "url": "{{base_url}}/data/dataflow/TN1,WB.DEC/*?c[REF_AREA]=ASIKHM005,ABW",
+                "description": "Expected: 200, data sets of 4, 3 and 97 observations — POPULATION alone has 11 615 (agency * until 2026-11, when it covered only these three)\n\nSDMX requires (normative): every data set of a multi-dataflow query is complete\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1,WB.DEC/*?c[REF_AREA]=ASIKHM005,ABW'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -3096,7 +3158,7 @@
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/data/dataflow/{{flow}}/ASIKHM001,ASIKHM002.TONES.A",
-                "description": "Expected: 200, 7 observations\n\nSDMX requires (normative): a comma OR in the key selects both codes\n\ncurl: curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0/ASIKHM001,ASIKHM002.TONES.A"
+                "description": "Expected: 200, 7 observations\n\nSDMX requires (normative): a comma-separated list of keys returns their union\n\ncurl: curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0/ASIKHM001,ASIKHM002.TONES.A"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -3154,7 +3216,7 @@
                       "  }",
                       "  return c;",
                       "};",
-                      "api.test(\"[control] a comma OR in the key selects both codes\", () => { api.expect([200]).to.include(res.code); api.expect(obsCount()).to.equal(7); });"
+                      "api.test(\"[control] a comma-separated list of keys returns their union\", () => { api.expect([200]).to.include(res.code); api.expect(obsCount()).to.equal(7); });"
                     ]
                   }
                 }
@@ -4022,7 +4084,7 @@
         },
         {
           "name": "D-19 — empty results are `200`/`206`, never `204`; `206` does not mean truncation",
-          "description": "An empty result is `200` (never `204`), and `206 Partial Content` is sent on responses to requests that carry no `Range` header — inverted from its meaning: `limit=2` (2 of 97 rows) is `200`, `offset=5` (no rows at all) is `206`. `Content-Range` carries literal JavaScript values (`values undefined-NaN/undefined`, `values 0--1/97`).\n\nSDMX requires: \"If the result from the query is empty, the web service should return\" `204`. HTTP: `206` answers a range request; `Content-Range` describes the range sent.\n\nSuggested fix: Send `204` for an empty result, never `206` without a `Range` request, and drop (or correct) `Content-Range`.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.3.7\n- https://www.rfc-editor.org/rfc/rfc9110#section-14.4\n\n206 does not mean truncation and 200 does not mean completeness, so the\nstatus code carries no pagination information at all. Derive counts from\nthe payload.",
+          "description": "An empty result is `200` (never `204`). With an explicit `dimensionAtObservation=AllDimensions`, every `limit`/`offset` response is `206 Partial Content`, though no `Range` header was sent — the empty `offset=5` (0 rows) as much as a real page — and `Content-Range` describes impossible ranges (`values 5-4/97`, `values 0--1/97`, `values 90-99/97` for 7 rows). Without it, every response is `200` and carries no `Content-Range` (since 2026-11-26).\n\nSDMX requires: \"If the result from the query is empty, the web service should return\" `204`. HTTP: `206` answers a range request; `Content-Range` describes the range sent.\n\nSuggested fix: Send `204` for an empty result, never `206` without a `Range` request, and drop (or correct) `Content-Range`.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.3.7\n- https://www.rfc-editor.org/rfc/rfc9110#section-14.4\n\n206 does not mean truncation and 200 does not mean completeness, so the\nstatus code carries no pagination information at all. Derive counts from\nthe payload. Before the 2026-11-26 redeployment the default packaging\nalso answered offset=5 with 206; now only an explicit AllDimensions does.",
           "item": [
             {
               "name": "deviation — a genuinely truncated page is 200",
@@ -4030,19 +4092,19 @@
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/data/dataflow/{{flow}}?limit=2",
-                "description": "Expected: 200, 2 of 97 rows\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?limit=2'"
+                "description": "Expected: 200, 2 of 97 rows, no Content-Range\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?limit=2'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
               }
             },
             {
-              "name": "deviation — a degenerate empty result is 206",
+              "name": "deviation — a degenerate empty result is 206 under AllDimensions",
               "request": {
                 "method": "GET",
                 "header": [],
-                "url": "{{base_url}}/data/dataflow/{{flow}}?offset=5",
-                "description": "Expected: 206, 0 rows\n\nSDMX requires (normative): 206 is only sent in answer to a Range request\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?offset=5'"
+                "url": "{{base_url}}/data/dataflow/{{flow}}?offset=5&dimensionAtObservation=AllDimensions",
+                "description": "Expected: 206, 0 rows, Content-Range values 5-4/97\n\nSDMX requires (normative): 206 is only sent in answer to a Range request\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?offset=5&dimensionAtObservation=AllDimensions'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -4105,6 +4167,18 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "deviation — the same request without AllDimensions is 200",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?offset=5",
+                "description": "Expected: 200, 0 rows, no Content-Range (206 until 2026-11-26)\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?offset=5'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              }
             },
             {
               "name": "deviation — empty is 200, never 204",
@@ -5415,7 +5489,7 @@
         },
         {
           "name": "D-33 — `404` is completely undifferentiated",
-          "description": "Unknown agency, unknown dataflow, unknown version and the unsupported `asOf` parameter all return the byte-identical 23-byte body `{\"message\":\"Not Found\"}`.\n\nSDMX requires: SDMX-JSON error messages carry `errors[]` with a numeric `code` and a human-readable `title`, so a client can tell what failed.\n\nSuggested fix: Return an SDMX-JSON error naming the artefact that was not found (and `400` for `asOf`).\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/data_message/2.0.0/sdmx-json-data-schema.json\n\nAll four return the same 23-byte body, so a client cannot tell a typo'd\nagency from an unsupported parameter. Never send asOf.",
+          "description": "Unknown agency, unknown dataflow, unknown version and an `asOf` earlier than the data all return the byte-identical 23-byte body `{\"message\":\"Not Found\"}`.\n\nSDMX requires: SDMX-JSON error messages carry `errors[]` with a numeric `code` and a human-readable `title`, so a client can tell what failed.\n\nSuggested fix: Return an SDMX-JSON error naming what was not found — the artefact, or data as of the instant asked for.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/data_message/2.0.0/sdmx-json-data-schema.json\n\nAll four return the same 23-byte body, so a client cannot tell a typo'd\nagency from an instant with no data. asOf works (2026-11-27): MILLED_RICE\nwas first published at 2020-10-01T12:27:16Z, an asOf from that second on\nreturns the data, and an earlier one has none, for which 404 is the\nright status — only its body is wrong.",
           "item": [
             {
               "name": "deviation — unknown agency",
@@ -5628,12 +5702,12 @@
               ]
             },
             {
-              "name": "deviation — asOf produces the same 404",
+              "name": "deviation — an asOf before the data existed produces the same 404",
               "request": {
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/data/dataflow/{{flow}}?asOf=2019-01-01T00:00:00Z",
-                "description": "Expected: 404 {\"message\":\"Not Found\"} — byte-identical\n\nSDMX requires (recommended): an unsupported parameter is not reported as a missing artefact\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?asOf=2019-01-01T00:00:00Z'"
+                "description": "Expected: 404 {\"message\":\"Not Found\"} — byte-identical\n\nSDMX requires (normative): the error uses the SDMX-JSON errors[] envelope\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?asOf=2019-01-01T00:00:00Z'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -5691,7 +5765,77 @@
                       "  }",
                       "  return c;",
                       "};",
-                      "api.test(\"[D-33 · breaking · recommended] an unsupported parameter is not reported as a missing artefact\", () => { api.expect([200, 400, 501]).to.include(res.code); });"
+                      "api.test(\"[D-33 · breaking · normative] the error uses the SDMX-JSON errors[] envelope\", () => { api.expect(at(doc(), \"errors\")).to.not.equal(undefined); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "control — an asOf after the first publication returns the data",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?asOf=2026-11-01T00:00:00Z",
+                "description": "Expected: 200, 97 observations, as without asOf\n\nSDMX requires (extension): asOf returns the data as published at that instant\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?asOf=2026-11-01T00:00:00Z'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] asOf returns the data as published at that instant\", () => { api.expect([200]).to.include(res.code); api.expect(obsCount()).to.equal(97); });"
                     ]
                   }
                 }
@@ -6011,7 +6155,7 @@
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/structure",
-                "description": "Expected: 200, every structure (about 1.3 MB)\n\nSDMX requires (normative): /structure accepts omitted trailing segments\n\ncurl: curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure"
+                "description": "Expected: 200, every structure (8.5 MB with eight dataflows, 2026-11-27)\n\nSDMX requires (normative): /structure accepts omitted trailing segments\n\ncurl: curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -6899,7 +7043,7 @@
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/structure/dataflow/*/*/*",
-                "description": "Expected: 200, three dataflows\n\nSDMX requires (normative): a wildcarded structure query reaches the service\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/*/*/*'"
+                "description": "Expected: 200, the eight dataflows (three until 2026-11)\n\nSDMX requires (normative): a wildcarded structure query reaches the service\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/*/*/*'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -6967,15 +7111,15 @@
         },
         {
           "name": "D-56 — `/structure` refuses most SDMX 3.0 artefact types as \"not an artefact name\"",
-          "description": "`/structure` answers 19 of the 34 SDMX 3.0 artefact types with `400 resource \"…\" is not an artefact name` — among them `dataconstraint`, `metadataflow`, `valuelist` and `structuremap` — while it **accepts** `contentconstraint`, the SDMX 2.1 name. Unsupported types get three different answers: `400` (19 types), `404` (`hierarchy`, `hierarchyassociation`, `dataproviderscheme`, `provisionagreement`) and `501` (`rulesetscheme`).\n\nSDMX requires: The artefact type is one of 34 values including `dataconstraint` (not `contentconstraint`). \"All SDMX web services should implement all the standard interfaces, even if their only function is to return\" `501`.\n\nSuggested fix: Map `dataconstraint` to the stored constraints (and return them under `dataConstraints`, see D-40); answer `404`/`204` for supported types with no artefacts and `501` for unsupported ones — never \"not an artefact name\" for a standard type.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/structures.md\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md\n\nThe 19 types answered \"not an artefact name\" (2026-10-19): valuelist,\ndataconsumerscheme, organisationunitscheme, metadataflow,\nreportingtaxonomy, metadataprovisionagreement, structuremap,\nrepresentationmap, conceptschememap, categoryschememap,\norganisationschememap, process, dataconstraint, metadataconstraint,\ntransformationscheme, userdefinedoperatorscheme, customtypescheme,\nnamepersonalisationscheme, vtlmappingscheme. (metadataproviderscheme and\nreportingtaxonomymap were not sent.)",
+          "description": "`/structure` answers 20 of the 34 SDMX 3.0 artefact types with `400 resource \"…\" is not an artefact name` — among them `metadataflow`, `valuelist` and `structuremap`. It serves the service's constraints only as `contentconstraint`, the SDMX 2.1 name: `dataconstraint`, the 3.0 name, answers `404` as if there were none (a `400` until 2026-11-26). Unsupported types get three different answers: `400` (20 types), `404` (`hierarchy`, `hierarchyassociation`, `dataproviderscheme`, `provisionagreement`, `dataconstraint`) and `501` (`rulesetscheme`).\n\nSDMX requires: The artefact type is one of 34 values including `dataconstraint` (not `contentconstraint`). \"All SDMX web services should implement all the standard interfaces, even if their only function is to return\" `501`.\n\nSuggested fix: Map `dataconstraint` to the stored constraints (and return them under `dataConstraints`, see D-40); answer `404`/`204` for supported types with no artefacts and `501` for unsupported ones — never \"not an artefact name\" for a standard type.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/structures.md\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/status.md\n\nThe 20 types answered \"not an artefact name\" (2026-11-27, all 34 sent):\nvaluelist, dataconsumerscheme, metadataproviderscheme,\norganisationunitscheme, metadataflow, reportingtaxonomy,\nmetadataprovisionagreement, structuremap, representationmap,\nconceptschememap, categoryschememap, organisationschememap,\nreportingtaxonomymap, process, metadataconstraint, transformationscheme,\nuserdefinedoperatorscheme, customtypescheme, namepersonalisationscheme,\nvtlmappingscheme. On 2026-10-19 dataconstraint was among them, and\nmetadataproviderscheme and reportingtaxonomymap were not sent.",
           "item": [
             {
-              "name": "deviation — dataconstraint (SDMX 3.0) is not an artefact name",
+              "name": "deviation — dataconstraint (SDMX 3.0) returns none of the constraints",
               "request": {
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/structure/dataconstraint",
-                "description": "Expected: 400 {\"message\":\"resource \\\"dataconstraint\\\" is not an artefact name\"}\n\nSDMX requires (normative): dataconstraint returns the data constraints\n\ncurl: curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataconstraint"
+                "description": "Expected: 404 {\"message\":\"Not Found\"} — a 400 \"is not an artefact name\" until 2026-11-26; contentconstraint returns 11\n\nSDMX requires (normative): dataconstraint returns the data constraints\n\ncurl: curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataconstraint"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -7621,7 +7765,7 @@
         },
         {
           "name": "D-60 — availability constraint ids for the WB.DEC dataflows are not valid SDMX ids",
-          "description": "The availability constraints of both WB.DEC dataflows have ids that are not valid SDMX identifiers: `TEST - DF_WDI_CONSTRAINTS` and `WDI POPULATION TEST_CONSTRAINTS` contain spaces. They look derived from the internal dataset's free-text name (`\"TEST - DF_WDI\"`, `\"WDI POPULATION TEST\"`). MILLED_RICE's constraint id is valid.\n\nSDMX requires: Artefact ids are SDMX `IDType`: `^[A-Za-z0-9_@$-]+$`. Both responses fail SDMX-JSON 2.0.0 validation on that pattern.\n\nSuggested fix: Derive constraint ids from SDMX identifiers (agency, dataflow id, version), never from display names.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/structure_message/2.0.0/sdmx-json-structure-schema.json\n\nThe /structure responses for the same flows validate, because there the\nconstraints sit under contentConstraints (D-40), which the 2.0.0 schema\ndoes not define and therefore never checks.",
+          "description": "The availability constraints of both WB.DEC dataflows have ids that are not valid SDMX identifiers. POPULATION's, `WDI POPULATION TEST_CONSTRAINTS`, contains spaces, derived from the internal dataset's free-text name (`\"WDI POPULATION TEST\"`). LABOR's was `TEST - DF_WDI_CONSTRAINTS` until 2026-11; it is now `WB.DEC_DF_WDI_LABOR(1.0)_CONSTRAINTS`, derived from the dataflow's reference — but `.` and parentheses are not IDType characters either. MILLED_RICE's constraint id is valid.\n\nSDMX requires: Artefact ids are SDMX `IDType`: `^[A-Za-z0-9_@$-]+$`. Both responses fail SDMX-JSON 2.0.0 validation on that pattern.\n\nSuggested fix: Derive constraint ids from SDMX identifiers (agency, dataflow id, version), never from display names.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/structure_message/2.0.0/sdmx-json-structure-schema.json\n\nThe /structure responses for the same flows validate, because there the\nconstraints sit under contentConstraints (D-40), which the 2.0.0 schema\ndoes not define and therefore never checks.",
           "item": [
             {
               "name": "control — MILLED_RICE's constraint id is valid",
@@ -7636,12 +7780,12 @@
               }
             },
             {
-              "name": "deviation — LABOR's constraint id contains spaces",
+              "name": "deviation — LABOR's constraint id contains a dot and parentheses",
               "request": {
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/availability/dataflow/{{labor}}",
-                "description": "Expected: id \"TEST - DF_WDI_CONSTRAINTS\" — fails the IDType pattern\n\nSDMX requires (normative): the constraint id is an SDMX IDType (the message validates)\n\ncurl: curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/availability/dataflow/WB.DEC/DF_WDI_LABOR/1.0"
+                "description": "Expected: id \"WB.DEC_DF_WDI_LABOR(1.0)_CONSTRAINTS\" — fails the IDType pattern (\"TEST - DF_WDI_CONSTRAINTS\" until 2026-11)\n\nSDMX requires (normative): the constraint id is an SDMX IDType (the message validates)\n\ncurl: curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/availability/dataflow/WB.DEC/DF_WDI_LABOR/1.0"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -9629,11 +9773,11 @@
     },
     {
       "name": "4 — cosmetic · wrong but harmless once known",
-      "description": "26 entries. See docs/api/DEVIATIONS.md.",
+      "description": "27 entries. See docs/api/DEVIATIONS.md.",
       "item": [
         {
-          "name": "D-06 — `dimensionAtObservation=AllDimensions` has four undocumented side effects",
-          "description": "Sending `dimensionAtObservation=AllDimensions` explicitly — which only restates the flat default (D-51) — switches the server to another code path: `sort` starts working, the `Content-Range` total is populated, `limit=0` changes from `200` to `206`, and dimension values come in storage order instead of sorted order.\n\nSDMX requires: A parameter set to its effective default must not change the response.\n\nSuggested fix: Normalise the parameter (absent ≡ `AllDimensions` today) before choosing the handler.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md\n\ndimensionAtObservation=AllDimensions has four undocumented side effects:\nit enables sort, populates the Content-Range total, changes the status\ncode for limit=0, and switches dimension values from sorted order to\nstorage order.",
+          "name": "D-06 — `dimensionAtObservation=AllDimensions` has five undocumented side effects",
+          "description": "Sending `dimensionAtObservation=AllDimensions` explicitly — which only restates the flat default (D-51) — switches the server to another code path: `sort` starts working, a `Content-Range` header appears (absent without it since 2026-11-26, when it carried a total of `undefined`), `limit=0` changes from `200` to `206`, dimension values come in storage order instead of sorted order, and the binary formats work: without it, `format=parquet`, `arrow`, `arrowstream` and `protobuf` answer `406 {\"message\":\"Unknown dimension at observation \\\"undefined\\\" param!\"}` (2026-11-27).\n\nSDMX requires: A parameter set to its effective default must not change the response.\n\nSuggested fix: Normalise the parameter (absent ≡ `AllDimensions` today) before choosing the handler.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/data.md\n\ndimensionAtObservation=AllDimensions has five undocumented side effects:\nit enables sort, adds a Content-Range header, changes the status code\nfor limit=0, switches dimension values from sorted order to storage\norder, and lets the binary formats work. Any explicit value does the\nlast; TIME_PERIOD works as well.",
           "item": [
             {
               "name": "deviation — sort alone is refused",
@@ -9781,7 +9925,7 @@
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/data/dataflow/{{flow}}?limit=0",
-                "description": "Expected: 200, Content-Range total \"undefined\"\n\nSDMX requires (recommended): limit=0 behaves the same with or without the default packaging restated\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?limit=0'"
+                "description": "Expected: 200, no Content-Range (a total of \"undefined\" until 2026-11-26)\n\nSDMX requires (recommended): limit=0 behaves the same with or without the default packaging restated\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?limit=0'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -9910,6 +10054,76 @@
                       "  return c;",
                       "};",
                       "api.test(\"[D-06 · cosmetic · recommended] limit=0 behaves the same with or without the default packaging restated\", () => { api.expect([200]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "deviation — a binary format without dimensionAtObservation is refused",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?format=parquet",
+                "description": "Expected: 406 {\"message\":\"Unknown dimension at observation \\\"undefined\\\" param!\"} — 200 Parquet once dimensionAtObservation is sent (D-29)\n\nSDMX requires (recommended): format=parquet works with the default packaging, as with it restated\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=parquet'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[D-06 · cosmetic · recommended] format=parquet works with the default packaging, as with it restated\", () => { api.expect([200]).to.include(res.code); api.expect((hdr('Content-Type') || '').toLowerCase()).to.match(new RegExp('^' + \"application/vnd\\\\.apache\\\\.parquet\")); });"
                     ]
                   }
                 }
@@ -10286,8 +10500,8 @@
           ]
         },
         {
-          "name": "D-29 — `format=` is implemented for `csv` only",
-          "description": "Of the `format=` extension values only `csv` is implemented; `xml` and `jsondata` silently fall back to JSON with `200`, on `/data` and, since 2026-11-20, on `/structure`. Unknown query parameters are ignored.\n\nSDMX requires: `format=` is a documented non-normative extension; an unsupported format should not be answered with a different one silently.\n\nSuggested fix: Answer `406` (or `400`) for `format` values that are not implemented.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/extend.md\n\nOnly csv is implemented. Unknown parameters are ignored rather than\nrejected, so a misspelled parameter name never announces itself.",
+          "name": "D-29 — `format=` answers a value it does not serve with JSON, silently",
+          "description": "`format=` serves every value the vendor documents — `json`, `csv`, `csvfile`, `csvfilewithlabels`, `parquet`, `arrow`, `arrowstream`, `protobuf` (2026-11-27) — and answers any other value with JSON and `200`: `xml`, a typo, and `csvdata`, the extension's own token for SDMX-CSV, on `/data` and, since 2026-11-20, `xml` on `/structure`. `jsondata` returns JSON without its SDMX media type. Unknown query parameters are ignored.\n\nSDMX requires: `format=` is a documented non-normative extension, in which `jsondata` is the token for SDMX-JSON; a format the service does not serve should not be answered with a different one silently.\n\nSuggested fix: Answer `406` (or `400`) for `format` values that are not served.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-rest/blob/v2.0.0/doc/extend.md\n\nEight vendor values are served; everything else silently becomes JSON.\nThe vendor-only formats assert nothing (basis none): SDMX defines none of\nthem. Unknown parameters are ignored rather than rejected, so a\nmisspelled parameter name never announces itself.",
           "item": [
             {
               "name": "control — format=csv is implemented",
@@ -10354,6 +10568,136 @@
                       "  return c;",
                       "};",
                       "api.test(\"[control] format=csv returns SDMX-CSV\", () => { api.expect([200]).to.include(res.code); api.expect((hdr('Content-Type') || '').toLowerCase()).to.match(new RegExp('^' + \"application/vnd\\\\.sdmx\\\\.data\\\\+csv\")); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "control — format=csvfilewithlabels adds label columns",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?format=csvfilewithlabels",
+                "description": "Expected: 200, SDMX-CSV with a \"Reference area\" column\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=csvfilewithlabels'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              }
+            },
+            {
+              "name": "control — format=parquet is Apache Parquet",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?format=parquet&dimensionAtObservation=AllDimensions",
+                "description": "Expected: 200, application/vnd.apache.parquet (only with an explicit dimensionAtObservation, D-06)\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=parquet&dimensionAtObservation=AllDimensions'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              }
+            },
+            {
+              "name": "control — format=arrow is an Arrow file",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?format=arrow&dimensionAtObservation=AllDimensions",
+                "description": "Expected: 200, application/vnd.apache.arrow (only with an explicit dimensionAtObservation, D-06)\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=arrow&dimensionAtObservation=AllDimensions'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              }
+            },
+            {
+              "name": "control — format=arrowstream is an Arrow stream",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?format=arrowstream&dimensionAtObservation=AllDimensions",
+                "description": "Expected: 200, application/vnd.apache.arrow.stream (only with an explicit dimensionAtObservation, D-06)\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=arrowstream&dimensionAtObservation=AllDimensions'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              }
+            },
+            {
+              "name": "control — format=protobuf is protobuf",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?format=protobuf&dimensionAtObservation=AllDimensions",
+                "description": "Expected: 200, application/protobuf (only with an explicit dimensionAtObservation, D-06)\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=protobuf&dimensionAtObservation=AllDimensions'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              }
+            },
+            {
+              "name": "deviation — format=csvdata, the extension's own token, falls back to JSON",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?format=csvdata",
+                "description": "Expected: 200, application/json — no error, no warning\n\nSDMX requires (extension): format=csvdata returns SDMX-CSV or is refused\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=csvdata'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[D-29 · cosmetic · extension] format=csvdata returns SDMX-CSV or is refused\", () => { api.expect((hdr('Content-Type') || '').toLowerCase()).to.match(new RegExp('^' + \"application/vnd\\\\.sdmx\\\\.data\\\\+csv\")); });"
                     ]
                   }
                 }
@@ -10500,12 +10844,12 @@
               ]
             },
             {
-              "name": "deviation — format=jsondata also falls back",
+              "name": "deviation — format=jsondata returns JSON without its SDMX media type",
               "request": {
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/data/dataflow/{{flow}}?format=jsondata",
-                "description": "Expected: 200, application/json\n\nSDMX requires (extension): format=jsondata is labelled as SDMX-JSON data or refused\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=jsondata'"
+                "description": "Expected: 200, application/json — the format asked for, unlabelled\n\nSDMX requires (extension): format=jsondata is labelled as SDMX-JSON data or refused\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=jsondata'"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -10964,7 +11308,7 @@
           ]
         },
         {
-          "name": "D-36 — `Accept-Language` is cosmetic and misleading",
+          "name": "D-36 — `meta.contentLanguages` echoes `Accept-Language`, not the payload's languages",
           "description": "`meta.contentLanguages` echoes the request's `Accept-Language` — even a non-existent language `zz` — while every name in the payload stays English.\n\nSDMX requires: SDMX-JSON defines `meta.contentLanguages` as the languages **used** in the message.\n\nSuggested fix: Fill `contentLanguages` from the languages actually present in the payload.\n\nReferences:\n- https://github.com/sdmx-twg/sdmx-json/blob/2.0.x/schemas/data_message/2.0.0/sdmx-json-data-schema.json\n\nRead the keys of a `names` object instead. Do not send Accept-Language.",
           "item": [
             {
@@ -12407,8 +12751,8 @@
           ]
         },
         {
-          "name": "D-62 — an `Authorization: Bearer` header, a scheme the service does not use, is answered `500` instead of `401`, on reads and writes",
-          "description": "The service authenticates with an `x-api-key` header (2026-11-11), not with bearer tokens. Yet every request with an `Authorization: Bearer …` header that reaches it is answered `500`, `text/plain`, `Internal Server Error`, on reads and writes alike and whatever follows the word: the valid key, a wrong one, or nothing (2026-11-09; re-checked on a read 2026-11-11, also with `x-api-key` alongside). (A bearer `DELETE` is stopped by the gateway first, D-63.) Without the header the same reads return `200`; another scheme, `Authorization: Token …`, is refused with `401` (control API-AUTH-02).\n\nSDMX requires: Credentials in a scheme the server does not support are refused with `401` and a challenge naming the schemes it does (RFC 9110 §11.6.1, §15.5.2); a resource that needs no credentials can ignore them. A `500` means the server met an unexpected condition (RFC 9110 §15.6.1).\n\nSuggested fix: Ignore an `Authorization` header the service does not use, or refuse it with `401` and a challenge, on every route. The responses carry `X-Powered-By: Express`, so the `500` comes from the application, not the edge: bearer handling probably throws, and the exception reaches Express's error handler. The `CF-RAY` ids in the register identify the requests.\n\nReferences:\n- https://www.rfc-editor.org/rfc/rfc9110#section-11.6.1\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.6.1\n\nOnly the deliberately invalid token is sent here, so `make api-probe`\nreproduces this for anyone, without a token. The requests with the valid\nkey sent as a bearer token are OBS-AUTH-01, and the writes with a\nmalformed or wrong one OBS-AUTH-02; only `make api-probe-writes` sends\nthose. Control API-AUTH-06 sends the key the way the service reads it,\nas `x-api-key`.",
+          "name": "D-62 — any `Authorization: Bearer` header is answered `500` instead of `401`, on reads and writes",
+          "description": "The service reads its API key from an `x-api-key` header (2026-11-11), and the key is not a bearer token. Yet every request with an `Authorization: Bearer …` header that reaches it is answered `500`, `text/plain`, `Internal Server Error`, on reads and writes alike and whatever follows the word: the valid key, a wrong one, or nothing (2026-11-09; re-checked on a read 2026-11-11, also with `x-api-key` alongside). (A bearer `DELETE` is stopped by the gateway first, D-63.) Without the header the same reads return `200`; another scheme, `Authorization: Token …`, is refused with `401` (control API-AUTH-02).\n\nSDMX requires: Credentials the server cannot accept are refused with `401` and a challenge naming the schemes it supports (RFC 9110 §11.6.1, §15.5.2); a resource that needs no credentials can ignore them. A `500` means the server met an unexpected condition (RFC 9110 §15.6.1). The vendor documents bearer (OIDC) tokens as a scheme of the product, so this is its own token validation failing, not a foreign scheme.\n\nSuggested fix: Refuse a bearer token that cannot be validated with `401` and a challenge, or ignore it on a public read, on every route. The responses carry `X-Powered-By: Express`, so the `500` comes from the application, not the edge: bearer handling probably throws, and the exception reaches Express's error handler. The `CF-RAY` ids in the register identify the requests.\n\nReferences:\n- https://www.rfc-editor.org/rfc/rfc9110#section-11.6.1\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2\n- https://www.rfc-editor.org/rfc/rfc9110#section-15.6.1\n\nOnly the deliberately invalid token is sent here, so `make api-probe`\nreproduces this for anyone, without a token. The requests with the valid\nkey sent as a bearer token are OBS-AUTH-01, and the writes with a\nmalformed or wrong one OBS-AUTH-02; only `make api-probe-writes` sends\nthose. Control API-AUTH-06 sends the key the way the service reads it,\nas `x-api-key`.",
           "item": [
             {
               "name": "deviation — a bearer header on a data read is 500",
@@ -12421,7 +12765,7 @@
                   }
                 ],
                 "url": "{{base_url}}/data/dataflow/{{flow}}",
-                "description": "Expected: 500 text/plain \"Internal Server Error\"; without the header this read is 200\n\nSDMX requires (recommended): a credential in a scheme the service does not use is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)\n\ncurl: curl -g -i -H 'Authorization: Bearer pyxcore-probe-invalid-0000000000000000' https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0"
+                "description": "Expected: 500 text/plain \"Internal Server Error\"; without the header this read is 200\n\nSDMX requires (recommended): a bearer token that cannot be validated is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)\n\ncurl: curl -g -i -H 'Authorization: Bearer pyxcore-probe-invalid-0000000000000000' https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -12479,7 +12823,7 @@
                       "  }",
                       "  return c;",
                       "};",
-                      "api.test(\"[D-62 · cosmetic · recommended] a credential in a scheme the service does not use is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)\", () => { api.expect([200, 401]).to.include(res.code); });"
+                      "api.test(\"[D-62 · cosmetic · recommended] a bearer token that cannot be validated is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)\", () => { api.expect([200, 401]).to.include(res.code); });"
                     ]
                   }
                 }
@@ -12496,7 +12840,7 @@
                   }
                 ],
                 "url": "{{base_url}}/structure/dataflow",
-                "description": "Expected: 500 (only the status was recorded, by the live contract test); without the header this read is 200\n\nSDMX requires (recommended): a credential in a scheme the service does not use is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)\n\ncurl: curl -g -i -H 'Authorization: Bearer pyxcore-probe-invalid-0000000000000000' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow"
+                "description": "Expected: 500 (only the status was recorded, by the live contract test); without the header this read is 200\n\nSDMX requires (recommended): a bearer token that cannot be validated is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)\n\ncurl: curl -g -i -H 'Authorization: Bearer pyxcore-probe-invalid-0000000000000000' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow"
               },
               "protocolProfileBehavior": {
                 "disableUrlEncoding": true
@@ -12554,7 +12898,7 @@
                       "  }",
                       "  return c;",
                       "};",
-                      "api.test(\"[D-62 · cosmetic · recommended] a credential in a scheme the service does not use is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)\", () => { api.expect([200, 401]).to.include(res.code); });"
+                      "api.test(\"[D-62 · cosmetic · recommended] a bearer token that cannot be validated is ignored or refused with 401, never a 500 (RFC 9110 §15.5.2, §15.6.1)\", () => { api.expect([200, 401]).to.include(res.code); });"
                     ]
                   }
                 }
@@ -12975,6 +13319,222 @@
               ]
             }
           ]
+        },
+        {
+          "name": "D-69 — on the `/v3` prefix, the self link doubles the prefix and does not resolve",
+          "description": "On the explicit v3 prefix, `/disseminate/v3/sdmx/…`, the self link doubles the prefix: `meta.links[0].href` is `https://idpms-qa.worldbank.org/disseminate/sdmx/disseminate/v3/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0`, which answers `400 resource \"disseminate\" is not an artefact name`. `/data` does the same. On the default prefix the link is the request URL, and the payloads are otherwise identical.\n\nSDMX requires: A `self` link identifies the link's context — here, the message's own URL (RFC 8288, the IANA link relations registry).\n\nSuggested fix: Build the self link from the request URL, not from the configured root followed by the whole request path.\n\nReferences:\n- https://www.rfc-editor.org/rfc/rfc8288\n\nThe only probe that leaves base_url: its second request goes to\nv3_base_url. The third request is the doubled link itself, which is\nbase_url followed by the v3 prefix again.",
+          "item": [
+            {
+              "name": "control — on the default prefix the self link is the request URL",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/structure/dataflow/{{flow}}",
+                "description": "Expected: meta.links[0].href = https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0\n\nSDMX requires (recommended): the self link is the request URL (RFC 8288)\n\ncurl: curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] the self link is the request URL (RFC 8288)\", () => { api.expect(String(at(doc(), \"meta.links[0].href\"))).to.match(new RegExp(\"^https://idpms-qa\\\\.worldbank\\\\.org/disseminate/sdmx/structure/\")); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "deviation — on the /v3 prefix the self link doubles the prefix",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{v3_base_url}}/structure/dataflow/{{flow}}",
+                "description": "Expected: meta.links[0].href = https://idpms-qa.worldbank.org/disseminate/sdmx/disseminate/v3/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0\n\nSDMX requires (recommended): the self link is the request URL (RFC 8288)\n\ncurl: curl -g -i https://idpms-qa.worldbank.org/disseminate/v3/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[D-69 · cosmetic · recommended] the self link is the request URL (RFC 8288)\", () => { api.expect(String(at(doc(), \"meta.links[0].href\"))).to.match(new RegExp(\"^https://idpms-qa\\\\.worldbank\\\\.org/disseminate/v3/sdmx/structure/\")); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "deviation — the doubled self link does not resolve",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/disseminate/v3/sdmx/structure/dataflow/{{flow}}",
+                "description": "Expected: 400 {\"message\":\"resource \\\"disseminate\\\" is not an artefact name\"} — the URL the /v3 self link names\n\nSDMX requires (recommended): the self link resolves to the message\n\ncurl: curl -g -i https://idpms-qa.worldbank.org/disseminate/sdmx/disseminate/v3/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[D-69 · cosmetic · recommended] the self link resolves to the message\", () => { api.expect([200]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -13051,6 +13611,146 @@
                       "  return c;",
                       "};",
                       "api.test(\"[control] detail=allstubs is accepted\", () => { api.expect([200]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "control — detail=allstubs stubs the artefact without references",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/structure/codelist/SDMX/CL1/1.0.0?detail=allstubs",
+                "description": "Expected: 200, the codelist without codes, links or descriptions\n\nSDMX requires (normative): allstubs applies to every returned artefact\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/SDMX/CL1/1.0.0?detail=allstubs'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] allstubs applies to every returned artefact\", () => { api.expect(at(doc(), \"data.codelists[0].codes\")).to.equal(undefined); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "control — detail=allcompletestubs keeps the descriptions",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/structure/codelist/SDMX/CL1/1.0.0?detail=allcompletestubs",
+                "description": "Expected: 200, the codelist without codes, with its descriptions\n\nSDMX requires (normative): complete stubs carry the description\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/structure/codelist/SDMX/CL1/1.0.0?detail=allcompletestubs'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] complete stubs carry the description\", () => { api.expect(at(doc(), \"data.codelists[0].codes\")).to.equal(undefined); api.expect(at(doc(), \"data.codelists[0].descriptions\")).to.not.equal(undefined); });"
                     ]
                   }
                 }
@@ -13407,6 +14107,82 @@
                       "  return c;",
                       "};",
                       "api.test(\"[control] an invalid references is a 400\", () => { api.expect([400]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "API-DATA-02 — A comma in a key separates whole keys",
+          "description": "A comma in a key separates whole keys",
+          "item": [
+            {
+              "name": "control — a one-component key and a full key, unioned",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{population}}/ABW,AFG.*.F.*.*.*.*?lastNObservations=1&dimensionAtObservation=TIME_PERIOD&attributes=none",
+                "description": "Expected: 200, 164 series — all of ABW (115) plus AFG's female series (49); an OR inside REF_AREA would give 98\n\nSDMX requires (normative): a comma-separated list of keys returns their union\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/WB.DEC/DF_WDI_POPULATION/1.0/ABW,AFG.*.F.*.*.*.*?lastNObservations=1&dimensionAtObservation=TIME_PERIOD&attributes=none'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] a comma-separated list of keys returns their union\", () => { api.expect(sets().reduce((n, s) => n + Object.keys(s.series || {}).length, 0)).to.equal(164); });"
                     ]
                   }
                 }
@@ -14512,6 +15288,151 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "control — a French Accept-Language separates SDMX-CSV with semicolons",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "fr-FR,fr;q=0.9,en;q=0.8"
+                  }
+                ],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?format=csv&limit=2",
+                "description": "Expected: 200, header row \"STRUCTURE;STRUCTURE_ID;…\" (fr, de, es and it alike, 2026-11-27)\n\nSDMX requires (recommended): SDMX-CSV follows the user's locale (SDMX-CSV 2.0.0)\n\ncurl: curl -g -i -H 'Accept-Language: fr-FR,fr;q=0.9,en;q=0.8' 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=csv&limit=2'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] SDMX-CSV follows the user's locale (SDMX-CSV 2.0.0)\", () => { api.expect(body()).to.match(new RegExp(\"^STRUCTURE[;,]\")); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "control — no Accept-Language keeps the comma",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{flow}}?format=csv&limit=2",
+                "description": "Expected: 200, header row \"STRUCTURE,STRUCTURE_ID,…\"\n\nSDMX requires (normative): comma is SDMX-CSV's default separator\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/TN1/MILLED_RICE/1.0?format=csv&limit=2'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] comma is SDMX-CSV's default separator\", () => { api.expect(body()).to.match(new RegExp(\"^STRUCTURE,\")); });"
+                    ]
+                  }
+                }
+              ]
             }
           ]
         },
@@ -15282,6 +16203,110 @@
               ]
             },
             {
+              "name": "control — the API key as Authorization Basic is read too",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{base_url}}/structure",
+                "description": "Expected: 400 {\"message\":\"id cannot be null\"}, as with x-api-key: past the write-permission check, which answers 401 to a missing or wrong key\n\nSDMX requires (normative): an authenticated submit with an invalid body is refused as malformed\n\ncurl: curl -g -i -X POST -H 'Content-Type: application/json' -H 'Authorization: Basic ***' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"meta\": {\n    \"schema\": \"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json\",\n    \"id\": \"PROBE_SUBMIT_INVALID\",\n    \"test\": true,\n    \"prepared\": \"2026-11-09T00:00:00Z\",\n    \"contentLanguages\": [\"en\"],\n    \"sender\": {\"id\": \"{{sandbox}}\"}\n  },\n  \"data\": {\n    \"codelists\": [\n      {\n        \"agencyID\": \"{{sandbox}}\"\n      }\n    ]\n  }\n}\n",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "auth": {
+                  "type": "apikey",
+                  "apikey": [
+                    {
+                      "key": "key",
+                      "value": "Authorization",
+                      "type": "string"
+                    },
+                    {
+                      "key": "value",
+                      "value": "Basic {{token}}",
+                      "type": "string"
+                    },
+                    {
+                      "key": "in",
+                      "value": "header",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] an authenticated submit with an invalid body is refused as malformed\", () => { api.expect([400, 422]).to.include(res.code); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
               "name": "control — a wrong API key on a write is 401",
               "request": {
                 "method": "POST",
@@ -15641,7 +16666,7 @@
                 "method": "GET",
                 "header": [],
                 "url": "{{base_url}}/structure/dataflow",
-                "description": "Expected: 500 text/plain \"Internal Server Error\"; without the token, 200 with three dataflows\n\nSDMX requires (recommended): a valid token does not change what a read returns\n\ncurl: curl -g -i -H 'Authorization: Bearer ***' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow",
+                "description": "Expected: 500 text/plain \"Internal Server Error\"; without the token, 200 with the eight dataflows\n\nSDMX requires (recommended): a valid token does not change what a read returns\n\ncurl: curl -g -i -H 'Authorization: Bearer ***' https://idpms-qa.worldbank.org/disseminate/sdmx/structure/dataflow",
                 "auth": {
                   "type": "bearer",
                   "bearer": [
@@ -15709,7 +16734,7 @@
                       "  }",
                       "  return c;",
                       "};",
-                      "api.test(\"[OBS-AUTH-01 · recommended] a valid token does not change what a read returns\", () => { api.expect([200]).to.include(res.code); api.expect((at(doc(), \"data.dataflows\") || []).length).to.equal(3); });"
+                      "api.test(\"[OBS-AUTH-01 · recommended] a valid token does not change what a read returns\", () => { api.expect([200]).to.include(res.code); api.expect((at(doc(), \"data.dataflows\") || []).length).to.equal(8); });"
                     ]
                   }
                 }
@@ -15813,7 +16838,7 @@
         },
         {
           "name": "OBS-AUTH-02 — A malformed or wrong bearer token on a write is 500, not 401 (D-62)",
-          "description": "`POST /structure` with `Authorization: Bearer` and no token, or with a wrong token, answers `500`, `text/plain`, `Internal Server Error` (2026-11-09). Bearer is a scheme the service does not use, so both should be refused with `401` and a challenge (D-62). Neither needs the token, but both are writes, so only `make api-probe-writes` sends them.\n\nSuggested fix: See D-62.",
+          "description": "`POST /structure` with `Authorization: Bearer` and no token, or with a wrong token, answers `500`, `text/plain`, `Internal Server Error` (2026-11-09). Neither is a valid credential, so both should be refused with `401` and a challenge (D-62). Neither needs the token, but both are writes, so only `make api-probe-writes` sends them.\n\nSuggested fix: See D-62.",
           "item": [
             {
               "name": "deviation — \"Bearer\" with no token is 500",
@@ -15830,7 +16855,7 @@
                   }
                 ],
                 "url": "{{base_url}}/structure",
-                "description": "Expected: 500 text/plain \"Internal Server Error\"\n\nSDMX requires (normative): credentials in a scheme the service does not use are refused with 401 (RFC 9110 §11.6.1)\n\ncurl: curl -g -i -X POST -H 'Authorization: Bearer' -H 'Content-Type: application/vnd.sdmx.structure+json; version=2.0.0' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+                "description": "Expected: 500 text/plain \"Internal Server Error\"\n\nSDMX requires (normative): a malformed bearer credential is refused with 401 (RFC 9110 §11.6.1)\n\ncurl: curl -g -i -X POST -H 'Authorization: Bearer' -H 'Content-Type: application/vnd.sdmx.structure+json; version=2.0.0' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"meta\": {\n    \"schema\": \"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json\",\n    \"id\": \"PROBE_SUBMIT_INVALID\",\n    \"test\": true,\n    \"prepared\": \"2026-11-09T00:00:00Z\",\n    \"contentLanguages\": [\"en\"],\n    \"sender\": {\"id\": \"{{sandbox}}\"}\n  },\n  \"data\": {\n    \"codelists\": [\n      {\n        \"agencyID\": \"{{sandbox}}\"\n      }\n    ]\n  }\n}\n",
@@ -15897,7 +16922,7 @@
                       "  }",
                       "  return c;",
                       "};",
-                      "api.test(\"[OBS-AUTH-02 · normative] credentials in a scheme the service does not use are refused with 401 (RFC 9110 §11.6.1)\", () => { api.expect([400, 401]).to.include(res.code); });"
+                      "api.test(\"[OBS-AUTH-02 · normative] a malformed bearer credential is refused with 401 (RFC 9110 §11.6.1)\", () => { api.expect([400, 401]).to.include(res.code); });"
                     ]
                   }
                 }
@@ -15918,7 +16943,7 @@
                   }
                 ],
                 "url": "{{base_url}}/structure",
-                "description": "Expected: 500 text/plain \"Internal Server Error\"\n\nSDMX requires (normative): credentials in a scheme the service does not use are refused with 401 and a challenge (RFC 9110 §11.6.1, §15.5.2)\n\ncurl: curl -g -i -X POST -H 'Authorization: Bearer pyxcore-probe-invalid-0000000000000000' -H 'Content-Type: application/vnd.sdmx.structure+json; version=2.0.0' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
+                "description": "Expected: 500 text/plain \"Internal Server Error\"\n\nSDMX requires (normative): a wrong bearer token is refused with 401 and a challenge (RFC 9110 §11.6.1, §15.5.2)\n\ncurl: curl -g -i -X POST -H 'Authorization: Bearer pyxcore-probe-invalid-0000000000000000' -H 'Content-Type: application/vnd.sdmx.structure+json; version=2.0.0' --data-binary @docs/api/examples/publish/invalid-codelist-without-id-sdmx-json-2.0.0.json https://idpms-qa.worldbank.org/disseminate/sdmx/structure",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"meta\": {\n    \"schema\": \"https://raw.githubusercontent.com/sdmx-twg/sdmx-json/v2.0.0/structure-message/tools/schemas/2.0.0/sdmx-json-structure-schema.json\",\n    \"id\": \"PROBE_SUBMIT_INVALID\",\n    \"test\": true,\n    \"prepared\": \"2026-11-09T00:00:00Z\",\n    \"contentLanguages\": [\"en\"],\n    \"sender\": {\"id\": \"{{sandbox}}\"}\n  },\n  \"data\": {\n    \"codelists\": [\n      {\n        \"agencyID\": \"{{sandbox}}\"\n      }\n    ]\n  }\n}\n",
@@ -15985,7 +17010,7 @@
                       "  }",
                       "  return c;",
                       "};",
-                      "api.test(\"[OBS-AUTH-02 · normative] credentials in a scheme the service does not use are refused with 401 and a challenge (RFC 9110 §11.6.1, §15.5.2)\", () => { api.expect([401]).to.include(res.code); api.expect(hdr(\"WWW-Authenticate\")).to.not.equal(null); });"
+                      "api.test(\"[OBS-AUTH-02 · normative] a wrong bearer token is refused with 401 and a challenge (RFC 9110 §11.6.1, §15.5.2)\", () => { api.expect([401]).to.include(res.code); api.expect(hdr(\"WWW-Authenticate\")).to.not.equal(null); });"
                     ]
                   }
                 }

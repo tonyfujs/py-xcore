@@ -19,6 +19,7 @@ from _insomnia_export import (
     dotted_keys,
     export_document,
     request_resource,
+    request_url,
     stable_id,
 )
 
@@ -155,6 +156,17 @@ class TestAuthentication:
             "addTo": "header",
         }
 
+    def test_basic_sends_the_key_itself_after_the_word_basic(self) -> None:
+        # Insomnia's own basic auth would base64 user:password; sxs reads the
+        # raw key after "Basic ".
+        assert authentication("basic") == {
+            "type": "apikey",
+            "disabled": False,
+            "key": "Authorization",
+            "value": f"Basic {CREDENTIAL_TEMPLATE}",
+            "addTo": "header",
+        }
+
     def test_bearer_is_kept_for_the_d62_evidence(self) -> None:
         assert authentication("bearer")["type"] == "bearer"
 
@@ -162,10 +174,20 @@ class TestAuthentication:
         assert authentication(None) == {}
 
     def test_an_unknown_mode_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="unknown auth 'basic'"):
-            authentication("basic")
+        with pytest.raises(ValueError, match="unknown auth 'digest'"):
+            authentication("digest")
 
     def test_request_resource_carries_the_mode_s_authentication(self) -> None:
         leaf = Leaf("w", "", {**READ, "method": "POST", "auth": "api_key"}, "", "f")
         resource = request_resource(leaf, parent_id="p", sort_key=0, environment={})
         assert resource["authentication"] == authentication("api_key")
+
+
+class TestRequestUrl:
+    def test_request_url_starts_with_the_base_url_variable(self) -> None:
+        leaf = Leaf("list", "", READ, "", "f")
+        assert request_url(leaf, {}) == "{{ _.base_url }}/structure/dataflow"
+
+    def test_request_url_starts_with_the_variable_its_base_names(self) -> None:
+        leaf = Leaf("list", "", {**READ, "base": "v3_base_url"}, "", "f")
+        assert request_url(leaf, {}) == "{{ _.v3_base_url }}/structure/dataflow"

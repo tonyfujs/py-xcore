@@ -62,7 +62,7 @@ answers an entry in `docs/api/DEVIATIONS.md`.
 ## The upstream API and the registers
 
 - `docs/api/openapi.yaml`, `docs/api/DEVIATIONS.md`, `docs/api/examples/`:
-  the as-built description of the xcore service and its 64 deviations.
+  the as-built description of the xcore service and its 65 deviations.
   **Read `DEVIATIONS.md` before extending the client.**
 - `docs/upstream/pysdmx-issues.md`: pysdmx defects the client works around.
 - `docs/upstream/workarounds.md`: every workaround, where it lives, and what

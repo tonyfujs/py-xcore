@@ -41,6 +41,7 @@ from _probe_manifest import (
     deviation_headings,
     load_manifest,
     query_for,
+    request_base,
     request_headers,
 )
 
@@ -79,7 +80,9 @@ def _expand(path: str, environment: dict[str, str]) -> str:
 
 
 def _url(request: dict[str, Any], environment: dict[str, str]) -> str:
-    url = "{{base_url}}" + _expand(str(request["path"]), environment)
+    url = (
+        "{{" + request_base(request) + "}}" + _expand(str(request["path"]), environment)
+    )
     query = query_for(request)
     if query:
         url += "?" + "&".join(f"{name}={value}" for name, value in query.items())
@@ -96,8 +99,11 @@ def _language(media_type: str | None) -> str:
 def _auth(mode: str) -> dict[str, Any]:
     """Postman's ``auth`` object for a manifest ``auth`` mode.
 
-    ``api_key`` is how xcore authenticates (``x-api-key: <token>``); ``bearer``
-    survives for the probes showing that xcore answers it with ``500`` (D-62).
+    ``api_key`` is how xcore authenticates (``x-api-key: <token>``). ``basic``
+    sends ``Authorization: Basic <token>``, the key itself, through the same
+    API Key auth: Postman's Basic auth would base64-encode ``user:password``,
+    which sxs does not read. ``bearer`` survives for the probes showing that
+    xcore answers it with ``500`` (D-62).
     """
     if mode == "api_key":
         return {
@@ -105,6 +111,15 @@ def _auth(mode: str) -> dict[str, Any]:
             "apikey": [
                 {"key": "key", "value": API_KEY_HEADER, "type": "string"},
                 {"key": "value", "value": "{{token}}", "type": "string"},
+                {"key": "in", "value": "header", "type": "string"},
+            ],
+        }
+    if mode == "basic":
+        return {
+            "type": "apikey",
+            "apikey": [
+                {"key": "key", "value": "Authorization", "type": "string"},
+                {"key": "value", "value": "Basic {{token}}", "type": "string"},
                 {"key": "in", "value": "header", "type": "string"},
             ],
         }
