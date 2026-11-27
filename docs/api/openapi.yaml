@@ -134,15 +134,18 @@ info:
         `500` to any bearer header, on reads too — so a client that attaches a
         bearer token to every request gets only errors. See `D-62`.
 
-    11. **The SDMX-CSV delimiter follows `Accept-Language`.** When the first
-        language is `fr`, `de`, `es` or `it` — `fr-FR,fr;q=0.9,…`, as a French
-        browser sends, included — SDMX-CSV comes back separated by `;`, under
+    11. **SDMX-CSV follows `Accept-Language`: the delimiter and the decimal
+        separator.** When the first language is `fr`, `de`, `es` or `it` —
+        `fr-FR,fr;q=0.9,…`, as a French browser sends, included — SDMX-CSV
+        comes back separated by `;`, with numbers written `12,23906434`, under
         the same media type, through `format=csv` and the `Accept` route alike
         (verified 2026-11-27). That is conformant: SDMX-CSV 2.0.0 recommends
-        the user's locale, and puts the separator right after `STRUCTURE` in
-        the header row. So a CSV reader that assumes `,` gets one column when
-        the HTTP stack sends a European `Accept-Language`. Read the separator
-        from the header row, or send `Accept-Language: en`.
+        the user's locale, puts the separator right after `STRUCTURE` in the
+        header row, and its own French example switches both separators. So a
+        CSV reader that assumes `,` gets one column when the HTTP stack sends
+        a European `Accept-Language`, and one that only switches the delimiter
+        reads every decimal as text. **Send `Accept-Language: en`**, or read
+        the separator from the header row and parse numbers to match.
 
     ## Read this before publishing
 
@@ -1568,8 +1571,9 @@ components:
         so that setting is off here. Its published source keeps an `Accept`
         header on SDMX-CSV when it carries `labels=both` or `labels=name`;
         `Accept: application/vnd.sdmx.data+csv;version=2.0.0;labels=both` is
-        verified here. Whatever the route, the SDMX-CSV delimiter is `;` when
-        `Accept-Language` puts `fr`, `de`, `es` or `it` first.
+        verified here. Whatever the route, the SDMX-CSV delimiter is `;` and
+        the decimal separator `,` when `Accept-Language` puts `fr`, `de`, `es`
+        or `it` first.
 
         On `/structure`, `format=xml` falls back to SDMX-JSON the same way
         (2026-11-20; it answered `500` before). SDMX-ML requested through

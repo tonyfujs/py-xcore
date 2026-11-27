@@ -3357,6 +3357,21 @@ controls:
         expect: 200, header row "STRUCTURE,STRUCTURE_ID,…"
         observed: {status: 200, message_matches: "^STRUCTURE,STRUCTURE_ID,"}
         standard: {basis: normative, rule: "comma is SDMX-CSV's default separator", message_matches: "^STRUCTURE,"}
+      # MILLED_RICE holds integers, so the decimal separator needs a dataflow
+      # whose measure has decimals.
+      - name: control — a French Accept-Language writes decimals with a comma
+        path: /data/dataflow/{labor}
+        query: {format: csv, limit: "1"}
+        headers: {Accept-Language: "fr-FR,fr;q=0.9,en;q=0.8"}
+        expect: '200, a measure such as ;12,23906434 — the decimal separator follows the locale with the delimiter (2026-11-27)'
+        observed: {status: 200, message_matches: '";[0-9]+,[0-9]+'}
+        standard: {basis: recommended, rule: "SDMX-CSV follows the user's locale, decimal separator included (SDMX-CSV 2.0.0, example 4)", message_matches: '";[0-9]+[,.][0-9]+'}
+      - name: control — no Accept-Language keeps the decimal point
+        path: /data/dataflow/{labor}
+        query: {format: csv, limit: "1"}
+        expect: '200, a measure such as ,12.23906434'
+        observed: {status: 200, message_matches: '",[0-9]+\.[0-9]+'}
+        standard: {basis: normative, rule: "the default SDMX-CSV form uses a comma separator and a decimal point", message_matches: '",[0-9]+\.[0-9]+'}
   - id: API-HTTP-08
     title: CORS
     requests:

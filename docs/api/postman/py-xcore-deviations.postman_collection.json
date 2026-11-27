@@ -15433,6 +15433,151 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "control — a French Accept-Language writes decimals with a comma",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "fr-FR,fr;q=0.9,en;q=0.8"
+                  }
+                ],
+                "url": "{{base_url}}/data/dataflow/{{labor}}?format=csv&limit=1",
+                "description": "Expected: 200, a measure such as ;12,23906434 — the decimal separator follows the locale with the delimiter (2026-11-27)\n\nSDMX requires (recommended): SDMX-CSV follows the user's locale, decimal separator included (SDMX-CSV 2.0.0, example 4)\n\ncurl: curl -g -i -H 'Accept-Language: fr-FR,fr;q=0.9,en;q=0.8' 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/WB.DEC/DF_WDI_LABOR/1.0?format=csv&limit=1'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] SDMX-CSV follows the user's locale, decimal separator included (SDMX-CSV 2.0.0, example 4)\", () => { api.expect(body()).to.match(new RegExp(\"\\\";[0-9]+[,.][0-9]+\")); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "control — no Accept-Language keeps the decimal point",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/data/dataflow/{{labor}}?format=csv&limit=1",
+                "description": "Expected: 200, a measure such as ,12.23906434\n\nSDMX requires (normative): the default SDMX-CSV form uses a comma separator and a decimal point\n\ncurl: curl -g -i 'https://idpms-qa.worldbank.org/disseminate/sdmx/data/dataflow/WB.DEC/DF_WDI_LABOR/1.0?format=csv&limit=1'"
+              },
+              "protocolProfileBehavior": {
+                "disableUrlEncoding": true
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const api = typeof pm !== 'undefined' ? pm : insomnia;",
+                      "const res = api.response;",
+                      "const hdr = (n) => {",
+                      "  const v = res.headers.get(n);",
+                      "  return v == null ? null : String(v);",
+                      "};",
+                      "const body = () => { try { return res.text() || ''; } catch (e) { return ''; } };",
+                      "const doc = () => { try { return JSON.parse(body()); } catch (e) { return null; } };",
+                      "const isCsv = () => (hdr('Content-Type') || '').toLowerCase().includes('csv');",
+                      "const cell = (c) => (c || '').replace(/,$/, '')",
+                      "  .replace(/^\"|\"$/g, '').replace(/\"\"/g, '\"');",
+                      "const csvRows = () => {",
+                      "  const lines = body().split(/\\r?\\n/).filter((x) => x.length);",
+                      "  const head = (lines[0] || '').split(',');",
+                      "  return lines.slice(1).map((line) => {",
+                      "    const cells = line.match(/(\"([^\"]|\"\")*\"|[^,]*)(,|$)/g) || [];",
+                      "    const row = {};",
+                      "    head.forEach((k, i) => { row[k] = cell(cells[i]); });",
+                      "    return row;",
+                      "  });",
+                      "};",
+                      "const data = () => (doc() || {}).data || {};",
+                      "const sets = () => data().dataSets || [];",
+                      "const setObs = (s) => Object.keys(s.observations || {}).length",
+                      "  + Object.values(s.series || {})",
+                      "    .reduce((n, x) => n + Object.keys(x.observations || {}).length, 0);",
+                      "const obsCount = () => (isCsv()",
+                      "  ? csvRows().length",
+                      "  : sets().reduce((n, s) => n + setObs(s), 0));",
+                      "const ids = (kind) => ((((data().structures || [])[0] || {})[kind] || {})",
+                      "  .observation || []).map((c) => c.id);",
+                      "const inRange = (v, lo, hi) => v >= lo && v <= hi;",
+                      "const at = (o, p) => {",
+                      "  let c = o;",
+                      "  for (const part of p.split('.')) {",
+                      "    const m = part.match(/^([^\\[]*)((\\[\\d+\\])*)$/);",
+                      "    if (m[1]) {",
+                      "      if (c == null || !(m[1] in c)) return undefined;",
+                      "      c = c[m[1]];",
+                      "    }",
+                      "    for (const i of (m[2].match(/\\d+/g) || [])) {",
+                      "      if (!Array.isArray(c)) return undefined;",
+                      "      c = c[Number(i)];",
+                      "    }",
+                      "  }",
+                      "  return c;",
+                      "};",
+                      "api.test(\"[control] the default SDMX-CSV form uses a comma separator and a decimal point\", () => { api.expect(body()).to.match(new RegExp(\"\\\",[0-9]+\\\\.[0-9]+\")); });"
+                    ]
+                  }
+                }
+              ]
             }
           ]
         },
