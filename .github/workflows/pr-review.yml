@@ -50,10 +50,20 @@ jobs:
         # No `model:` is set on purpose — the action's default tracks a current
         # model, so this workflow cannot rot the way a hardcoded dated model id
         # does.
+        #
+        # The action posts nothing by itself: Claude has to post the review with
+        # a tool, and it may only use the tools `claude_args` allows. Without
+        # that list every attempt is denied and the job still ends green, so a
+        # green job with no comment on the pull request means the review did
+        # not post. The prompt asks for a comment even when there is nothing to
+        # raise, so that the two cases can be told apart.
         uses: anthropics/claude-code-action@9d7150bc8a3dae8149739a88019d192b579ad90c # v1.0.193
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
             Review this pull request. Focus on:
 
             1. Correctness — logic errors, unhandled edge cases, off-by-one and
@@ -73,3 +83,18 @@ jobs:
             Do not comment on formatting or lint rules: ruff already enforces
             those and its findings appear separately. Be concise, and only raise
             things that actually matter.
+
+            The PR branch is already checked out in the current working
+            directory.
+
+            Post the review on the pull request. Nobody reads text you only
+            write in your reply.
+            - Use `gh pr comment` for the overall summary, in one comment.
+            - Use `mcp__github_inline_comment__create_inline_comment` (with
+              `confirmed: true`) for a finding tied to specific lines.
+            - If nothing is worth raising, still post one short `gh pr comment`
+              saying so.
+          # Posting and reading the pull request, and nothing else: no general
+          # shell, no file edits, no pushes.
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
