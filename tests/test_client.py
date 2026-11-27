@@ -213,6 +213,17 @@ class TestGetData:
         assert paths.count("/sdmx/structure/dataflow/TN1/MILLED_RICE/1.0") == 1
         assert paths[-1] == "/sdmx/data/dataflow/TN1/MILLED_RICE/1.0/ASIKHM005.TONES.A"
 
+    def test_get_data_sends_a_union_of_whole_keys(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.get_data(
+            "TN1", "MILLED_RICE", "1.0", key="ASIKHM005.TONES.A,ASIKHM016.TONES.A"
+        )
+        assert fake_service.requests[-1].url.raw_path.startswith(
+            b"/sdmx/data/dataflow/TN1/MILLED_RICE/1.0"
+            b"/ASIKHM005.TONES.A,ASIKHM016.TONES.A"
+        )
+
     def test_get_data_encodes_filters_in_the_query(
         self, sdmx_client, fake_service
     ) -> None:

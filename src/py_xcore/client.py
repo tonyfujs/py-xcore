@@ -331,7 +331,9 @@ class SdmxClient:
             agency: Agency id.
             resource_id: Dataflow id.
             version: Version, or ``None`` for the latest.
-            key: Positional key over the non-time dimensions.
+            key: Positional key over the non-time dimensions (``.`` separates
+                dimensions, an empty part is a wildcard). ``,`` separates whole
+                keys, as in :meth:`get_data`.
             filters: Component id to one value, or several (OR).
             start_period: Inclusive lower bound on the time dimension.
             end_period: Inclusive upper bound on the time dimension.

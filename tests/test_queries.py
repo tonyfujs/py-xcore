@@ -104,6 +104,30 @@ class TestCheckKey:
     def test_check_key_accepts_a_trailing_wildcard_part(self, schema) -> None:
         _queries.check_key("ASIKHM005.", schema)
 
+    def test_check_key_accepts_a_union_of_whole_keys(self, schema) -> None:
+        _queries.check_key("ASIKHM005.TONES.A,ASIKHM016.TONES.A", schema)
+
+    def test_check_key_accepts_a_union_of_partial_keys(self, schema) -> None:
+        _queries.check_key("ASIKHM005,ASIKHM016.TONES", schema)
+
+    def test_check_key_rejects_a_union_member_with_too_many_parts(self, schema) -> None:
+        with pytest.raises(
+            ValueError,
+            match=r"'ASIKHM016\.TONES\.A\.2014' in key .* has 4 parts .* whole keys",
+        ):
+            _queries.check_key("ASIKHM005,ASIKHM016.TONES.A.2014", schema)
+
+    @pytest.mark.parametrize("key", [",", "ASIKHM005,", ",ASIKHM005", "ASIKHM005,.."])
+    def test_check_key_rejects_a_union_member_that_is_all_wildcards(
+        self, key, schema
+    ) -> None:
+        with pytest.raises(ValueError, match="selects nothing but wildcards"):
+            _queries.check_key(key, schema)
+
+    def test_check_key_rejects_a_path_separator_in_a_union(self, schema) -> None:
+        with pytest.raises(ValueError, match="cannot appear in a URL path segment"):
+            _queries.check_key("ASIKHM005,ASIKHM016/TONES", schema)
+
 
 class TestCheckFilters:
     def test_check_filters_rejects_unknown_components(self, schema) -> None:

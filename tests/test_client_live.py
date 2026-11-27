@@ -27,6 +27,10 @@ pytestmark = pytest.mark.integration
 
 BIS_BASE_URL = "https://stats.bis.org/api/v2"
 
+#: A QA dataflow with seven non-time dimensions and about three million
+#: observations: never query it without a key and an observation count.
+QA_POPULATION = ("WB.DEC", "DF_WDI_POPULATION", "1.0")
+
 
 @pytest.fixture(scope="module")
 def xcore() -> Iterator[XcoreClient]:
@@ -83,6 +87,15 @@ class TestXcore:
         second_keys = {tuple(row) for row in second.data[key].astype(str).to_numpy()}
         assert len(first_keys) == len(second_keys) == 3
         assert first_keys.isdisjoint(second_keys)
+
+    def test_a_comma_key_is_a_union_of_whole_keys(self, xcore: XcoreClient) -> None:
+        def rows(key: str) -> int:
+            dataset = xcore.get_data(*QA_POPULATION, key=key, last_n_observations=1)
+            return len(dataset.data)
+
+        # One series per row. An OR inside REF_AREA would return fewer rows
+        # than the two keys do apart (verified 2026-11-27: 164 = 115 + 49).
+        assert rows("ABW,AFG..F") == rows("ABW") + rows("AFG..F")
 
     def test_future_cutoff_gives_an_empty_typed_frame(self, xcore: XcoreClient) -> None:
         dataset = xcore.get_data(
