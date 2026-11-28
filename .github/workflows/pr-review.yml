@@ -98,3 +98,19 @@ jobs:
           # shell, no file edits, no pushes.
           claude_args: |
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
+
+      - name: Say why the review failed
+        # The action hides Claude's output, and with it the error: a failed
+        # run prints `is_error: true` and nothing else. Its full record is in
+        # this file, on the failure path too. Print only the final result
+        # message, which carries the error text, not the conversation.
+        if: failure() && steps.diff.outputs.has_python_changes == 'true'
+        env:
+          EXECUTION_FILE: ${{ runner.temp }}/claude-execution-output.json
+        run: |
+          if [ -f "$EXECUTION_FILE" ]; then
+            jq '.[] | select(.type == "result")
+                | {subtype, is_error, result, errors, num_turns}' "$EXECUTION_FILE"
+          else
+            echo "No execution file: the action failed before Claude ran."
+          fi
