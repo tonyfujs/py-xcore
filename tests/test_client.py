@@ -62,6 +62,21 @@ class TestClose:
         assert not http_client.is_closed
         http_client.close()
 
+    def test_close_leaves_a_client_on_an_injected_http_client_usable(
+        self, fake_service: FakeService
+    ) -> None:
+        http_client = fake_service.client()
+        client = SdmxClient(BASE_URL, http_client=http_client)
+        client.close()
+        assert len(client.get_dataflows()) == 1
+        http_client.close()
+
+    def test_close_stops_a_client_that_created_its_own_pool(self) -> None:
+        client = SdmxClient(BASE_URL)
+        client.close()
+        with pytest.raises(RuntimeError, match="has been closed"):
+            client.get_dataflows()
+
 
 class TestGetDataflows:
     def test_get_dataflows_lists_every_agency_by_default(

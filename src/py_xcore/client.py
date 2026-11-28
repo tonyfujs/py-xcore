@@ -147,10 +147,13 @@ class SdmxClient:
         self.close()
 
     def close(self) -> None:
-        """Release the HTTP connection pool this client created.
+        """Release the HTTP connection pool, if this client created it.
 
-        Any request made after this raises ``RuntimeError``. Leaving a ``with``
-        block calls this.
+        A client that created its own pool raises ``RuntimeError`` on any
+        request made after this. A client built on an ``http_client`` the caller
+        passed in leaves it open, because the caller owns it: requests through
+        this client keep working until the caller closes that ``http_client``.
+        Leaving a ``with`` block calls this.
         """
         self._transport.close()
 
