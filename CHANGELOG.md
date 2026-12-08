@@ -8,6 +8,14 @@ underneath it.
 
 <!-- version list -->
 
+## v0.7.0 (2026-12-08)
+
+### Features
+
+- Remove the upper bound on supported python versions
+  ([`60eadee`](https://github.com/tonyfujs/py-xcore/commit/60eadee121a262e0f95503362674930316079a43))
+
+
 ## v0.6.0 (2026-11-27)
 
 ### Bug Fixes
