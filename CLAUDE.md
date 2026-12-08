@@ -15,7 +15,8 @@ top-level package and listed in `src/py_xcore/__init__.py`'s `__all__`.
 
 ## Python Environment
 
-- Python 3.11+
+- Python 3.11 or newer, with no upper bound; CI tests 3.11–3.14. The `docs`
+  group alone needs 3.11.5 or newer — `pyproject.toml` says why.
 - Package manager: **uv** — `uv sync --all-groups` installs everything
 - Dependency groups (PEP 735): `dev`, `docs`, `release`, `security`, `spec`
   — `spec` carries the OpenAPI/SDMX tooling that `docs/api/` and

@@ -28,7 +28,7 @@ xcore QA service and validate against those schemas
 | P-06 | SDMX-CSV reader rejects a header-only file (an empty result) | bug | open | builds the empty dataset from the schema |
 | P-07 | No `Merge` action; CSV `M` maps to `Append` | gap | open | documents it |
 | P-08 | `RestService` percent-encodes path segments and opens a client per request | improvement | open | own transport |
-| P-09 | `pysdmx[data]` cannot install on CPython 3.14 | packaging | **fixed in 1.20.0** | supports 3.11–3.14 |
+| P-09 | `pysdmx[data]` cannot install on CPython 3.14 | packaging | **fixed in 1.20.0** | supports 3.14 |
 | P-10 | `RegistryClient.get_dataflow_details` requires `/schema` | improvement | open | own `get_schema` |
 | P-11 | `get_datasets` hoists dataset-level attributes by taking the first distinct value, without checking uniqueness | bug | open | attaches the schema itself; hoists only constant values |
 | P-12 | SDMX-CSV 2.0 attribute-only rows are returned as observations | gap | open | documents it |
@@ -352,7 +352,7 @@ that does. The pyarrow marker shows 3.14 was intended.
 `pyarrow>=14.0,<26.0`, with no numpy constraint. py_xcore's lock resolves for
 CPython 3.14 with numpy 2.5, and its unit suite passes there.
 
-**Impact on py_xcore:** none any more; the package supports Python 3.11–3.14.
+**Impact on py_xcore:** none any more; the package supports Python 3.11 and newer.
 
 ### P-10 — `RegistryClient.get_dataflow_details` requires `/schema` · improvement
 
