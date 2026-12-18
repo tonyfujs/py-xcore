@@ -260,4 +260,16 @@ drift: ## Run the unit tests against the newest runtime dependencies (needs netw
 release-dry: ## Show the version the next release would produce, changing nothing
 	uv run --group release python -m semantic_release -v --noop version
 
+# requires-python in pyproject.toml stops below the first CPython release the
+# runtime dependencies cannot be installed on (P-21 in
+# docs/upstream/pysdmx-issues.md). This asks whether that is still so: it
+# resolves them, from wheels alone, for that release and for the newest one the
+# range admits, and fails when the bound can move or when the declared range no
+# longer installs. Neither interpreter has to be present, and nothing is
+# installed. upstream-drift.yml runs it weekly, as its own job, so a red unit
+# test there cannot hide it.
+.PHONY: python-next
+python-next: ## Ask whether the next CPython release can be installed on yet (needs network)
+	uv run --no-sync python scripts/report_python_cap.py
+
 check: lint typecheck openapi cov ## Everything CI runs, in one command

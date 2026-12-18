@@ -56,6 +56,15 @@ update is possible (dependabot/dependabot-core#16431). Raise the floor in
 `pyproject.toml` in the same change when the client starts relying on the new
 release, as it does whenever a workaround is retired.
 
+One workaround lives outside `src/` and has its own watch. `requires-python`
+stops below the first CPython release that pysdmx's dependencies cannot be
+installed on (P-21). `make python-next` resolves the runtime dependencies for
+that release, from wheels alone, and `upstream-drift.yml` runs it weekly as a
+second job. It goes red on the day they resolve, and the register entry lists
+what to change then. It also goes red if the newest release the range admits
+stops resolving, which would mean the range promises an installation that
+fails.
+
 ## Retiring a workaround
 
 1. Confirm the upstream fix against the version that ships it (a new pysdmx

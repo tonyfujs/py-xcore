@@ -15,8 +15,11 @@ top-level package and listed in `src/py_xcore/__init__.py`'s `__all__`.
 
 ## Python Environment
 
-- Python 3.11 or newer, with no upper bound; CI tests 3.11–3.14. The `docs`
-  group alone needs 3.11.5 or newer — `pyproject.toml` says why.
+- Python 3.11 to 3.14, which is what CI tests. `requires-python` stops below
+  3.15 because the runtime dependencies cannot be installed there yet (P-21 in
+  `docs/upstream/pysdmx-issues.md`); `make python-next` says when that changes.
+  Do not widen the range without that evidence. The `docs` group alone needs
+  3.11.5 or newer — `pyproject.toml` says why.
 - Package manager: **uv** — `uv sync --all-groups` installs everything
 - Dependency groups (PEP 735): `dev`, `docs`, `release`, `security`, `spec`
   — `spec` carries the OpenAPI/SDMX tooling that `docs/api/` and
@@ -81,6 +84,9 @@ commands, and update the `Makefile` rather than inventing new invocations.
   when `uv.lock` is behind pysdmx (needs network; not part of `check`;
   `upstream-drift.yml` runs it weekly)
 - `make release-dry` — show what the next release would be, changing nothing
+- `make python-next` — ask whether the CPython release `requires-python` stops
+  below can be installed on yet; fails when the bound can move (needs network;
+  not part of `check`; `upstream-drift.yml` runs it weekly)
 
 Single test: `uv run python -m pytest -k test_name -v`
 
@@ -148,7 +154,9 @@ scripts/            — developer CLIs: the probe runner (run_api_probes.py), th
                       Insomnia/Postman builders, and their shared modules
                       (_probe_*.py, _collection_tree.py, _insomnia_export.py,
                       _workflow_manifest.py); report_pysdmx_drift.py, which
-                      `make drift` runs to say when uv.lock is behind pysdmx
+                      `make drift` runs to say when uv.lock is behind pysdmx;
+                      report_python_cap.py, which `make python-next` runs to say
+                      when the `requires-python` bound can move
 docs/roadmap.md     — proposal: from client to analyst-level workflows, gap by gap
 
 docs/openapi/, docs/sdmx-api/, docs/sdmx-json/

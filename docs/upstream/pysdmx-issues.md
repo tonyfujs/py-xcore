@@ -29,6 +29,7 @@ xcore QA service and validate against those schemas
 | P-07 | No `Merge` action; CSV `M` maps to `Append` | gap | open | documents it |
 | P-08 | `RestService` percent-encodes path segments and opens a client per request | improvement | open | own transport |
 | P-09 | `pysdmx[data]` cannot install on CPython 3.14 | packaging | **fixed in 1.20.0** | supports 3.14 |
+| P-21 | `pysdmx[data]` cannot install on CPython 3.15 | packaging | open | stops `requires-python` below 3.15 |
 | P-10 | `RegistryClient.get_dataflow_details` requires `/schema` | improvement | open | own `get_schema` |
 | P-11 | `get_datasets` hoists dataset-level attributes by taking the first distinct value, without checking uniqueness | bug | open | attaches the schema itself; hoists only constant values |
 | P-12 | SDMX-CSV 2.0 attribute-only rows are returned as observations | gap | open | documents it |
@@ -352,7 +353,45 @@ that does. The pyarrow marker shows 3.14 was intended.
 `pyarrow>=14.0,<26.0`, with no numpy constraint. py_xcore's lock resolves for
 CPython 3.14 with numpy 2.5, and its unit suite passes there.
 
-**Impact on py_xcore:** none any more; the package supports Python 3.11 and newer.
+**Impact on py_xcore:** none any more; the package supports Python 3.14. P-21
+is the same limit one CPython release later.
+
+### P-21 — `pysdmx[data]` cannot install on CPython 3.15 · packaging
+
+Checked against 1.23.0 and 1.24.0 (PyPI, 2026-12-11) on 2026-12-18.
+
+**Reproduction** (needs the package index, not a 3.15 interpreter):
+
+```bash
+echo "pysdmx[data]>=1.20" | uv pip compile - --python-version 3.15 --only-binary :all:
+# No solution found: pyarrow>=14.0.0,<=25.0.1 has no usable wheels, and
+# pysdmx[data]>=1.20.0 depends on pyarrow>=14.0,<26.0
+```
+
+Two variations of that command do resolve, and neither is an installation.
+With `pysdmx[data]` and no `>=1.20`, the resolver falls back to
+`pysdmx 1.10.1`, as it did for 3.14 in P-09. With `>=1.20` kept and
+`--only-binary :all:` dropped, it selects `pyarrow 25.0.1`, which an installer
+on 3.15 then has to build from source; that build is the long error a user
+sees. The result is the same for Linux, Windows and macOS
+(`--python-platform`).
+
+**Observed:** the `data` extra is declared as `pyarrow<26.0,>=14.0`. pyarrow
+25.0.1 publishes wheels for CPython 3.10 to 3.14. 26.0.0 (2026-10-09) is the
+first release with `cp315` wheels, and the bound excludes it. pandas 3.1.2 and
+numpy 2.5.5, the rest of the extra, do resolve from wheels for 3.15.
+
+**Expected:** admit `pyarrow>=26` (at least for `python_version >= "3.15"`),
+as 1.20.0 did for numpy and 3.14.
+
+**Impact on py_xcore:** `requires-python` is `>=3.11,<3.15`, so an installer on
+3.15 refuses the package in one line instead of starting that build. Release
+0.7.0 declared `>=3.11` and did not install there. `make python-next` resolves
+the runtime dependencies for 3.15 on Linux, Windows and macOS every week
+(`upstream-drift.yml`) and goes red on the day all three resolve. Then: move the bound in `pyproject.toml` to
+`<3.16`, add 3.15 to the classifiers and to the test matrix in `ci.yml`, run
+`uv lock`, raise the pysdmx floor to the release that lifted the limit, and
+mark this entry fixed.
 
 ### P-10 — `RegistryClient.get_dataflow_details` requires `/schema` · improvement
 
