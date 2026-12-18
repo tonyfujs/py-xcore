@@ -816,6 +816,15 @@ class TestXcoreWrites:
             keyed_xcore_client.submit_structures([partial])
         assert fake_service.requests == []
 
+    def test_a_refused_artefact_is_not_a_query_error(self, keyed_xcore_client) -> None:
+        """A write refused for what it holds stays a plain ``ValueError``."""
+        partial = Codelist(
+            id="WF_CODELIST", agency=SANDBOX, version=DRAFT, name="X", is_partial=True
+        )
+        with pytest.raises(ValueError, match="partial") as info:
+            keyed_xcore_client.submit_structures([partial])
+        assert not isinstance(info.value, PyXcoreError)
+
     @pytest.mark.parametrize(
         "write",
         [

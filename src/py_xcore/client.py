@@ -361,7 +361,8 @@ class SdmxClient:
             is the URN of the dataflow.
 
         Raises:
-            QueryError: If an argument fails validation; nothing was sent.
+            QueryError: If an argument fails validation; the availability
+                request was not sent.
             ServiceError: If the service fails the request or its answer is
                 unusable: an empty body, a message pysdmx cannot read, or one
                 that does not hold exactly one availability constraint.
@@ -452,7 +453,8 @@ class SdmxClient:
 
         Raises:
             QueryError: If an argument fails validation, or a parameter is
-                not legal for ``api_version``; nothing was sent.
+                not legal for ``api_version``; the data request was not
+                sent.
             ServiceError: If the service fails the request or its answer is
                 unusable.
         """
@@ -878,7 +880,7 @@ class XcoreClient(SdmxClient):
             if getattr(artefact, "is_partial", False)
         ]
         if partial:
-            raise QueryError(
+            raise ValueError(
                 f"{', '.join(partial)} is a partial item scheme; xcore has not "
                 "been observed to update one in place, so send the full scheme"
             )

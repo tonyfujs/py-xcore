@@ -1,7 +1,7 @@
 """Every failure a read is expected to end in, under one base class.
 
 :class:`PyXcoreError` is that base. Below it, :class:`QueryError` is a request
-the client refused before sending anything, and :class:`ServiceError` is a
+the client refused instead of sending it, and :class:`ServiceError` is a
 request the service failed, or answered with something unusable.
 
 Each class also subclasses the matching ``pysdmx.errors`` class, and
@@ -38,13 +38,14 @@ class PyXcoreError(Exception):
 
 
 class QueryError(PyXcoreError, Invalid, ValueError):
-    """The client refused a request before sending it.
+    """The client refused a request instead of sending it.
 
     Raised by every check of a request's arguments: a key with too many
     parts, a ``filters`` entry that names no component, a ``limit`` below 1,
     a datetime without a timezone, a parameter the API version or the service
-    does not have. Nothing was sent, so the request can be corrected and
-    tried again.
+    does not have. The refused request was not sent, so it can be corrected
+    and tried again. The client may have read the dataflow's structure first,
+    which is what a key and its filters are checked against.
 
     It subclasses ``ValueError``, which is what these checks raised before,
     and pysdmx's ``Invalid``.
