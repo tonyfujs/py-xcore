@@ -3,7 +3,9 @@
 import json
 import logging
 import re
+from io import BytesIO
 
+import pandas as pd
 import pytest
 from pysdmx.errors import Invalid, PysdmxError
 from pysdmx.io import read_sdmx
@@ -153,7 +155,24 @@ def constant_source_csv() -> bytes:
     return re.sub(rb"Statistics_\d{4}", b"Statistics", example_bytes("data.csv"))
 
 
+#: An SDMX-CSV body whose second row has more fields than its header (P-22).
+RAGGED_CSV = (
+    b"STRUCTURE,STRUCTURE_ID,ACTION,REF_AREA,TIME_PERIOD,OBS_VALUE\n"
+    b"dataflow,TN1:MILLED_RICE(1.0),I,KH,2017,5.5\n"
+    b"dataflow,TN1:MILLED_RICE(1.0),I,KH,2018,5.5,a,b\n"
+)
+
+
 class TestReadDataset:
+    def test_read_dataset_raises_a_pysdmx_error_for_a_ragged_body(self, schema) -> None:
+        with pytest.raises(Invalid, match=r"Cannot parse the SDMX-CSV body: .*line 3"):
+            _decode.read_dataset(RAGGED_CSV, schema=schema)
+
+    def test_p22_pysdmx_lets_the_pandas_error_out(self) -> None:
+        """A canary: when this fails, pysdmx converts the error itself (P-22)."""
+        with pytest.raises(pd.errors.ParserError, match="Expected 6 fields"):
+            read_sdmx(BytesIO(RAGGED_CSV))
+
     def test_read_dataset_returns_a_typed_dataset(self, schema) -> None:
         dataset = _decode.read_dataset(example_bytes("data.csv"), schema=schema)
         assert dataset.data.shape == (97, 6)

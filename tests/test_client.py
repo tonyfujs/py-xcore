@@ -17,6 +17,8 @@ from pysdmx.model import (
 
 from py_xcore.client import SdmxClient, XcoreClient
 from py_xcore.errors import (
+    PyXcoreError,
+    QueryError,
     ServiceConflictError,
     ServiceForbiddenError,
     ServiceInternalError,
@@ -31,6 +33,7 @@ from tests.fixtures.fxtr_client import (
     FakeService,
     availability_constraint,
     availability_message,
+    descendants_message,
     example_bytes,
 )
 from tests.fixtures.fxtr_structures import (
@@ -255,7 +258,7 @@ class TestGetData:
         )
 
     def test_get_data_as_of_needs_api_version_2_2(self, sdmx_client) -> None:
-        with pytest.raises(Invalid, match="as_of is not supported"):
+        with pytest.raises(QueryError, match="as_of is not supported"):
             sdmx_client.get_data(
                 "TN1", "MILLED_RICE", "1.0", as_of=datetime(2026, 11, 1, tzinfo=UTC)
             )
@@ -296,7 +299,7 @@ class TestGetData:
         assert str(dataset.data["OBS_VALUE"].dtype) == "double[pyarrow]"
 
     def test_get_data_offset_needs_api_version_2_2(self, sdmx_client) -> None:
-        with pytest.raises(Invalid, match="offset is not supported"):
+        with pytest.raises(QueryError, match="offset is not supported"):
             sdmx_client.get_data("TN1", "MILLED_RICE", "1.0", limit=5, offset=5)
 
     def test_get_data_rejects_unknown_filter_components(self, sdmx_client) -> None:
@@ -331,6 +334,117 @@ class TestGetData:
             b"/sdmx/data/dataflow/TN1/MILLED_RICE/1.0"
             b"?c%5BREF_AREA%5D=ASIKHM001%231&dimensionAtObservation=AllDimensions"
         )
+
+
+#: One refused ``get_data`` call per check, with a fragment of its message.
+REFUSED_QUERIES = [
+    ({"key": "A.B.C.D"}, "has 4 parts but the dataflow has 3"),
+    ({"filters": {"NOPE": "X"}}, "unknown component id"),
+    ({"filters": {"REF_AREA": "A&limit=1"}}, "would change the request"),
+    ({"limit": 0}, "limit must be >= 1"),
+    ({"limit": 5, "offset": -1}, "offset must be >= 0"),
+    ({"first_n_observations": 0}, "must be >= 1"),
+    ({"updated_after": datetime(2026, 11, 1)}, "timezone"),
+    ({"as_of": datetime(2026, 11, 1, tzinfo=UTC)}, "as_of is not supported"),
+    ({"limit": 5, "offset": 5}, "offset is not supported"),
+]
+
+
+class TestExpectedFailures:
+    """Every failure ``get_data`` is expected to end in is a ``PyXcoreError``."""
+
+    @pytest.mark.parametrize(("arguments", "message"), REFUSED_QUERIES)
+    def test_get_data_refuses_a_bad_query_with_a_query_error(
+        self, sdmx_client, arguments, message
+    ) -> None:
+        with pytest.raises(QueryError, match=message):
+            sdmx_client.get_data("TN1", "MILLED_RICE", "1.0", **arguments)
+
+    @pytest.mark.parametrize(("arguments", "message"), REFUSED_QUERIES)
+    def test_get_data_sends_nothing_for_a_refused_query(
+        self, sdmx_client, fake_service, arguments, message
+    ) -> None:
+        with pytest.raises(QueryError, match=message):
+            sdmx_client.get_data("TN1", "MILLED_RICE", "1.0", **arguments)
+        assert not [url for url in fake_service.urls if "/data/" in url]
+
+    def test_get_data_refuses_a_wildcard_dataflow_with_a_query_error(
+        self, sdmx_client
+    ) -> None:
+        with pytest.raises(QueryError, match="must name one artefact"):
+            sdmx_client.get_data("*", "MILLED_RICE")
+
+    @pytest.mark.parametrize(
+        ("arguments", "message"),
+        [
+            ({"attributes": "none"}, "attributes must be 'all' or 'dsd'"),
+            ({"measures": "none"}, "measures must be 'all'"),
+            ({"offset": 5}, "offset without limit"),
+            ({"filters": {"TIME_PERIOD": "2020"}}, "operator on TIME_PERIOD"),
+        ],
+    )
+    def test_xcore_get_data_refuses_what_the_service_mishandles(
+        self, xcore_client, arguments, message
+    ) -> None:
+        with pytest.raises(QueryError, match=message):
+            xcore_client.get_data("TN1", "MILLED_RICE", "1.0", **arguments)
+
+    def test_xcore_refuses_a_version_token_with_a_query_error(
+        self, xcore_client
+    ) -> None:
+        with pytest.raises(QueryError, match=r"version '\+' is not resolvable"):
+            xcore_client.get_data("TN1", "MILLED_RICE", "+")
+
+    def test_xcore_refuses_updated_after_on_availability_with_a_query_error(
+        self, xcore_client
+    ) -> None:
+        with pytest.raises(QueryError, match="ignores updatedAfter"):
+            xcore_client.get_availability(
+                "TN1",
+                "MILLED_RICE",
+                "1.0",
+                updated_after=datetime(2026, 1, 1, tzinfo=UTC),
+            )
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            b"STRUCTURE,STRUCTURE_ID,ACTION,REF_AREA\ndataflow,X,I,KH\ndataflow,X,I,KH,a,b\n",
+            b"\x00\xff not a message",
+            b"<html><title>blocked</title></html>",
+        ],
+    )
+    def test_get_data_raises_a_service_error_for_a_body_it_cannot_read(
+        self, sdmx_client, fake_service, body
+    ) -> None:
+        fake_service.data_body = body
+        with pytest.raises(ServiceInternalError, match="Unusable response"):
+            sdmx_client.get_data("TN1", "MILLED_RICE", "1.0")
+
+    def test_get_data_reports_the_absolute_url_of_an_unreadable_answer(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.data_body = b"\x00\xff not a message"
+        with pytest.raises(ServiceInternalError, match="Unusable response") as info:
+            sdmx_client.get_data("TN1", "MILLED_RICE", "1.0")
+        assert info.value.url == (
+            f"{BASE_URL}/data/dataflow/TN1/MILLED_RICE/1.0"
+            "?dimensionAtObservation=AllDimensions"
+        )
+
+    def test_get_dataflow_reports_the_absolute_url_of_an_empty_answer(
+        self, sdmx_client, fake_service
+    ) -> None:
+        message = json.loads(descendants_message())
+        message["data"]["dataflows"] = []
+        fake_service.structure_body = json.dumps(message).encode()
+        with pytest.raises(ServiceNotFoundError, match="returned no dataflow") as info:
+            sdmx_client.get_dataflow("TN1", "MILLED_RICE", "1.0")
+        assert info.value.url == f"{BASE_URL}/structure/dataflow/TN1/MILLED_RICE/1.0"
+
+    def test_a_failed_request_is_a_py_xcore_error(self, sdmx_client) -> None:
+        with pytest.raises(PyXcoreError, match="404"):
+            sdmx_client.get_data("TN1", "NOPE", "1.0")
 
 
 class TestGetAvailability:

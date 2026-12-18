@@ -40,6 +40,7 @@ xcore QA service and validate against those schemas
 | P-18 | A DSD read from a message whose concepts carry no URN cannot be written back | bug | open | documents it |
 | P-19 | `MaintainableArtefact` is not exported from `pysdmx.model` | improvement | open | imports it from `pysdmx.model.__base` |
 | P-20 | The SDMX-CSV readers accept only `,` as the field separator and `.` as the decimal separator | gap | open | asks for data in English (`Accept-Language: en`) |
+| P-22 | A malformed SDMX-CSV body raises `pandas.errors.ParserError`, not a pysdmx error | bug | open | converts it to `Invalid`, so it surfaces as `ServiceInternalError` |
 
 ---
 
@@ -787,3 +788,36 @@ request, over whatever the caller's HTTP client sends by default. Without it,
 a client built on an `httpx.Client` with a European `Accept-Language` (or
 behind a proxy that adds one) fails every `get_data` with "Cannot parse input
 as SDMX".
+
+### P-22 — a malformed SDMX-CSV body raises `pandas.errors.ParserError`, not a pysdmx error · bug
+
+**Reproduction** (offline, 1.23.0):
+
+```python
+from io import BytesIO
+
+from pysdmx.io import read_sdmx
+
+body = (
+    b"STRUCTURE,STRUCTURE_ID,ACTION,REF_AREA,TIME_PERIOD,OBS_VALUE\n"
+    b"dataflow,TN1:MILLED_RICE(1.0),I,KH,2017,5.5\n"
+    b"dataflow,TN1:MILLED_RICE(1.0),I,KH,2018,5.5,a,b\n"
+)
+read_sdmx(BytesIO(body))
+# pandas.errors.ParserError: Error tokenizing data. C error: Expected 6
+# fields in line 3, saw 8
+```
+
+**Observed:** the body passes format detection, and `pd.read_csv` then fails
+on the row that has more fields than the header. Nothing between the reader and
+the caller converts the exception, so `read_sdmx` raises an error from outside
+`pysdmx.errors`.
+
+**Expected:** `pysdmx.errors.Invalid`, as for every other input the readers
+cannot parse. A caller that catches `PysdmxError` around `read_sdmx` should not
+also have to know which library does the parsing.
+
+**Impact on py_xcore:** `_decode.read_dataset` catches `ParserError` and raises
+`Invalid` in its place, so a truncated or corrupted data response surfaces as
+`ServiceInternalError` like any other unusable answer. Without it, `get_data`
+raised an exception outside the documented set.

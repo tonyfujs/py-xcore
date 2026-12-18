@@ -4,6 +4,8 @@ import pytest
 from pysdmx import errors as pysdmx_errors
 
 from py_xcore.errors import (
+    PyXcoreError,
+    QueryError,
     ServiceBadRequestError,
     ServiceConflictError,
     ServiceError,
@@ -15,6 +17,30 @@ from py_xcore.errors import (
     ServiceUnauthorizedError,
     ServiceUnavailableError,
 )
+
+
+class TestPyXcoreError:
+    @pytest.mark.parametrize("cls", [QueryError, ServiceError, ServiceInternalError])
+    def test_py_xcore_error_is_the_base_of_every_expected_failure(self, cls) -> None:
+        assert issubclass(cls, PyXcoreError)
+
+    @pytest.mark.parametrize("cls", [ValueError, pysdmx_errors.PysdmxError])
+    def test_py_xcore_error_is_not_a_general_error(self, cls) -> None:
+        assert not issubclass(PyXcoreError, cls)
+
+
+class TestQueryError:
+    @pytest.mark.parametrize("base", [ValueError, pysdmx_errors.Invalid])
+    def test_query_error_is_still_what_the_checks_raised_before(self, base) -> None:
+        assert issubclass(QueryError, base)
+
+    def test_query_error_message_is_the_text_given(self) -> None:
+        assert str(QueryError("limit must be >= 1, got 0")) == (
+            "limit must be >= 1, got 0"
+        )
+
+    def test_query_error_is_not_a_service_error(self) -> None:
+        assert not issubclass(QueryError, ServiceError)
 
 
 class TestServiceError:

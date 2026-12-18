@@ -324,7 +324,12 @@ def read_dataset(body: bytes, *, schema: Schema) -> PandasDataset:
     # WORKAROUND(P-06): pysdmx rejects a header-only SDMX-CSV file.
     if is_empty_data(body):
         return empty_dataset(schema)
-    datasets = read_sdmx(BytesIO(body)).data or []
+    try:
+        datasets = read_sdmx(BytesIO(body)).data or []
+    except pd.errors.ParserError as exc:
+        # WORKAROUND(P-22): pysdmx lets pandas' own error out for an SDMX-CSV
+        # body whose rows do not match its header, instead of raising Invalid.
+        raise Invalid("Cannot parse the SDMX-CSV body", str(exc)) from exc
     if len(datasets) != 1:
         raise Invalid("Expected exactly one dataset", f"Found {len(datasets)}")
     dataset = datasets[0]

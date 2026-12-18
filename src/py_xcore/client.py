@@ -26,6 +26,7 @@ from py_xcore._encode import MaintainableArtefact
 from py_xcore._queries import Filters
 from py_xcore._transport import ApiKeyAuth, Transport, parse_server_message
 from py_xcore.errors import (
+    QueryError,
     ServiceInternalError,
     ServiceNotFoundError,
     ServicePartialSuccessError,
@@ -184,7 +185,7 @@ class SdmxClient:
             The parsed message; use its ``get_*`` methods.
 
         Raises:
-            ValueError: If a vocabulary value is unknown.
+            QueryError: If a vocabulary value is unknown.
             ServiceError: If the service fails the request.
         """
         query = _queries.structure_query(
@@ -225,7 +226,7 @@ class SdmxClient:
             The dataflow.
 
         Raises:
-            ValueError: If ``agency`` or ``resource_id`` is a wildcard.
+            QueryError: If ``agency`` or ``resource_id`` is a wildcard.
             ServiceNotFoundError: If the service has no such dataflow.
             ServiceError: If the service fails the request.
         """
@@ -251,7 +252,7 @@ class SdmxClient:
             The data structure definition.
 
         Raises:
-            ValueError: If ``agency`` or ``resource_id`` is a wildcard.
+            QueryError: If ``agency`` or ``resource_id`` is a wildcard.
             ServiceNotFoundError: If the service has no such DSD.
             ServiceError: If the service fails the request.
         """
@@ -284,7 +285,7 @@ class SdmxClient:
             The codelist.
 
         Raises:
-            ValueError: If ``agency`` or ``resource_id`` is a wildcard.
+            QueryError: If ``agency`` or ``resource_id`` is a wildcard.
             ServiceNotFoundError: If the service has no such codelist.
             ServiceError: If the service fails the request.
         """
@@ -312,7 +313,7 @@ class SdmxClient:
             A schema whose ``context`` is ``"dataflow"``.
 
         Raises:
-            ValueError: If ``agency`` or ``resource_id`` is a wildcard.
+            QueryError: If ``agency`` or ``resource_id`` is a wildcard.
             ServiceError: If the service fails the request or its answer is
                 unusable.
         """
@@ -360,7 +361,7 @@ class SdmxClient:
             is the URN of the dataflow.
 
         Raises:
-            ValueError: If an argument fails validation.
+            QueryError: If an argument fails validation; nothing was sent.
             ServiceError: If the service fails the request or its answer is
                 unusable: an empty body, a message pysdmx cannot read, or one
                 that does not hold exactly one availability constraint.
@@ -450,9 +451,8 @@ class SdmxClient:
             (P-12).
 
         Raises:
-            ValueError: If an argument fails validation.
-            pysdmx.errors.Invalid: If a parameter is not legal for
-                ``api_version``.
+            QueryError: If an argument fails validation, or a parameter is
+                not legal for ``api_version``; nothing was sent.
             ServiceError: If the service fails the request or its answer is
                 unusable.
         """
@@ -700,7 +700,8 @@ class SdmxClient:
             status_code=status, url=url, server_message=server_message
         )
 
-    def _decode(self, url: str, decode: Callable[[], T]) -> T:
+    def _decode(self, query: str, decode: Callable[[], T]) -> T:
+        url = self._transport.url_of(query)
         try:
             return decode()
         except PysdmxError as exc:
@@ -708,7 +709,8 @@ class SdmxClient:
                 f"Unusable response from {url}: {exc}", url=url, status_code=200
             ) from exc
 
-    def _single(self, items: list[T], kind: str, url: str) -> T:
+    def _single(self, items: list[T], kind: str, query: str) -> T:
+        url = self._transport.url_of(query)
         if not items:
             raise ServiceNotFoundError(
                 f"The service returned no {kind} for {url}", url=url, status_code=200
@@ -876,7 +878,7 @@ class XcoreClient(SdmxClient):
             if getattr(artefact, "is_partial", False)
         ]
         if partial:
-            raise ValueError(
+            raise QueryError(
                 f"{', '.join(partial)} is a partial item scheme; xcore has not "
                 "been observed to update one in place, so send the full scheme"
             )
@@ -898,12 +900,12 @@ class XcoreClient(SdmxClient):
             version: The version token, if any.
 
         Raises:
-            ValueError: If the token is one the service cannot resolve.
+            QueryError: If the token is one the service cannot resolve.
         """
         # WORKAROUND(D-04): the SDMX "latest stable" operator resolves to
         # nothing on this service, so `+` must never be sent.
         if version == "+":
-            raise ValueError(
+            raise QueryError(
                 "version '+' is not resolvable by xcore; use None for the "
                 "latest version"
             )
@@ -911,7 +913,7 @@ class XcoreClient(SdmxClient):
         # is not an SDMX 3.0 version token at all, so reject it here with a
         # message that says what to do.
         if version == "all":
-            raise ValueError(
+            raise QueryError(
                 "version 'all' is an SDMX 2.1 idiom, not a version token; use "
                 "None for the latest version"
             )
@@ -930,22 +932,22 @@ class XcoreClient(SdmxClient):
         # WORKAROUND(D-11): any attributes value other than all/dsd strips
         # every attribute with a 200.
         if attributes not in ("all", "dsd"):
-            raise ValueError(
+            raise QueryError(
                 f"attributes must be 'all' or 'dsd' on xcore, got {attributes!r}"
             )
         # WORKAROUND(D-12): any measures value other than all strips the measure
         # and shifts an attribute into its place.
         if measures != "all":
-            raise ValueError(f"measures must be 'all' on xcore, got {measures!r}")
+            raise QueryError(f"measures must be 'all' on xcore, got {measures!r}")
         # WORKAROUND(D-14): offset without limit returns nothing.
         if offset is not None and limit is None:
-            raise ValueError(
+            raise QueryError(
                 "offset without limit returns nothing on xcore; pass limit too"
             )
         # WORKAROUND(D-13): the time dimension needs a range operator, which
         # equality filters cannot express.
         if filters and _queries.TIME_DIMENSION in filters:
-            raise ValueError(
+            raise QueryError(
                 "xcore requires an operator on TIME_PERIOD; "
                 "use start_period/end_period instead of filters"
             )
@@ -954,6 +956,6 @@ class XcoreClient(SdmxClient):
         """Reject the availability parameter xcore validates and then ignores."""
         # WORKAROUND(D-17): updatedAfter is format-checked then ignored.
         if updated_after is not None:
-            raise ValueError(
+            raise QueryError(
                 "xcore ignores updatedAfter on /availability; do not pass it"
             )

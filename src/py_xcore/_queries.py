@@ -23,7 +23,10 @@ from pysdmx.api.qb import (
     StructureReference,
     StructureType,
 )
+from pysdmx.errors import Invalid
 from pysdmx.model import Schema
+
+from py_xcore.errors import QueryError
 
 #: SDMX 3.0 fixes the id of the time dimension.
 TIME_DIMENSION: str = "TIME_PERIOD"
@@ -43,11 +46,11 @@ def check_concrete(agency: str, resource_id: str) -> None:
         resource_id: The artefact id.
 
     Raises:
-        ValueError: If either is empty or contains ``*`` or ``,``.
+        QueryError: If either is empty or contains ``*`` or ``,``.
     """
     for label, value in (("agency", agency), ("resource_id", resource_id)):
         if not value or "*" in value or "," in value:
-            raise ValueError(f"{label} must name one artefact, got {value!r}")
+            raise QueryError(f"{label} must name one artefact, got {value!r}")
 
 
 def check_paging(limit: int | None, offset: int | None) -> None:
@@ -58,12 +61,12 @@ def check_paging(limit: int | None, offset: int | None) -> None:
         offset: Number of observations to skip, if any.
 
     Raises:
-        ValueError: If ``limit < 1`` or ``offset < 0``.
+        QueryError: If ``limit < 1`` or ``offset < 0``.
     """
     if limit is not None and limit < 1:
-        raise ValueError(f"limit must be >= 1, got {limit}")
+        raise QueryError(f"limit must be >= 1, got {limit}")
     if offset is not None and offset < 0:
-        raise ValueError(f"offset must be >= 0, got {offset}")
+        raise QueryError(f"offset must be >= 0, got {offset}")
 
 
 def check_observation_counts(first_n: int | None, last_n: int | None) -> None:
@@ -74,14 +77,14 @@ def check_observation_counts(first_n: int | None, last_n: int | None) -> None:
         last_n: ``lastNObservations``, if any.
 
     Raises:
-        ValueError: If either is below 1.
+        QueryError: If either is below 1.
     """
     for label, value in (
         ("first_n_observations", first_n),
         ("last_n_observations", last_n),
     ):
         if value is not None and value < 1:
-            raise ValueError(f"{label} must be >= 1, got {value}")
+            raise QueryError(f"{label} must be >= 1, got {value}")
 
 
 def check_updated_after(updated_after: datetime | None) -> None:
@@ -91,7 +94,7 @@ def check_updated_after(updated_after: datetime | None) -> None:
         updated_after: The cutoff, if any.
 
     Raises:
-        ValueError: If the datetime is naive.
+        QueryError: If the datetime is naive.
     """
     _check_aware(updated_after, "updated_after")
 
@@ -103,14 +106,14 @@ def check_as_of(as_of: datetime | None) -> None:
         as_of: The instant the data is wanted as of, if any.
 
     Raises:
-        ValueError: If the datetime is naive.
+        QueryError: If the datetime is naive.
     """
     _check_aware(as_of, "as_of")
 
 
 def _check_aware(value: datetime | None, name: str) -> None:
     if value is not None and value.tzinfo is None:
-        raise ValueError(
+        raise QueryError(
             f"{name} must be timezone-aware, e.g. datetime(2024, 1, 1, tzinfo=UTC)"
         )
 
@@ -129,12 +132,12 @@ def check_url_safe(value: str, where: str) -> None:
         where: What the value is, named for the error message.
 
     Raises:
-        ValueError: If the value contains a character that separates one query
+        QueryError: If the value contains a character that separates one query
             parameter from the next.
     """
     unsafe = sorted(UNSAFE_IN_QUERY.intersection(value))
     if unsafe:
-        raise ValueError(
+        raise QueryError(
             f"{where} contains {''.join(unsafe)!r}, which would change the "
             f"request rather than filter it, got {value!r}"
         )
@@ -153,14 +156,14 @@ def check_path_safe(value: str | None, where: str) -> None:
         where: What the value is, named for the error message.
 
     Raises:
-        ValueError: If the value contains a character that cannot appear in a
+        QueryError: If the value contains a character that cannot appear in a
             path segment.
     """
     if value is None:
         return
     unsafe = sorted(UNSAFE_IN_PATH.intersection(value))
     if unsafe:
-        raise ValueError(
+        raise QueryError(
             f"{where} contains {''.join(unsafe)!r}, which cannot appear in a "
             f"URL path segment, got {value!r}"
         )
@@ -191,7 +194,7 @@ def check_key(key: str | None, schema: Schema) -> None:
         schema: The dataflow schema.
 
     Raises:
-        ValueError: If a key has more parts than the dataflow has non-time
+        QueryError: If a key has more parts than the dataflow has non-time
             dimensions, selects nothing but wildcards, or contains a character
             that cannot appear in a path segment.
     """
@@ -210,17 +213,17 @@ def check_key(key: str | None, schema: Schema) -> None:
                     "; ',' separates whole keys, so put several values on one "
                     "dimension with filters"
                 )
-            raise ValueError(
+            raise QueryError(
                 f"{subject} has {len(parts)} parts but the dataflow has "
                 f"{len(allowed)} non-time dimensions ({', '.join(allowed)}); {advice}"
             )
         if not any(parts):
             if is_union:
-                raise ValueError(
+                raise QueryError(
                     f"key {key!r} holds a key that selects nothing but wildcards "
                     f"({member!r}), which would request every series; remove it"
                 )
-            raise ValueError(
+            raise QueryError(
                 f"key {key!r} selects nothing but wildcards; pass key=None to "
                 "request every series"
             )
@@ -236,7 +239,7 @@ def check_filters(filters: Filters | None, schema: Schema) -> None:
         schema: The dataflow schema.
 
     Raises:
-        ValueError: If a key is not a component id, if a value is empty, or if
+        QueryError: If a key is not a component id, if a value is empty, or if
             a value would change the request rather than filter it.
     """
     if not filters:
@@ -244,14 +247,14 @@ def check_filters(filters: Filters | None, schema: Schema) -> None:
     known = {c.id for c in schema.components}
     unknown = sorted(set(filters) - known)
     if unknown:
-        raise ValueError(
+        raise QueryError(
             f"unknown component id(s) {', '.join(unknown)}; "
             f"the dataflow has {', '.join(sorted(known))}"
         )
     for component, value in filters.items():
         supplied = [value] if isinstance(value, str) else list(value)
         if not supplied or not all(supplied):
-            raise ValueError(
+            raise QueryError(
                 f"filters[{component!r}] needs at least one value, got {value!r}"
             )
         for item in supplied:
@@ -266,13 +269,13 @@ def check_component_id(component_id: str | None, schema: Schema) -> None:
         schema: The dataflow schema.
 
     Raises:
-        ValueError: If the id is not a component of the dataflow.
+        QueryError: If the id is not a component of the dataflow.
     """
     if component_id is None:
         return
     known = {c.id for c in schema.components}
     if component_id not in known:
-        raise ValueError(
+        raise QueryError(
             f"unknown component id {component_id!r}; "
             f"the dataflow has {', '.join(sorted(known))}"
         )
@@ -336,7 +339,7 @@ def structure_query(
         The query.
 
     Raises:
-        ValueError: If a vocabulary value is unknown to pysdmx.
+        QueryError: If a vocabulary value is unknown to pysdmx.
     """
     check_path_safe(agency, "agency")
     check_path_safe(resource_id, "resource_id")
@@ -344,15 +347,15 @@ def structure_query(
     try:
         artefact = StructureType(artefact_type)
     except ValueError as exc:
-        raise ValueError(f"unknown artefact type {artefact_type!r}") from exc
+        raise QueryError(f"unknown artefact type {artefact_type!r}") from exc
     try:
         references_value = StructureReference(references)
     except ValueError as exc:
-        raise ValueError(f"unknown references value {references!r}") from exc
+        raise QueryError(f"unknown references value {references!r}") from exc
     try:
         detail_value = StructureDetail(detail)
     except ValueError as exc:
-        raise ValueError(f"unknown detail value {detail!r}") from exc
+        raise QueryError(f"unknown detail value {detail!r}") from exc
     return StructureQuery(
         artefact_type=artefact,
         agency_id=agency,
@@ -387,22 +390,22 @@ def structure_path(
         The path, e.g. ``/structure/codelist/AGENCY/CL_X/1.0.0-draft``.
 
     Raises:
-        ValueError: If the type is unknown or ``*``, or a segment is not one
+        QueryError: If the type is unknown or ``*``, or a segment is not one
             concrete id or version.
     """
     try:
         artefact = StructureType(artefact_type)
     except ValueError as exc:
-        raise ValueError(f"unknown artefact type {artefact_type!r}") from exc
+        raise QueryError(f"unknown artefact type {artefact_type!r}") from exc
     if artefact is StructureType.ALL:
-        raise ValueError("artefact type '*' does not name one resource")
+        raise QueryError("artefact type '*' does not name one resource")
     for label, value in (
         ("agency", agency),
         ("resource_id", resource_id),
         ("version", version),
     ):
         if not CONCRETE_SEGMENT.fullmatch(value):
-            raise ValueError(
+            raise QueryError(
                 f"{label} must name one artefact, with no wildcard, version "
                 f"operator or separator, got {value!r}"
             )
@@ -452,7 +455,7 @@ def data_query(
         The query.
 
     Raises:
-        ValueError: From the generic checks.
+        QueryError: From the generic checks.
     """
     check_path_safe(agency, "agency")
     check_path_safe(resource_id, "resource_id")
@@ -519,7 +522,7 @@ def availability_query(
         The query.
 
     Raises:
-        ValueError: From the generic checks.
+        QueryError: From the generic checks.
     """
     check_path_safe(agency, "agency")
     check_path_safe(resource_id, "resource_id")
@@ -552,6 +555,9 @@ def render(query: Query, api_version: ApiVersion) -> str:
         A string starting with ``/``; defaults are omitted.
 
     Raises:
-        pysdmx.errors.Invalid: If the query uses a parameter the version lacks.
+        QueryError: If the query uses a parameter the version lacks.
     """
-    return query.get_url(api_version, True)
+    try:
+        return query.get_url(api_version, True)
+    except Invalid as exc:
+        raise QueryError(str(exc)) from exc

@@ -98,7 +98,8 @@ src/py_xcore/
 ├── client.py         — SdmxClient (generic) and XcoreClient (xcore profile):
 │                       reads, structure writes, the API key
 ├── submission.py     — SubmissionReceipt, what a structure write returns
-├── errors.py         — ServiceError hierarchy (subclasses pysdmx's errors)
+├── errors.py         — PyXcoreError, the base of QueryError and the ServiceError
+│                       hierarchy (each also subclasses pysdmx's errors)
 ├── _transport.py     — httpx session, retry on reads, one-shot writes,
 │                       query encoding, status mapping, ApiKeyAuth
 ├── _queries.py       — argument checks, pysdmx query objects, write paths

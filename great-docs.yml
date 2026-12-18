@@ -106,8 +106,10 @@ reference:
       contents:
         - SubmissionReceipt
     - title: Errors
-      desc: Raised when the service, or the network, fails a request.
+      desc: Every failure a read is expected to end in. PyXcoreError is the base; QueryError is a request the client refused, ServiceError one the service or the network failed.
       contents:
+        - PyXcoreError
+        - QueryError
         - ServiceError
         - ServiceNotFoundError
         - ServiceBadRequestError
