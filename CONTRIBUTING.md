@@ -10,7 +10,7 @@ Python 3.11 or newer. The docs tools (`make docs`, the `docs` dependency group)
 need 3.11.5 or newer; `pyproject.toml` says why.
 
 ```bash
-git clone https://github.com/WB-DECIS/py-xcore.git
+git clone https://github.com/tonyfujs/py-xcore.git
 cd py-xcore
 make install     # sync all dependency groups + install the git hooks
 make check       # confirm a clean baseline before you change anything
@@ -80,11 +80,11 @@ To run a single test:
 uv run python -m pytest -k test_greet_rejects_blank_name -v
 ```
 
-> **On the repository URLs.** Everything in this tree refers to
-> `WB-DECIS/py-xcore` — the intended home — while the git remote is still a
-> personal fork. The mismatch is deliberate and resolves on transfer. Leave the
-> URLs alone; if the plan changes, update `.copier-answers.yml`'s `github_owner`
-> in the same commit, or the next `copier update` will reintroduce them.
+> **On the repository URLs.** The official home is `tonyfujs/py-xcore`, and
+> every URL in this tree points there. If the repository is ever transferred,
+> change them all in one commit together with `github_owner` in
+> `.copier-answers.yml`, or the next `copier update` will reintroduce the old
+> ones. `RELEASING.md` says what a move must not break.
 
 ## Commit messages
 

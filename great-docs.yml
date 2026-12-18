@@ -18,7 +18,7 @@ dynamic: true
 # ----------------------------------------------------------------------
 # Repository
 # ----------------------------------------------------------------------
-repo: "https://github.com/WB-DECIS/py-xcore"
+repo: "https://github.com/tonyfujs/py-xcore"
 github_style: widget
 
 source:
