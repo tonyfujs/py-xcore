@@ -107,6 +107,12 @@ feat!: rename greet() to salute()
 | `!` suffix or `BREAKING CHANGE:` footer | minor while on 0.x, major after 1.0 |
 | `docs:` `test:` `chore:` `ci:` `build:` `refactor:` `style:` | none |
 
+What counts as breaking is written down: `user_guide/04-public-interface.qmd`
+lists the names, arguments and result fields users may rely on. A change that
+can break code using that page takes the `!` or the footer, and the footer says
+what to do instead. `tests/test_public_interface.py` holds a copy of the
+interface and fails until you update both.
+
 Only `feat`, `fix` and `perf` appear in the changelog — the rest are filtered out
 so it stays useful to users.
 

@@ -64,6 +64,11 @@ set while the package is pre-1.0. When you are ready to ship 1.0.0, set
 `major_on_zero = true` in `pyproject.toml` (and optionally drop
 `allow_zero_version`).
 
+What counts as breaking is not a judgement call:
+`user_guide/04-public-interface.qmd` lists the public interface, and a change
+that can break code using it is breaking. `tests/test_public_interface.py`
+fails when the code stops matching that list.
+
 Dependabot's dependency bumps land as `build:`/`chore:`/`ci:` and deliberately
 release nothing — when a security fix must reach users, see *Releasing a
 dependency fix* in `SECURITY.md`.
@@ -128,6 +133,21 @@ fault. To evaluate a feature branch, point a throwaway local `main` at it:
 ```bash
 git checkout -B main-dryrun-check && uv run --group release python -m semantic_release -v --noop version
 ```
+
+## Towards 1.0.0
+
+On 0.x the version cannot tell a user whether an upgrade breaks them: a
+feature and a breaking change both raise the minor number, so they have to
+read the changelog. 1.0.0 fixes that. Ship it when all of these hold:
+
+- The public interface page has gone two minor releases with no breaking
+  change.
+- Nothing planned would break it. Dataset writes, which the service does not
+  support yet, will add methods; an addition does not count.
+- A project that builds on the package has run against the candidate release.
+
+Then set `major_on_zero = true` in `pyproject.toml` and merge a commit marked
+as breaking, whose footer says that 1.0.0 declares the interface stable.
 
 ## Before the first release
 
