@@ -41,7 +41,8 @@ class QueryError(PyXcoreError, Invalid, ValueError):
     """The client refused a request instead of sending it.
 
     Raised by every check of a request's arguments: a key with too many
-    parts, a ``filters`` entry that names no component, a ``limit`` below 1,
+    parts, a code its component does not have (:class:`UnknownCodeError`), a
+    ``filters`` entry that names no component, a ``limit`` below 1,
     a datetime without a timezone, a parameter the API version or the service
     does not have. The refused request was not sent, so it can be corrected
     and tried again. The client may have read the dataflow's structure first,
@@ -50,6 +51,27 @@ class QueryError(PyXcoreError, Invalid, ValueError):
     It subclasses ``ValueError``, which is what these checks raised before,
     and pysdmx's ``Invalid``.
     """
+
+
+class UnknownCodeError(QueryError):
+    """A key or a filter names a code its component does not have.
+
+    The dataflow's structure lists the codes each coded component accepts. A
+    value outside that list can match nothing, so the request is refused
+    instead of coming back empty: an empty result then always means that the
+    query was valid and there is no data for it.
+
+    Attributes:
+        component: The id of the component the codes were given for, e.g.
+            ``REF_AREA``.
+        codes: The values that are not codes of that component, in the order
+            they were given.
+    """
+
+    def __init__(self, message: str, *, component: str, codes: tuple[str, ...]) -> None:
+        super().__init__(message)
+        self.component = component
+        self.codes = codes
 
 
 class ServiceError(PyXcoreError, PysdmxError):

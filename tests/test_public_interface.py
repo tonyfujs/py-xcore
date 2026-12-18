@@ -22,7 +22,13 @@ import re
 import pytest
 
 import py_xcore
-from py_xcore import SdmxClient, ServiceError, SubmissionReceipt, XcoreClient
+from py_xcore import (
+    SdmxClient,
+    ServiceError,
+    SubmissionReceipt,
+    UnknownCodeError,
+    XcoreClient,
+)
 from tests.fixtures.fxtr_openapi import REPO_ROOT
 
 PAGE = REPO_ROOT / "user_guide" / "04-public-interface.qmd"
@@ -57,6 +63,7 @@ NAMES = [
     "ServiceUnavailableError",
     "StructureMessage",
     "SubmissionReceipt",
+    "UnknownCodeError",
     "XcoreClient",
     "__version__",
 ]
@@ -74,6 +81,9 @@ SIGNATURES = {
     "XcoreClient": (
         "(base_url: str, *, api_version: ApiVersion = ApiVersion.V2_2_2, "
         f"{CONSTRUCTOR_TAIL}, api_key: str | None = None) -> None"
+    ),
+    "UnknownCodeError": (
+        "(message: str, *, component: str, codes: tuple[str, ...]) -> None"
     ),
     "ServiceError": (
         "(message: str, *, url: str, status_code: int | None = None, "
@@ -126,7 +136,8 @@ SIGNATURES = {
         "-> SubmissionReceipt"
     ),
 }
-METHODS = sorted(set(SIGNATURES) - {"SdmxClient", "XcoreClient", "ServiceError"})
+CONSTRUCTED = [SdmxClient, XcoreClient, ServiceError, UnknownCodeError]
+METHODS = sorted(set(SIGNATURES) - {cls.__name__ for cls in CONSTRUCTED})
 
 CLIENT_ATTRIBUTES = ["api_version", "data_format", "validate"]
 
@@ -138,10 +149,13 @@ RECEIPT_FIELDS = {
 
 SERVICE_ERROR_ATTRIBUTES = ["status_code", "url", "server_message"]
 
+UNKNOWN_CODE_ERROR_ATTRIBUTES = ["component", "codes"]
+
 #: The classes each error is declared with. What they inherit in turn follows.
 ERROR_BASES = {
     "PyXcoreError": ["Exception"],
     "QueryError": ["PyXcoreError", "Invalid", "ValueError"],
+    "UnknownCodeError": ["QueryError"],
     "ServiceError": ["PyXcoreError", "PysdmxError"],
     "ServiceNotFoundError": ["ServiceError", "NotFound"],
     "ServiceBadRequestError": ["ServiceError", "Invalid"],
@@ -276,7 +290,7 @@ class TestRecordedInterface:
     def test_method_signature_is_the_recorded_one(self, cls, method):
         assert describe(getattr(cls, method)) == SIGNATURES[method], CHANGED
 
-    @pytest.mark.parametrize("cls", [SdmxClient, XcoreClient, ServiceError])
+    @pytest.mark.parametrize("cls", CONSTRUCTED)
     def test_constructor_signature_is_the_recorded_one(self, cls):
         assert describe(cls.__init__) == SIGNATURES[cls.__name__], CHANGED
 
@@ -297,6 +311,11 @@ class TestRecordedInterface:
     @pytest.mark.parametrize("attribute", SERVICE_ERROR_ATTRIBUTES)
     def test_service_error_keeps_its_recorded_attributes(self, attribute):
         error = ServiceError("failed", url="https://example.org/sdmx")
+        assert hasattr(error, attribute), CHANGED
+
+    @pytest.mark.parametrize("attribute", UNKNOWN_CODE_ERROR_ATTRIBUTES)
+    def test_unknown_code_error_keeps_its_recorded_attributes(self, attribute):
+        error = UnknownCodeError("unknown", component="REF_AREA", codes=("XXX",))
         assert hasattr(error, attribute), CHANGED
 
     def test_recorded_errors_are_the_exported_ones(self):
@@ -323,6 +342,7 @@ class TestPage:
             *CLIENT_ATTRIBUTES,
             *RECEIPT_FIELDS,
             *SERVICE_ERROR_ATTRIBUTES,
+            *UNKNOWN_CODE_ERROR_ATTRIBUTES,
         ],
     )
     def test_page_names_everything_recorded(self, name):

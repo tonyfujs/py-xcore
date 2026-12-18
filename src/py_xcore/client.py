@@ -9,7 +9,14 @@ from types import TracebackType
 from typing import Literal, Self, TypeVar
 
 import httpx
-from pysdmx.api.qb import ApiVersion, DataFormat, StructureFormat, StructureQuery
+from pysdmx.api.qb import (
+    ApiVersion,
+    AvailabilityQuery,
+    DataFormat,
+    DataQuery,
+    StructureFormat,
+    StructureQuery,
+)
 from pysdmx.errors import PysdmxError, Unauthorized
 from pysdmx.io.pd import PandasDataset
 from pysdmx.model import (
@@ -30,6 +37,7 @@ from py_xcore.errors import (
     ServiceInternalError,
     ServiceNotFoundError,
     ServicePartialSuccessError,
+    UnknownCodeError,
 )
 from py_xcore.submission import SubmissionReceipt
 
@@ -54,6 +62,7 @@ NAME_LANGUAGE: str = "en"
 LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
 
 T = TypeVar("T")
+Q = TypeVar("Q", DataQuery, AvailabilityQuery)
 
 
 def _check_api_key(api_key: str, base_url: str) -> None:
@@ -90,9 +99,10 @@ class SdmxClient:
     ``PandasDataset`` typed by the dataflow's schema, availability as a pysdmx
     ``AvailabilityConstraint``. Data and availability queries
     resolve the dataflow's schema first (one cached structure request), which is
-    what validates keys and filters and settles the version sent. Data requests
-    always carry ``Accept-Language: en``, because a service may format SDMX-CSV
-    for the caller's locale and pysdmx reads only the English form (P-20).
+    what validates keys, filters and their codes and settles the version sent.
+    Data requests always carry ``Accept-Language: en``, because a service may
+    format SDMX-CSV for the caller's locale and pysdmx reads only the English
+    form (P-20).
 
     Args:
         base_url: The service root, e.g. ``https://stats.bis.org/api/v2``.
@@ -361,27 +371,33 @@ class SdmxClient:
             is the URN of the dataflow.
 
         Raises:
+            UnknownCodeError: If ``key`` or ``filters`` holds a value that is
+                not a code of its component; the availability request was
+                not sent.
             QueryError: If an argument fails validation; the availability
                 request was not sent.
             ServiceError: If the service fails the request or its answer is
                 unusable: an empty body, a message pysdmx cannot read, or one
                 that does not hold exactly one availability constraint.
         """
-        resolved = self._resolve(agency, resource_id, version)
-        self._check_availability_arguments(updated_after=updated_after)
-        query = _queries.availability_query(
-            resolved.schema,
-            agency=agency,
-            resource_id=resource_id,
-            version=resolved.dataflow.version,
-            key=key,
-            filters=filters,
-            start_period=start_period,
-            end_period=end_period,
-            updated_after=updated_after,
-            component_id=component_id,
-            mode=mode,
-        )
+
+        def build(resolved: _ResolvedDataflow) -> AvailabilityQuery:
+            self._check_availability_arguments(updated_after=updated_after)
+            return _queries.availability_query(
+                resolved.schema,
+                agency=agency,
+                resource_id=resource_id,
+                version=resolved.dataflow.version,
+                key=key,
+                filters=filters,
+                start_period=start_period,
+                end_period=end_period,
+                updated_after=updated_after,
+                component_id=component_id,
+                mode=mode,
+            )
+
+        _, query = self._build_query(agency, resource_id, version, build)
         url = _queries.render(query, self.api_version)
         raw = self._transport.get(url, accept=STRUCTURE_ACCEPT)
         body = self._prepare_availability_message(raw)
@@ -425,7 +441,9 @@ class SdmxClient:
                 keys, so ``"A,B.X"`` is key ``A`` OR key ``B.X``; put several
                 values on one dimension with ``filters``.
             filters: Component id to one value, or several (OR); values are
-                sent verbatim.
+                sent verbatim. A value for a coded component must be one of
+                its codes, unless it starts with an SDMX operator such as
+                ``ne:`` or ``sw:``.
             start_period: Inclusive lower bound on the time dimension.
             end_period: Inclusive upper bound on the time dimension.
             updated_after: Timezone-aware cutoff; only later changes are
@@ -441,7 +459,9 @@ class SdmxClient:
 
         Returns:
             One dataset; ``.data`` is the DataFrame, ``.structure`` the dataflow
-            schema. Every dataset-level attribute has a key in ``.attributes``. One
+            schema. An empty ``.data`` means the query was valid and matched
+            no observation: a code that does not exist raises instead. Every
+            dataset-level attribute has a key in ``.attributes``. One
             whose value is constant holds that value and its column is dropped; one
             whose value varies holds ``None`` and keeps its column, and is logged
             (D-53). A ``None`` does not by itself say whether the column is
@@ -452,39 +472,44 @@ class SdmxClient:
             (P-12).
 
         Raises:
+            UnknownCodeError: If ``key`` or ``filters`` holds a value that is
+                not a code of its component; the data request was not sent.
             QueryError: If an argument fails validation, or a parameter is
                 not legal for ``api_version``; the data request was not
                 sent.
             ServiceError: If the service fails the request or its answer is
                 unusable.
         """
-        resolved = self._resolve(agency, resource_id, version)
-        self._check_data_arguments(
-            resolved.schema,
-            filters=filters,
-            attributes=attributes,
-            measures=measures,
-            limit=limit,
-            offset=offset,
-        )
-        query = _queries.data_query(
-            resolved.schema,
-            agency=agency,
-            resource_id=resource_id,
-            version=resolved.dataflow.version,
-            key=key,
-            filters=filters,
-            start_period=start_period,
-            end_period=end_period,
-            updated_after=updated_after,
-            as_of=as_of,
-            first_n_observations=first_n_observations,
-            last_n_observations=last_n_observations,
-            attributes=attributes,
-            measures=measures,
-            limit=limit,
-            offset=offset,
-        )
+
+        def build(resolved: _ResolvedDataflow) -> DataQuery:
+            self._check_data_arguments(
+                resolved.schema,
+                filters=filters,
+                attributes=attributes,
+                measures=measures,
+                limit=limit,
+                offset=offset,
+            )
+            return _queries.data_query(
+                resolved.schema,
+                agency=agency,
+                resource_id=resource_id,
+                version=resolved.dataflow.version,
+                key=key,
+                filters=filters,
+                start_period=start_period,
+                end_period=end_period,
+                updated_after=updated_after,
+                as_of=as_of,
+                first_n_observations=first_n_observations,
+                last_n_observations=last_n_observations,
+                attributes=attributes,
+                measures=measures,
+                limit=limit,
+                offset=offset,
+            )
+
+        resolved, query = self._build_query(agency, resource_id, version, build)
         url = _queries.render(query, self.api_version)
         # WORKAROUND(P-20): a service may write SDMX-CSV in the caller's
         # locale (`;` fields and `,` decimals under a French or German
@@ -674,6 +699,33 @@ class SdmxClient:
         self._cache[cache_key] = resolved
         self._cache[(agency, resource_id, dataflow.version)] = resolved
         return resolved
+
+    def _build_query(
+        self,
+        agency: str,
+        resource_id: str,
+        version: str | None,
+        build: Callable[[_ResolvedDataflow], Q],
+    ) -> tuple[_ResolvedDataflow, Q]:
+        """Resolve the dataflow and build a query checked against its schema.
+
+        A code list can grow while a client is open. When a code is refused
+        on the strength of a cached schema, the schema is read again, once,
+        and the query rebuilt, so only a code the service does not have now
+        is refused.
+        """
+        was_cached = (agency, resource_id, version) in self._cache
+        resolved = self._resolve(agency, resource_id, version)
+        try:
+            return resolved, build(resolved)
+        except UnknownCodeError:
+            if not was_cached:
+                raise
+        self._cache = {
+            key: value for key, value in self._cache.items() if value is not resolved
+        }
+        resolved = self._resolve(agency, resource_id, version)
+        return resolved, build(resolved)
 
     def _write(self, method: str, path: str, body: bytes | None) -> SubmissionReceipt:
         auth = self._write_auth()

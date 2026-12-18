@@ -110,6 +110,7 @@ reference:
       contents:
         - PyXcoreError
         - QueryError
+        - UnknownCodeError
         - ServiceError
         - ServiceNotFoundError
         - ServiceBadRequestError

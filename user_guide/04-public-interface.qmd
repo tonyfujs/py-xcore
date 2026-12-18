@@ -119,7 +119,7 @@ There is no method that writes data.
 
 | Field | What it holds |
 |---|---|
-| `.data` | A pandas `DataFrame`: one row per observation, one column per component of the dataflow. Column names are the component ids. |
+| `.data` | A pandas `DataFrame`: one row per observation, one column per component of the dataflow. Column names are the component ids. An empty frame means the query was valid and matched no observation; a code that does not exist raises `UnknownCodeError` instead. |
 | `.structure` | The dataflow's `Schema`, the same object `get_schema` returns. |
 | `.attributes` | A `dict` with one key per dataset-level attribute. |
 
@@ -155,6 +155,7 @@ and which one is raised when, are listed in the
 |---|---|
 | `PyXcoreError` | The base. Catching it catches every class below. |
 | `QueryError` | The client refused the request. Also a `ValueError`. |
+| `UnknownCodeError` | A `QueryError`: a key or a filter holds a value that is not a code of its component. Has `.component` (`str`, the component id) and `.codes` (`tuple` of `str`, the values at fault). |
 | `ServiceError` | The service or the network failed the request. Has `.status_code` (`int` or `None`), `.url` (`str`) and `.server_message` (`str` or `None`). |
 | `ServiceNotFoundError`, `ServiceBadRequestError`, `ServicePartialSuccessError`, `ServiceNotImplementedError`, `ServiceInternalError`, `ServiceUnavailableError` | Each stays a `ServiceError`. |
 | `ServiceUnauthorizedError`, `ServiceForbiddenError`, `ServiceConflictError` | Each stays a `ServiceBadRequestError`. |

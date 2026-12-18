@@ -25,6 +25,7 @@ from py_xcore.errors import (
     ServiceNotFoundError,
     ServicePartialSuccessError,
     ServiceUnauthorizedError,
+    UnknownCodeError,
 )
 from py_xcore.submission import SubmissionReceipt
 from tests.fixtures.fxtr_client import (
@@ -328,17 +329,28 @@ class TestGetData:
         self, sdmx_client, fake_service
     ) -> None:
         sdmx_client.get_data(
-            "TN1", "MILLED_RICE", "1.0", filters={"REF_AREA": "ASIKHM001#1"}
+            "TN1", "MILLED_RICE", "1.0", filters={"SOURCE": "survey#1"}
         )
         assert fake_service.requests[-1].url.raw_path == (
             b"/sdmx/data/dataflow/TN1/MILLED_RICE/1.0"
-            b"?c%5BREF_AREA%5D=ASIKHM001%231&dimensionAtObservation=AllDimensions"
+            b"?c%5BSOURCE%5D=survey%231&dimensionAtObservation=AllDimensions"
         )
+
+
+def structure_with_area(code: str) -> bytes:
+    """The captured structure message, with one more code in the area list."""
+    message = json.loads(descendants_message())
+    for codelist in message["data"]["codelists"]:
+        if codelist["id"] == "CL_PROVINCES":
+            codelist["codes"].append({"id": code, "name": code, "names": {"en": code}})
+    return json.dumps(message).encode()
 
 
 #: One refused ``get_data`` call per check, with a fragment of its message.
 REFUSED_QUERIES = [
     ({"key": "A.B.C.D"}, "has 4 parts but the dataflow has 3"),
+    ({"key": "XXX.TONES.A"}, "REF_AREA: 'XXX' is not a code"),
+    ({"filters": {"FREQ": "M"}}, "FREQ: 'M' is not a code"),
     ({"filters": {"NOPE": "X"}}, "unknown component id"),
     ({"filters": {"REF_AREA": "A&limit=1"}}, "would change the request"),
     ({"limit": 0}, "limit must be >= 1"),
@@ -445,6 +457,69 @@ class TestExpectedFailures:
     def test_a_failed_request_is_a_py_xcore_error(self, sdmx_client) -> None:
         with pytest.raises(PyXcoreError, match="404"):
             sdmx_client.get_data("TN1", "NOPE", "1.0")
+
+
+class TestUnknownCodes:
+    """A code that does not exist is refused; a valid query with no data is not."""
+
+    def test_get_data_names_the_dimension_and_the_code(self, sdmx_client) -> None:
+        with pytest.raises(UnknownCodeError, match="REF_AREA: 'XXX'") as info:
+            sdmx_client.get_data("TN1", "MILLED_RICE", "1.0", key="XXX.TONES.A")
+        assert (info.value.component, info.value.codes) == ("REF_AREA", ("XXX",))
+
+    def test_get_data_returns_an_empty_frame_for_a_valid_query_with_no_data(
+        self, sdmx_client, fake_service
+    ) -> None:
+        fake_service.data_body = fake_service.data_body.split(b"\n", 1)[0] + b"\n"
+        dataset = sdmx_client.get_data(
+            "TN1", "MILLED_RICE", "1.0", key="ASIKHM005.TONES.A", start_period="1900"
+        )
+        assert dataset.data.empty
+
+    def test_xcore_client_refuses_an_unknown_code(self, xcore_client) -> None:
+        with pytest.raises(UnknownCodeError, match="REF_AREA: 'XXX'"):
+            xcore_client.get_data("TN1", "MILLED_RICE", "1.0", key="XXX.TONES.A")
+
+    def test_get_availability_refuses_an_unknown_code(
+        self, sdmx_client, fake_service
+    ) -> None:
+        with pytest.raises(UnknownCodeError, match="FREQ: 'M'"):
+            sdmx_client.get_availability(
+                "TN1", "MILLED_RICE", "1.0", filters={"FREQ": "M"}
+            )
+        assert not [url for url in fake_service.urls if "/availability/" in url]
+
+    def test_an_unknown_code_does_not_reread_a_schema_just_read(
+        self, sdmx_client, fake_service
+    ) -> None:
+        with pytest.raises(UnknownCodeError, match="REF_AREA"):
+            sdmx_client.get_data("TN1", "MILLED_RICE", "1.0", key="XXX.TONES.A")
+        assert len(fake_service.urls) == 1
+
+    def test_an_unknown_code_rereads_a_cached_schema_once(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        with pytest.raises(UnknownCodeError, match="REF_AREA"):
+            sdmx_client.get_data("TN1", "MILLED_RICE", "1.0", key="XXX.TONES.A")
+        assert len([url for url in fake_service.urls if "/structure/" in url]) == 2
+
+    def test_a_code_added_since_the_schema_was_cached_is_accepted(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        fake_service.structure_body = structure_with_area("ASIKHM999")
+        sdmx_client.get_data("TN1", "MILLED_RICE", "1.0", key="ASIKHM999.TONES.A")
+        assert "/data/" in fake_service.urls[-1]
+
+    def test_the_reread_schema_replaces_the_cached_one(
+        self, sdmx_client, fake_service
+    ) -> None:
+        sdmx_client.get_schema("TN1", "MILLED_RICE", "1.0")
+        fake_service.structure_body = structure_with_area("ASIKHM999")
+        sdmx_client.get_data("TN1", "MILLED_RICE", "1.0", key="ASIKHM999.TONES.A")
+        sdmx_client.get_data("TN1", "MILLED_RICE", "1.0", key="ASIKHM999.TONES.A")
+        assert len([url for url in fake_service.urls if "/structure/" in url]) == 2
 
 
 class TestGetAvailability:

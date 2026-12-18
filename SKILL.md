@@ -37,6 +37,10 @@ dimensions only; time is filtered with `start_period` / `end_period`;
 `updated_after` and `as_of` must be timezone-aware; `limit >= 1`, `offset >= 0`.
 `as_of` returns the data as it stood at that instant (SDMX-REST 2.2 or later;
 on xcore an instant before the first publication is `ServiceNotFoundError`).
+A key part or a filter value that is not a code of its component raises
+`UnknownCodeError` (a `QueryError`; `.component` and `.codes` say which), so
+an empty `.data` always means a valid query with no data. Filter values that
+start with an SDMX operator (`ne:`, `sw:`, ...) are not checked.
 Validation
 failures are `QueryError`, a `ValueError` (the refused request was not sent,
 though the dataflow's structure may have been read; a write refused for

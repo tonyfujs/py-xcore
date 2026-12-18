@@ -7,7 +7,7 @@ import pytest
 from pysdmx.api.qb import ApiVersion
 
 from py_xcore import _queries
-from py_xcore.errors import QueryError
+from py_xcore.errors import QueryError, UnknownCodeError
 
 FLOW: dict[str, Any] = {
     "agency": "TN1",
@@ -169,6 +169,88 @@ class TestCheckFilters:
 
     def test_check_filters_accepts_a_value_containing_a_hash(self, schema) -> None:
         _queries.check_filters({"REF_AREA": "A#1"}, schema)
+
+
+class TestCodesByComponent:
+    def test_codes_by_component_lists_the_codes_of_a_coded_dimension(
+        self, schema
+    ) -> None:
+        assert _queries.codes_by_component(schema)["FREQ"] == frozenset({"A"})
+
+    def test_codes_by_component_leaves_out_uncoded_components(self, schema) -> None:
+        assert set(_queries.codes_by_component(schema)) == {
+            "REF_AREA",
+            "UNIT_MEASURE",
+            "FREQ",
+        }
+
+
+class TestCheckCodes:
+    def test_check_codes_accepts_a_key_of_known_codes(self, schema) -> None:
+        _queries.check_codes("ASIKHM005.TONES.A", None, schema)
+
+    def test_check_codes_accepts_nothing_to_check(self, schema) -> None:
+        _queries.check_codes(None, None, schema)
+
+    @pytest.mark.parametrize("key", ["ASIKHM005..A", "ASIKHM005.*.A", "ASIKHM005"])
+    def test_check_codes_treats_an_empty_or_star_part_as_a_wildcard(
+        self, schema, key
+    ) -> None:
+        _queries.check_codes(key, None, schema)
+
+    def test_check_codes_rejects_an_unknown_code_in_a_key(self, schema) -> None:
+        with pytest.raises(UnknownCodeError, match=r"REF_AREA: 'XXX' is not a code"):
+            _queries.check_codes("XXX.TONES.A", None, schema)
+
+    def test_check_codes_names_the_dimension_by_position(self, schema) -> None:
+        with pytest.raises(UnknownCodeError, match="FREQ: 'M'") as info:
+            _queries.check_codes("ASIKHM005.TONES.M", None, schema)
+        assert info.value.component == "FREQ"
+
+    def test_check_codes_checks_every_key_of_a_union(self, schema) -> None:
+        with pytest.raises(UnknownCodeError, match="REF_AREA: 'XXX'") as info:
+            _queries.check_codes("ASIKHM005.TONES.A,XXX.TONES.A", None, schema)
+        assert info.value.codes == ("XXX",)
+
+    def test_check_codes_reports_every_unknown_code_of_the_component(
+        self, schema
+    ) -> None:
+        with pytest.raises(UnknownCodeError, match="are not codes") as info:
+            _queries.check_codes("XXX.TONES.A,YYY.TONES.A,XXX..", None, schema)
+        assert info.value.codes == ("XXX", "YYY")
+
+    def test_check_codes_suggests_a_near_code(self, schema) -> None:
+        with pytest.raises(UnknownCodeError, match=r"did you mean .*'ASIKHM005'"):
+            _queries.check_codes("ASIKHM05", None, schema)
+
+    def test_check_codes_makes_no_suggestion_when_nothing_is_near(self, schema) -> None:
+        with pytest.raises(UnknownCodeError, match="REF_AREA") as info:
+            _queries.check_codes("XXX", None, schema)
+        assert "did you mean" not in str(info.value)
+
+    def test_check_codes_says_how_many_codes_the_component_has(self, schema) -> None:
+        with pytest.raises(UnknownCodeError, match="It has 26 codes"):
+            _queries.check_codes("XXX", None, schema)
+
+    def test_check_codes_rejects_an_unknown_code_in_a_filter(self, schema) -> None:
+        with pytest.raises(
+            UnknownCodeError, match=r"REF_AREA: 'KENN' .* \(filters\['REF_AREA'\]\)"
+        ):
+            _queries.check_codes(None, {"REF_AREA": "KENN"}, schema)
+
+    def test_check_codes_rejects_an_unknown_code_in_a_filter_list(self, schema) -> None:
+        with pytest.raises(UnknownCodeError, match="REF_AREA") as info:
+            _queries.check_codes(None, {"REF_AREA": ["ASIKHM001", "NOPE"]}, schema)
+        assert info.value.codes == ("NOPE",)
+
+    @pytest.mark.parametrize("value", ["ne:ASIKHM001", "sw:ASI", "co:KHM", "eq:XXX"])
+    def test_check_codes_leaves_a_value_with_an_operator_alone(
+        self, schema, value
+    ) -> None:
+        _queries.check_codes(None, {"REF_AREA": value}, schema)
+
+    def test_check_codes_leaves_an_uncoded_component_alone(self, schema) -> None:
+        _queries.check_codes(None, {"SOURCE": "anything"}, schema)
 
 
 class TestCheckComponentId:
