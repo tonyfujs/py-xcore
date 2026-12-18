@@ -5,9 +5,9 @@ from typing import Any
 
 import pytest
 from pysdmx.api.qb import ApiVersion
-from pysdmx.errors import Invalid
 
 from py_xcore import _queries
+from py_xcore.errors import QueryError
 
 FLOW: dict[str, Any] = {
     "agency": "TN1",
@@ -370,7 +370,7 @@ class TestDataQuery:
         )
 
     def test_data_query_as_of_needs_api_version_2_2(self, schema) -> None:
-        with pytest.raises(Invalid, match="as_of is not supported"):
+        with pytest.raises(QueryError, match="as_of is not supported"):
             data_url(schema, ApiVersion.V2_0_0, as_of=datetime(2026, 11, 1, tzinfo=UTC))
 
     def test_data_query_rejects_a_naive_as_of(self, schema) -> None:
@@ -378,7 +378,7 @@ class TestDataQuery:
             data_url(schema, as_of=datetime(2026, 11, 1))
 
     def test_data_query_offset_needs_api_version_2_2(self, schema) -> None:
-        with pytest.raises(Invalid, match="offset is not supported"):
+        with pytest.raises(QueryError, match="offset is not supported"):
             data_url(schema, ApiVersion.V2_0_0, limit=5, offset=5)
 
     def test_data_query_runs_the_generic_checks(self, schema) -> None:

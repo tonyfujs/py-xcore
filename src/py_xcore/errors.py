@@ -1,7 +1,12 @@
-"""Exceptions raised when an SDMX service fails a request.
+"""Every failure a read is expected to end in, under one base class.
 
-Every class subclasses both :class:`ServiceError` and the matching
-``pysdmx.errors`` class, so callers may catch either hierarchy.
+:class:`PyXcoreError` is that base. Below it, :class:`QueryError` is a request
+the client refused instead of sending it, and :class:`ServiceError` is a
+request the service failed, or answered with something unusable.
+
+Each class also subclasses the matching ``pysdmx.errors`` class, and
+:class:`QueryError` subclasses ``ValueError``, so code that caught those keeps
+working.
 """
 
 from __future__ import annotations
@@ -17,7 +22,37 @@ from pysdmx.errors import (
 from pysdmx.errors import NotImplemented as PysdmxNotImplemented
 
 
-class ServiceError(PysdmxError):
+class PyXcoreError(Exception):
+    """Base class of every failure a call is expected to end in.
+
+    Catching it catches a refused query (:class:`QueryError`) and a failed or
+    unusable answer (:class:`ServiceError`), and nothing else: a ``TypeError``
+    or any other exception is a bug, in the caller or in this package, and is
+    left to surface.
+
+    Two things are deliberately outside it. Building a client with arguments
+    it cannot accept raises a plain ``ValueError``, and so does a structure
+    write refused for what the artefacts hold. Calling a client after
+    ``close()`` raises ``RuntimeError``.
+    """
+
+
+class QueryError(PyXcoreError, Invalid, ValueError):
+    """The client refused a request instead of sending it.
+
+    Raised by every check of a request's arguments: a key with too many
+    parts, a ``filters`` entry that names no component, a ``limit`` below 1,
+    a datetime without a timezone, a parameter the API version or the service
+    does not have. The refused request was not sent, so it can be corrected
+    and tried again. The client may have read the dataflow's structure first,
+    which is what a key and its filters are checked against.
+
+    It subclasses ``ValueError``, which is what these checks raised before,
+    and pysdmx's ``Invalid``.
+    """
+
+
+class ServiceError(PyXcoreError, PysdmxError):
     """An HTTP-level failure reported by, or while reaching, an SDMX service.
 
     Attributes:

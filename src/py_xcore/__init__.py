@@ -19,6 +19,8 @@ from pysdmx.model.message import StructureMessage
 
 from py_xcore.client import SdmxClient, XcoreClient
 from py_xcore.errors import (
+    PyXcoreError,
+    QueryError,
     ServiceBadRequestError,
     ServiceConflictError,
     ServiceError,
@@ -45,6 +47,8 @@ __all__ = [
     "DataStructureDefinition",
     "Dataflow",
     "PandasDataset",
+    "PyXcoreError",
+    "QueryError",
     "Schema",
     "SdmxClient",
     "ServiceBadRequestError",

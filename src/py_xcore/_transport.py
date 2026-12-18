@@ -268,6 +268,18 @@ class Transport:
         if self._owns_client:
             self._client.close()
 
+    def url_of(self, query: str) -> str:
+        """The absolute URL a read of ``query`` requests.
+
+        Args:
+            query: Path and query string, e.g. ``/structure/dataflow/TN1``.
+
+        Returns:
+            ``base_url`` followed by the encoded query, as :meth:`get` sends it
+            and as every :class:`ServiceError` reports it.
+        """
+        return f"{self.base_url}{encode_query(query)}"
+
     def get(
         self,
         query: str,
@@ -291,7 +303,7 @@ class Transport:
             ServiceError: A subclass matching the failure.
         """
         self._check_open()
-        url = f"{self.base_url}{encode_query(query)}"
+        url = self.url_of(query)
         headers: dict[str, str] = {}
         if accept:
             headers["Accept"] = accept

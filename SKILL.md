@@ -38,13 +38,16 @@ dimensions only; time is filtered with `start_period` / `end_period`;
 `as_of` returns the data as it stood at that instant (SDMX-REST 2.2 or later;
 on xcore an instant before the first publication is `ServiceNotFoundError`).
 Validation
-failures are `ValueError` (for a write: nothing was sent); service failures are
+failures are `QueryError`, a `ValueError` (the refused request was not sent,
+though the dataflow's structure may have been read; a write refused for
+its artefacts is a plain `ValueError`); service failures are
 `ServiceError` subclasses (`ServiceNotFoundError`, `ServiceBadRequestError` and
 its `ServiceUnauthorizedError` / `ServiceForbiddenError` / `ServiceConflictError`
 for 401 / 403 / 409, `ServicePartialSuccessError` for a 207,
 `ServiceNotImplementedError`, `ServiceInternalError`, `ServiceUnavailableError`)
 carrying `status_code`, `url` and `server_message`, and also subclassing
-`pysdmx.errors`.
+`pysdmx.errors`. Both branches are `PyXcoreError`: catch that for every expected
+failure of a read.
 
 Writes: each is sent once, never retried or redirected. A DSD component coded by
 a codelist must set `local_enum_ref` (pysdmx ignores `local_codes` on write,
