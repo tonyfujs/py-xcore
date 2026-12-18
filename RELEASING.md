@@ -20,6 +20,8 @@ Merge to `main`. That is the release.
 5. Creates the GitHub Release.
 6. Builds the sdist and wheel **from that tag** with `uv build`, checks the
    metadata, verifies the wheel is importable, and attaches both to the Release.
+7. Writes `constraints.txt` from that tag's `uv.lock` and attaches it too (see
+   *The tested dependency versions* below).
 
 If there are no `feat:`, `fix:` or `perf:` commits since the last tag, the run
 succeeds and does nothing. That is the expected outcome of a docs-only merge.
@@ -65,6 +67,40 @@ set while the package is pre-1.0. When you are ready to ship 1.0.0, set
 Dependabot's dependency bumps land as `build:`/`chore:`/`ci:` and deliberately
 release nothing — when a security fix must reach users, see *Releasing a
 dependency fix* in `SECURITY.md`.
+
+## The tested dependency versions
+
+`pyproject.toml` declares the runtime dependencies as ranges, so a plain
+install takes the newest pandas, pyarrow and pysdmx those ranges allow, which
+are not necessarily the versions the release was tested with. Those are the
+ones in `uv.lock`, and every release publishes them as `constraints.txt`: the
+runtime dependencies only, pinned exactly, with their environment markers, in
+the format `pip install -c` and `uv pip install -c` read.
+
+The file always has that name, so its address follows from the tag:
+
+```
+https://github.com/tonyfujs/py-xcore/releases/download/vX.Y.Z/constraints.txt
+```
+
+A wrapper that pins one release installs that release's tested set with:
+
+```bash
+uv pip install "https://github.com/tonyfujs/py-xcore/archive/refs/tags/vX.Y.Z.zip" -c "https://github.com/tonyfujs/py-xcore/releases/download/vX.Y.Z/constraints.txt"
+```
+
+`make constraints` is the command that writes it, and `make constraints-check`
+proves that the wheel installed with it gets exactly the versions
+`uv sync --locked` installs. CI runs that check in its build job on every pull
+request, so a file that does not do its job fails before a release, not at one.
+The first release to carry the file is the one after `v0.7.0`. An older tag has
+no such target: on a checkout of it, run the `uv export` line of the
+`constraints` recipe in today's `Makefile`.
+
+The file pins what was tested. It is not a promise that nothing newer works:
+the weekly `upstream-drift.yml` run tests the newest release of every runtime
+dependency, and an upper bound goes into `pyproject.toml` only when that run
+shows a break (see `docs/upstream/README.md`).
 
 ## Dry runs
 

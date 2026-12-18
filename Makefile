@@ -17,7 +17,7 @@
         api-manifest-files api-sri api-sri-check api-docs insomnia postman api-probe \
         api-probe-writes api-probe-cleanup latency-render latency-manifest \
         latency-manifest-check \
-        audit drift release-dry check
+        audit constraints constraints-check drift release-dry check
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -199,12 +199,46 @@ audit: ## Audit locked dependencies for known vulnerabilities
 		--no-hashes --output-file requirements-audit.txt
 	uv run --group security python -m pip_audit --requirement requirements-audit.txt --strict
 
-# CI installs with --locked, so the suite only ever meets the pysdmx the lock
-# names, while `pysdmx>=...` in pyproject.toml lets a newer one reach whoever
-# installs the package. This runs the unit tests against the newest release
-# instead, so the canaries in tests/ report an upstream change (a fixed defect, a
-# new one) before a user does. The upgrade lands in the environment only: uv.lock
-# is untouched, and the next `uv sync` or `uv run` restores the locked pysdmx.
+# constraints.txt is what a wrapper passes to `pip install -c` or `uv pip
+# install -c` to get the dependency versions a release was tested with: the
+# runtime dependencies only, at the versions uv.lock names, with their
+# environment markers. It is generated, never committed. release.yml writes it
+# from the release tag and attaches it to the GitHub Release, always under this
+# one name, so its address follows from the tag (RELEASING.md).
+# --no-default-groups keeps the dev tools out and --no-emit-project the package
+# itself. --no-hashes because one hashed line switches pip to hash-checking
+# mode, which then refuses the package being installed, as it carries no hash.
+constraints: ## Write constraints.txt, the locked runtime dependencies, for `pip install -c`
+	uv export --locked --format requirements-txt --no-default-groups \
+		--no-emit-project --no-hashes --output-file constraints.txt
+
+# Proves what the file promises: the wheel installed with it gets exactly the
+# runtime versions that `uv sync --locked` installs. Both environments are
+# throwaway ones under .constraints-check/ (gitignored), so the project's own
+# .venv is left alone; --clear makes a second run start clean. Needs the
+# network, or a warm uv cache. The build job in ci.yml runs this target.
+constraints-check: constraints ## Check that installing with constraints.txt gives the locked versions
+	uv build --wheel --clear --out-dir .constraints-check/dist
+	UV_PROJECT_ENVIRONMENT=.constraints-check/locked \
+		uv sync --locked --no-default-groups --no-install-project
+	uv venv --clear .constraints-check/constrained
+	uv pip install --python .constraints-check/constrained \
+		--constraint constraints.txt .constraints-check/dist/*.whl
+	uv pip freeze --python .constraints-check/locked > .constraints-check/locked.txt
+	uv pip freeze --python .constraints-check/constrained \
+		| grep -v '^py-xcore' > .constraints-check/constrained.txt
+	diff .constraints-check/locked.txt .constraints-check/constrained.txt
+
+# CI installs with --locked, so the suite only ever meets the versions the lock
+# names, while the ranges in pyproject.toml (`pysdmx[data,json]>=...`,
+# `httpx>=...`) let newer ones reach whoever installs the package. This runs the
+# unit tests against the newest release of every runtime dependency those ranges
+# allow, which is what a plain `pip install` of the package gets today: pysdmx,
+# and pandas, pyarrow, numpy, msgspec and httpx with it. So the canaries in
+# tests/ report an upstream change (a fixed defect, a new one) before a user
+# does, and a release that breaks the client shows up here as the evidence for
+# an upper bound. The upgrade lands in the environment only: uv.lock is
+# untouched, and the next `uv sync` or `uv run` restores the locked versions.
 # upstream-drift.yml runs this same target weekly.
 #
 # report_pysdmx_drift.py says whether uv.lock is behind the release under test,
@@ -212,9 +246,14 @@ audit: ## Audit locked dependencies for known vulnerabilities
 # Dependabot never opens for pysdmx: it reads a dependency declared with extras
 # as having no current version (dependabot/dependabot-core#16431). The report
 # runs before the tests, so a red run still says which release it was red on.
-drift: ## Run the unit tests against the newest pysdmx release (needs network)
+#
+# The upgrade installs the project itself, not a re-typed copy of its
+# dependencies, so it resolves the ranges pyproject.toml declares: an upper
+# bound added there is honoured here, and a new direct dependency is covered
+# without touching this recipe.
+drift: ## Run the unit tests against the newest runtime dependencies (needs network)
 	uv sync --locked --group spec
-	uv pip install --upgrade "pysdmx[data,json]"
+	uv pip install --upgrade --editable .
 	uv run --no-sync python scripts/report_pysdmx_drift.py
 	uv run --no-sync python -m pytest -m "not integration"
 

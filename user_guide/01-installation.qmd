@@ -31,6 +31,22 @@ Check that it worked:
 python -c "import py_xcore; print(py_xcore.__version__)"
 ```
 
+## Install the tested dependency versions
+
+The command above takes the newest pandas, pyarrow and pysdmx that the package
+allows. To get exactly the versions a release was tested with, install that
+release with its `constraints.txt`, which is attached to every GitHub Release
+after `v0.7.0`:
+
+```bash
+uv pip install "https://github.com/tonyfujs/py-xcore/archive/refs/tags/vX.Y.Z.zip" -c "https://github.com/tonyfujs/py-xcore/releases/download/vX.Y.Z/constraints.txt"
+```
+
+Replace `vX.Y.Z` with the release tag in both addresses. `pip install` takes
+the same two arguments. This is the install to use from another package that
+pins one py-xcore release, so that two machines set up on different days get
+the same libraries.
+
 ## Set up a development environment
 
 Clone the repository and let [uv](https://docs.astral.sh/uv/) build the
