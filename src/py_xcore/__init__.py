@@ -31,6 +31,7 @@ from py_xcore.errors import (
     ServicePartialSuccessError,
     ServiceUnauthorizedError,
     ServiceUnavailableError,
+    UnknownCodeError,
 )
 from py_xcore.submission import SubmissionReceipt
 
@@ -63,6 +64,7 @@ __all__ = [
     "ServiceUnavailableError",
     "StructureMessage",
     "SubmissionReceipt",
+    "UnknownCodeError",
     "XcoreClient",
     "__version__",
 ]

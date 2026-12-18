@@ -211,7 +211,8 @@ them to learn the columns, not to estimate anything.
 
 ### Typos
 
-The client checks dimension ids against the schema before anything is sent:
+The client checks dimension ids and codes against the schema before the data
+request is sent:
 
 ```{python}
 #| eval: false
@@ -220,10 +221,30 @@ client.get_data(*FLOW, filters={"REF_AERA": "KEN"})
 ```
 
 This matters on xcore, which ignores a filter on an unknown dimension and answers
-`200` (deviation D-13): this query would have returned all 3 million rows. Codes are not
-checked. `{"REF_AREA": "KENN"}` returns an empty frame with the right columns,
-never an exception, so check codes against the schema or `get_availability()`
-when a slice comes back empty.
+`200` (deviation D-13): this query would have returned all 3 million rows.
+
+A code the dimension does not have is refused the same way, in a key or in a
+filter:
+
+```{python}
+#| eval: false
+from py_xcore import UnknownCodeError
+
+try:
+    client.get_data(*FLOW, filters={"REF_AREA": "KENN"})
+except UnknownCodeError as err:
+    print(err.component, err.codes)  # REF_AREA ('KENN',)
+    print(err)  # REF_AREA: 'KENN' is not a code of this component ...; did you mean 'KEN'?
+```
+
+So an empty frame has one meaning: the query was valid and there is no data
+for it. Test it with `dataset.data.empty`, and use `get_availability()` to see
+which codes and years do hold data.
+
+Two kinds of value are not checked, because they are not codes: a value for a
+component that has no code list, and a filter value that starts with an SDMX
+operator, such as `{"REF_AREA": "sw:K"}` or `{"SEX": "ne:_T"}`. Codes joined
+by a comma in one string, `{"REF_AREA": "KEN,UGA"}`, are checked one by one.
 
 ## Work with the frame
 
@@ -298,6 +319,7 @@ branches, and this is the complete list:
 | Class | Raised when | Also a |
 |---|---|---|
 | `QueryError` | the client refused the request instead of sending it: a key with too many parts, an unknown component in `filters`, a bad `limit` or `offset`, a datetime without a timezone, a parameter the API version or the service does not have | `ValueError`, `pysdmx.errors.Invalid` |
+| `UnknownCodeError` | a key or a filter holds a value that is not a code of its component; `.component` and `.codes` say which | `QueryError` |
 | `ServiceNotFoundError` | the service answered `404`, or `200` with nothing in it | `ServiceError`, `pysdmx.errors.NotFound` |
 | `ServiceBadRequestError` | the service refused the request (`400`, `406`, other 4xx) | `ServiceError`, `pysdmx.errors.Invalid` |
 | `ServiceUnauthorizedError` | `401` | `ServiceBadRequestError`, `pysdmx.errors.Unauthorized` |

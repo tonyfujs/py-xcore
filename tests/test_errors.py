@@ -16,6 +16,7 @@ from py_xcore.errors import (
     ServicePartialSuccessError,
     ServiceUnauthorizedError,
     ServiceUnavailableError,
+    UnknownCodeError,
 )
 
 
@@ -41,6 +42,23 @@ class TestQueryError:
 
     def test_query_error_is_not_a_service_error(self) -> None:
         assert not issubclass(QueryError, ServiceError)
+
+
+class TestUnknownCodeError:
+    def test_unknown_code_error_is_a_query_error(self) -> None:
+        assert issubclass(UnknownCodeError, QueryError)
+
+    def test_unknown_code_error_names_the_component(self) -> None:
+        error = UnknownCodeError("no", component="REF_AREA", codes=("XXX",))
+        assert error.component == "REF_AREA"
+
+    def test_unknown_code_error_keeps_the_codes_at_fault(self) -> None:
+        error = UnknownCodeError("no", component="REF_AREA", codes=("XXX", "YYY"))
+        assert error.codes == ("XXX", "YYY")
+
+    def test_unknown_code_error_message_is_the_text_given(self) -> None:
+        error = UnknownCodeError("REF_AREA: no", component="REF_AREA", codes=("X",))
+        assert str(error) == "REF_AREA: no"
 
 
 class TestServiceError:

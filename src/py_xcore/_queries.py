@@ -6,6 +6,7 @@ rules live in the client subclasses.
 
 from __future__ import annotations
 
+import difflib
 import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime
@@ -24,15 +25,36 @@ from pysdmx.api.qb import (
     StructureType,
 )
 from pysdmx.errors import Invalid
-from pysdmx.model import Schema
+from pysdmx.model import Codelist, Schema
 
-from py_xcore.errors import QueryError
+from py_xcore.errors import QueryError, UnknownCodeError
 
 #: SDMX 3.0 fixes the id of the time dimension.
 TIME_DIMENSION: str = "TIME_PERIOD"
 
 #: Packaging requested for every data query: one row per observation.
 OBSERVATION_DIMENSION: str = "AllDimensions"
+
+#: What a ``c[...]`` filter value may start with to say how it is compared. A
+#: value that carries one is a pattern or a bound, not a code.
+FILTER_OPERATORS: tuple[str, ...] = (
+    "eq:",
+    "ne:",
+    "lt:",
+    "le:",
+    "gt:",
+    "ge:",
+    "co:",
+    "nc:",
+    "sw:",
+    "ew:",
+)
+
+#: Key parts that stand for every value of their dimension.
+KEY_WILDCARDS: frozenset[str] = frozenset({"", "*"})
+
+#: How many near matches an unknown code is answered with.
+MAX_SUGGESTIONS: int = 3
 
 Filters = Mapping[str, str | Sequence[str]]
 Query = DataQuery | StructureQuery | AvailabilityQuery
@@ -261,6 +283,92 @@ def check_filters(filters: Filters | None, schema: Schema) -> None:
             check_url_safe(item, f"filters[{component!r}]")
 
 
+def codes_by_component(schema: Schema) -> dict[str, frozenset[str]]:
+    """The codes each coded component of a dataflow accepts.
+
+    Args:
+        schema: The dataflow schema.
+
+    Returns:
+        Component id to code ids, for every component enumerated by a code
+        list. A component with no enumeration, or with one of another kind, is
+        left out: its values cannot be checked.
+    """
+    codes: dict[str, frozenset[str]] = {}
+    for component in schema.components:
+        enumeration = component.enumeration
+        if isinstance(enumeration, Codelist):
+            codes[component.id] = frozenset(code.id for code in enumeration.codes)
+    return codes
+
+
+def _unknown_code_error(
+    component: str, unknown: list[str], known: frozenset[str], where: str
+) -> UnknownCodeError:
+    quoted = ", ".join(repr(code) for code in unknown)
+    noun = "is not a code" if len(unknown) == 1 else "are not codes"
+    message = f"{component}: {quoted} {noun} of this component ({where})"
+    near = difflib.get_close_matches(unknown[0], sorted(known), n=MAX_SUGGESTIONS)
+    if near:
+        message += f"; did you mean {', '.join(repr(code) for code in near)}?"
+    message += f" It has {len(known)} codes; get_schema() lists them"
+    return UnknownCodeError(message, component=component, codes=tuple(unknown))
+
+
+def check_codes(key: str | None, filters: Filters | None, schema: Schema) -> None:
+    """Reject a code that its component's code list does not hold.
+
+    Call it after :func:`check_key` and :func:`check_filters`, which settle
+    that the key has no more parts than the dataflow has dimensions and that
+    every filter names a component. A key part that is empty or ``*`` is a
+    wildcard. A filter value is sent verbatim, where ``,`` joins alternatives,
+    so each alternative is checked on its own. One that starts with an
+    operator (``ne:``, ``sw:``, ...) is a pattern or a bound and is not
+    checked, and neither is a value for a component that has no code list.
+
+    Args:
+        key: One dot-separated key, or several joined by ``,``, if any.
+        filters: Component id to value(s), if any.
+        schema: The dataflow schema.
+
+    Raises:
+        UnknownCodeError: If a key part or a filter value is not a code of its
+            component. It names the first component at fault and every
+            unknown value given for it.
+    """
+    codes = codes_by_component(schema)
+    if key is not None:
+        dimensions = non_time_dimensions(schema)
+        given: dict[str, list[str]] = {}
+        for member in key.split(","):
+            for dimension, part in zip(dimensions, member.split("."), strict=False):
+                if part not in KEY_WILDCARDS:
+                    given.setdefault(dimension, []).append(part)
+        for dimension, parts in given.items():
+            _check_component_codes(dimension, parts, codes, f"key {key!r}")
+    for component, value in (filters or {}).items():
+        supplied = [value] if isinstance(value, str) else list(value)
+        # A value is sent verbatim, and there a ``,`` joins alternatives.
+        operands = [operand for item in supplied for operand in item.split(",")]
+        plain = [
+            operand
+            for operand in operands
+            if operand and not operand.startswith(FILTER_OPERATORS)
+        ]
+        _check_component_codes(component, plain, codes, f"filters[{component!r}]")
+
+
+def _check_component_codes(
+    component: str, values: list[str], codes: dict[str, frozenset[str]], where: str
+) -> None:
+    known = codes.get(component)
+    if known is None:
+        return
+    unknown = list(dict.fromkeys(value for value in values if value not in known))
+    if unknown:
+        raise _unknown_code_error(component, unknown, known, where)
+
+
 def check_component_id(component_id: str | None, schema: Schema) -> None:
     """Reject a component id the dataflow does not have.
 
@@ -462,6 +570,7 @@ def data_query(
     check_path_safe(version, "version")
     check_key(key, schema)
     check_filters(filters, schema)
+    check_codes(key, filters, schema)
     check_paging(limit, offset)
     check_observation_counts(first_n_observations, last_n_observations)
     check_updated_after(updated_after)
@@ -529,6 +638,7 @@ def availability_query(
     check_path_safe(version, "version")
     check_key(key, schema)
     check_filters(filters, schema)
+    check_codes(key, filters, schema)
     check_component_id(component_id, schema)
     check_updated_after(updated_after)
     return AvailabilityQuery(
