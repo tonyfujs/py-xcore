@@ -244,11 +244,23 @@ jobs:
       # being released, that installing with it gives the locked versions.
       - name: Write the constraints file
         run: make constraints
+      # A file attached to a published release is never replaced (RELEASING.md),
+      # so this uploads only what the release does not hold yet, and never with
+      # --clobber. A re-run of this job after a partial upload then completes
+      # the release instead of rewriting it.
       - name: Attach distributions and constraints.txt to the GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.release.outputs.tag }}
-        run: gh release upload "$TAG" dist/* constraints.txt --clobber
+        run: |
+          attached="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          for file in dist/* constraints.txt; do
+            if grep -qxF "$(basename "$file")" <<<"$attached"; then
+              echo "$(basename "$file") is already attached to $TAG; left as it is"
+            else
+              gh release upload "$TAG" "$file"
+            fi
+          done
       - name: Store distributions for the publish job
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
