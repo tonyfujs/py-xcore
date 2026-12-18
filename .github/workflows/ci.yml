@@ -142,6 +142,14 @@ jobs:
         run: |
           uv run --isolated --no-project --with dist/*.whl \
             python -c "import py_xcore; print(py_xcore.__version__)"
+      # release.yml attaches constraints.txt to every release, so that a wrapper
+      # can install the dependency versions the release was tested with. This
+      # proves the file does that before a release depends on it: the wheel
+      # installed with it must get exactly the versions uv.lock names. Here
+      # rather than in release.yml because a release cannot be un-tagged; the
+      # tree a release tags is one this job has already passed.
+      - name: Verify constraints.txt reproduces the locked runtime versions
+        run: make constraints-check
 
   pr-title:
     name: PR title is a Conventional Commit
