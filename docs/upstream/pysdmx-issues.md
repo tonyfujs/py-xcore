@@ -368,10 +368,13 @@ echo "pysdmx[data]>=1.20" | uv pip compile - --python-version 3.15 --only-binary
 # pysdmx[data]>=1.20.0 depends on pyarrow>=14.0,<26.0
 ```
 
-Without the floor the same command resolves, to `pysdmx 1.10.1`, as it did for
-3.14 in P-09. Without `--only-binary` it resolves to `pyarrow 25.0.1`, which an
-installer on 3.15 then has to build from source; that build is the long error a
-user sees.
+Two variations of that command do resolve, and neither is an installation.
+With `pysdmx[data]` and no `>=1.20`, the resolver falls back to
+`pysdmx 1.10.1`, as it did for 3.14 in P-09. With `>=1.20` kept and
+`--only-binary :all:` dropped, it selects `pyarrow 25.0.1`, which an installer
+on 3.15 then has to build from source; that build is the long error a user
+sees. The result is the same for Linux, Windows and macOS
+(`--python-platform`).
 
 **Observed:** the `data` extra is declared as `pyarrow<26.0,>=14.0`. pyarrow
 25.0.1 publishes wheels for CPython 3.10 to 3.14. 26.0.0 (2026-10-09) is the
@@ -384,8 +387,8 @@ as 1.20.0 did for numpy and 3.14.
 **Impact on py_xcore:** `requires-python` is `>=3.11,<3.15`, so an installer on
 3.15 refuses the package in one line instead of starting that build. Release
 0.7.0 declared `>=3.11` and did not install there. `make python-next` resolves
-the runtime dependencies for 3.15 every week (`upstream-drift.yml`) and goes
-red on the day they resolve. Then: move the bound in `pyproject.toml` to
+the runtime dependencies for 3.15 on Linux, Windows and macOS every week
+(`upstream-drift.yml`) and goes red on the day all three resolve. Then: move the bound in `pyproject.toml` to
 `<3.16`, add 3.15 to the classifiers and to the test matrix in `ci.yml`, run
 `uv lock`, raise the pysdmx floor to the release that lifted the limit, and
 mark this entry fixed.

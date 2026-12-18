@@ -5,7 +5,10 @@ the runtime dependencies cannot be installed on (P-21 in
 ``docs/upstream/pysdmx-issues.md``). Nothing announces the day that stops being
 true, so ``make python-next`` asks. It resolves the declared runtime
 dependencies, from wheels alone, for two releases: the newest one the range
-admits and the first one it excludes. Neither interpreter has to be installed.
+admits and the first one it excludes. It does so for Linux, Windows and macOS,
+because the package declares itself OS-independent and a release counts as
+installable only when all three resolve. Neither interpreter has to be
+installed, and the platform the check runs on does not matter.
 
 The first resolution is the control: it has to succeed, or the range itself
 promises an installation that fails, or the package index was out of reach.
@@ -34,6 +37,10 @@ PYPROJECT: Final[Path] = Path(__file__).resolve().parent.parent / "pyproject.tom
 #: The register entry that says why the bound exists and how to lift it.
 REGISTER_ENTRY: Final[str] = "P-21 in docs/upstream/pysdmx-issues.md"
 
+#: The platforms a release has to resolve on, as uv's ``--python-platform``
+#: names them. The package is declared OS-independent.
+PLATFORMS: Final[tuple[str, ...]] = ("linux", "windows", "macos")
+
 #: The one spelling of an upper bound this script reads: ``<3.N``.
 _UPPER_BOUND: Final[re.Pattern[str]] = re.compile(r"<\s*3\.(\d+)")
 
@@ -51,8 +58,8 @@ def python_cap(pyproject_text: str) -> tuple[str, str] | None:
 
     Raises:
         ValueError: If ``pyproject_text`` is not TOML, declares no
-            ``requires-python``, or bounds it from above in any form but
-            ``<3.N``.
+            ``requires-python``, bounds it from above in any form but
+            ``<3.N``, or excludes the whole release just below that bound.
     """
     try:
         project: object = tomllib.loads(pyproject_text)
@@ -76,44 +83,57 @@ def python_cap(pyproject_text: str) -> tuple[str, str] | None:
     if not excluded:
         return None
     first_excluded = min(excluded)
-    return f"3.{first_excluded - 1}", f"3.{first_excluded}"
+    admitted = f"3.{first_excluded - 1}"
+    if declared.replace(" ", "").count(f"!={admitted}.*") or any(
+        part.replace(" ", "") == f"!={admitted}" for part in declared.split(",")
+    ):
+        raise ValueError(
+            f"requires-python is {declared!r}, which excludes {admitted}, the "
+            f"release below its bound; write the bound as `<{admitted}` instead"
+        )
+    return admitted, f"3.{first_excluded}"
 
 
 def resolution_error(python: str, uv: str) -> str | None:
     """Why the runtime dependencies cannot be installed on a CPython release.
 
     Resolves the ``dependencies`` of ``pyproject.toml`` for ``python`` with
-    ``uv pip compile``, accepting wheels only: an installation that has to
-    compile pyarrow or pandas from source is not one a user can be promised.
+    ``uv pip compile``, once per platform in :data:`PLATFORMS`, accepting
+    wheels only: an installation that has to compile pyarrow or pandas from
+    source is not one a user can be promised.
 
     Args:
         python: The CPython release to resolve for, as ``3.N``.
         uv: The path of the uv executable.
 
     Returns:
-        ``None`` when the dependencies resolve, uv's explanation when they do
-        not.
+        ``None`` when the dependencies resolve on every platform. Otherwise
+        the first platform that fails, and uv's explanation for it.
     """
-    done = subprocess.run(  # noqa: S603 -- fixed argv, no shell
-        [
-            uv,
-            "pip",
-            "compile",
-            str(PYPROJECT),
-            "--python-version",
-            python,
-            "--only-binary",
-            ":all:",
-            "--no-header",
-            "--quiet",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if done.returncode == 0:
-        return None
-    return done.stderr.strip() or f"uv exited with status {done.returncode}"
+    for platform in PLATFORMS:
+        done = subprocess.run(  # noqa: S603 -- fixed argv, no shell
+            [
+                uv,
+                "pip",
+                "compile",
+                str(PYPROJECT),
+                "--python-version",
+                python,
+                "--python-platform",
+                platform,
+                "--only-binary",
+                ":all:",
+                "--no-header",
+                "--quiet",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if done.returncode != 0:
+            reason = done.stderr.strip() or f"uv exited with status {done.returncode}"
+            return f"on {platform}: {reason}"
+    return None
 
 
 def report(

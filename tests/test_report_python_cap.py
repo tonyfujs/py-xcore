@@ -52,6 +52,13 @@ class TestPythonCap:
         with pytest.raises(ValueError, match=r"at most an upper bound written `<3\.N`"):
             python_cap(pyproject(requires_python))
 
+    @pytest.mark.parametrize("exclusion", ["!=3.14.*", "!=3.14", "!= 3.14.*"])
+    def test_python_cap_rejects_a_range_without_its_newest_release(
+        self, exclusion
+    ) -> None:
+        with pytest.raises(ValueError, match=r"excludes 3\.14, the release below"):
+            python_cap(pyproject(f">=3.11,{exclusion},<3.15"))
+
     def test_python_cap_rejects_text_that_is_not_toml(self) -> None:
         with pytest.raises(ValueError, match="not valid TOML"):
             python_cap("[project")
@@ -91,18 +98,34 @@ class TestResolutionError:
 
     def test_resolution_error_is_what_uv_explains(self, monkeypatch) -> None:
         fake_uv(monkeypatch, 1, f"\n{NO_WHEELS}\n")
-        assert resolution_error("3.15", "uv") == NO_WHEELS
+        assert resolution_error("3.15", "uv") == f"on linux: {NO_WHEELS}"
 
     def test_resolution_error_names_the_status_of_a_silent_uv(
         self, monkeypatch
     ) -> None:
         fake_uv(monkeypatch, 2)
-        assert resolution_error("3.15", "uv") == "uv exited with status 2"
+        assert resolution_error("3.15", "uv") == "on linux: uv exited with status 2"
 
     def test_resolution_error_resolves_for_the_release_named(self, monkeypatch) -> None:
         seen = fake_uv(monkeypatch, 0)
         resolution_error("3.15", "uv")
         assert seen[0][seen[0].index("--python-version") + 1] == "3.15"
+
+    def test_resolution_error_resolves_for_every_platform(self, monkeypatch) -> None:
+        seen = fake_uv(monkeypatch, 0)
+        resolution_error("3.15", "uv")
+        assert [argv[argv.index("--python-platform") + 1] for argv in seen] == [
+            "linux",
+            "windows",
+            "macos",
+        ]
+
+    def test_resolution_error_stops_at_the_first_platform_that_fails(
+        self, monkeypatch
+    ) -> None:
+        seen = fake_uv(monkeypatch, 1, NO_WHEELS)
+        resolution_error("3.15", "uv")
+        assert len(seen) == 1
 
     def test_resolution_error_accepts_wheels_only(self, monkeypatch) -> None:
         seen = fake_uv(monkeypatch, 0)
