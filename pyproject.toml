@@ -35,11 +35,11 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/WB-DECIS/py-xcore"
-Repository = "https://github.com/WB-DECIS/py-xcore"
-Documentation = "https://wb-decis.github.io/py-xcore/"
-Changelog = "https://github.com/WB-DECIS/py-xcore/blob/main/CHANGELOG.md"
-Issues = "https://github.com/WB-DECIS/py-xcore/issues"
+Homepage = "https://github.com/tonyfujs/py-xcore"
+Repository = "https://github.com/tonyfujs/py-xcore"
+Documentation = "https://tonyfujs.github.io/py-xcore/"
+Changelog = "https://github.com/tonyfujs/py-xcore/blob/main/CHANGELOG.md"
+Issues = "https://github.com/tonyfujs/py-xcore/issues"
 
 [build-system]
 requires = ["hatchling>=1.32"]
