@@ -75,9 +75,14 @@ commands, and update the `Makefile` rather than inventing new invocations.
 - `make api-sri` / `make api-sri-check` — write / verify the pinned Swagger UI
   subresource-integrity digests (both need network)
 - `make audit` — pip-audit over the locked dependencies
-- `make drift` — unit tests against the newest pysdmx release instead of the
-  locked one, with a warning when `uv.lock` is behind it (needs network; not
-  part of `check`; `upstream-drift.yml` runs it weekly)
+- `make constraints` — write `constraints.txt`, the locked runtime dependencies
+  in the form `pip install -c` reads; `release.yml` attaches it to every release
+- `make constraints-check` — prove that the wheel installed with that file gets
+  the locked versions (needs network; not part of `check`; CI's build job runs it)
+- `make drift` — unit tests against the newest release of every runtime
+  dependency `pyproject.toml` allows, instead of the locked ones, with a warning
+  when `uv.lock` is behind pysdmx (needs network; not part of `check`;
+  `upstream-drift.yml` runs it weekly)
 - `make release-dry` — show what the next release would be, changing nothing
 - `make python-next` — ask whether the CPython release `requires-python` stops
   below can be installed on yet; fails when the bound can move (needs network;
@@ -235,9 +240,11 @@ name, and it is the difference between correct code and plausible code.
   `RELEASING.md`.
 - **`docs.yml`** — builds the great-docs/Quarto site and deploys it to GitHub Pages from `main`.
 - **`security.yml`** — pip-audit over the lockfile, plus zizmor on the workflows.
-- **`upstream-drift.yml`** — weekly, the unit tests against the newest pysdmx
-  release rather than the locked one. A failure means pysdmx changed; a warning
-  means `uv.lock` is behind, which Dependabot does not report for pysdmx.
+- **`upstream-drift.yml`** — weekly, the unit tests against the newest release
+  of every runtime dependency rather than the locked ones. A failure means a
+  dependency changed, most often pysdmx; a warning means `uv.lock` is behind,
+  which Dependabot does not report for pysdmx. An upper bound goes into
+  `pyproject.toml` only on the evidence of a red run here.
 
 Actions are pinned to full commit SHAs. If you add a workflow step, pin it the
 same way and add the `# vX.Y.Z` comment.

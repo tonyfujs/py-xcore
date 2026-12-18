@@ -236,11 +236,19 @@ jobs:
         run: |
           uv run --isolated --no-project --with dist/*.whl \
             python -c "import py_xcore; print(py_xcore.__version__)"
-      - name: Attach distributions to the GitHub Release
+      # The runtime dependency versions this release was tested with, in a form
+      # `pip install -c` and `uv pip install -c` read. Written from the tag, so
+      # it names what uv.lock holds at the release. Always attached under this
+      # one name: a wrapper builds its address from the tag alone
+      # (RELEASING.md). The build job in ci.yml has already proved, on the tree
+      # being released, that installing with it gives the locked versions.
+      - name: Write the constraints file
+        run: make constraints
+      - name: Attach distributions and constraints.txt to the GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.release.outputs.tag }}
-        run: gh release upload "$TAG" dist/* --clobber
+        run: gh release upload "$TAG" dist/* constraints.txt --clobber
       - name: Store distributions for the publish job
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

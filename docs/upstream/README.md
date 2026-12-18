@@ -31,12 +31,21 @@ The id must exist in one of the two registers, and every row of
 
 ## Noticing that upstream changed
 
-CI installs the pysdmx named in `uv.lock`, so on its own it never meets a newer
-release. `make drift` runs the unit tests against the newest one, and
-`upstream-drift.yml` does so every week. The canaries in `tests/` call pysdmx
-directly on the payload that triggers a defect, so a red drift run names the
-register entry to re-check: either pysdmx fixed something a workaround answers,
-or it changed behaviour the client relies on.
+CI installs the versions named in `uv.lock`, so on its own it never meets a
+newer release. `make drift` runs the unit tests against the newest release of
+every runtime dependency that `pyproject.toml` allows (pysdmx, and pandas,
+pyarrow, numpy, msgspec and httpx with it), and `upstream-drift.yml` does so
+every week. The canaries in `tests/` call pysdmx directly on the payload that
+triggers a defect, so a red drift run names the register entry to re-check:
+either pysdmx fixed something a workaround answers, or it changed behaviour the
+client relies on.
+
+That run is also what keeps the ranges in `pyproject.toml` honest. They carry
+no upper bounds, and one is added only on the evidence of a red drift run: a
+release of a dependency that breaks the client. The bound goes in with the
+failing test named in the commit, and comes out when the client is fixed.
+Whoever needs the exact versions a release was tested with installs with that
+release's `constraints.txt` instead (see `RELEASING.md`).
 
 The same run says when `uv.lock` is behind: `scripts/report_pysdmx_drift.py`
 prints a warning on the workflow run naming the locked release and the one under

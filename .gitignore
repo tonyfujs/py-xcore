@@ -24,6 +24,11 @@ ENV/
 # and `uv sync --locked` in CI requires it to be committed.
 # Written by `make audit` (locally and in security.yml) as pip-audit's input.
 requirements-audit.txt
+# Written by `make constraints` (locally, and in release.yml, which attaches it
+# to the GitHub Release). `make constraints-check` keeps its two throwaway
+# environments under .constraints-check/.
+constraints.txt
+.constraints-check/
 
 # Testing / coverage
 .pytest_cache/
