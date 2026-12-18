@@ -1,0 +1,198 @@
+---
+title: "Public interface"
+description: "The names, arguments and result fields that code built on py-xcore may rely on, and how a change to them is announced."
+tags: [Reference]
+---
+
+# Public interface
+
+This page is the list of what you may rely on when you build on `py_xcore`: a
+wrapper, a pipeline, a package in another language. Everything on it is covered
+by the promise below. Everything else is internal and can change in any release
+without notice.
+
+## The promise
+
+- A change that can break code using this page is released as a **breaking
+  change**. The changelog lists it under *Breaking Changes*,
+  with what to do instead.
+- While the version is `0.x`, a breaking change raises the **minor** number
+  (`0.8.0` to `0.9.0`). A patch release (`0.8.0` to `0.8.1`) never breaks this
+  page. From `1.0.0` on, a breaking change raises the major number.
+- Additions are not breaking: a new name, a new method, a new keyword argument
+  that has a default, a new error class below one listed here.
+
+Breaking means any of these, for anything listed on this page: a name removed
+or renamed; an argument removed, renamed, reordered or made required; a default
+changed; the type of a result or of a listed field changed; an error that
+leaves the class it is listed under; a check that starts refusing a call this
+page allows.
+
+A test, `tests/test_public_interface.py`, holds a copy of this interface and
+fails when the code no longer matches it, so a change cannot slip in unmarked.
+
+## What is internal
+
+- Every module whose name starts with an underscore (`py_xcore._transport`,
+  `py_xcore._queries`, ...) and every attribute or method that does.
+- Importing from a submodule. Import from the top: `from py_xcore import
+  XcoreClient`, not `from py_xcore.client import XcoreClient`.
+- The wording of error messages and of log records. Test the class of an error
+  and its attributes, not its text.
+- The URLs the client builds and how many requests it sends.
+- Anything not written on this page.
+
+## The version
+
+```{python}
+#| eval: false
+from importlib.metadata import version
+
+version("py-xcore")  # '0.8.0'
+```
+
+`py_xcore.__version__` holds the same string. The distribution is named
+`py-xcore`; the import name is `py_xcore`.
+
+## Clients
+
+`XcoreClient` is the client for the xcore service. `SdmxClient` is its base
+class, for any other SDMX-REST 2.x service. They have the same methods.
+
+### Building one
+
+```python
+SdmxClient(base_url, *, api_version=ApiVersion.V2_0_0,
+           data_format=DataFormat.SDMX_CSV_2_0_0, validate=False,
+           timeout=60.0, http_client=None)
+
+XcoreClient(base_url, *, api_version=ApiVersion.V2_2_2,
+            data_format=DataFormat.SDMX_CSV_2_0_0, validate=False,
+            timeout=60.0, http_client=None, api_key=None)
+```
+
+Only `base_url` is positional. A client is also a context manager: `with
+XcoreClient(url) as client:` closes it on the way out.
+
+| Member | What it is |
+|---|---|
+| `client.close()` | Releases the connections. Returns `None`. |
+| `client.api_version` | The `ApiVersion` the client was built with. Read only. |
+| `client.data_format` | The `DataFormat` the client was built with. Read only. |
+| `client.validate` | The `validate` flag the client was built with. Read only. |
+
+Building a client with arguments it cannot accept raises `ValueError`. Calling
+one after `close()` raises `RuntimeError`.
+
+### Reading
+
+`version` is always optional and means the latest when left out. Arguments
+after `*` are keyword-only.
+
+| Method | Returns |
+|---|---|
+| `get_dataflows(agency="*")` | `list[Dataflow]` |
+| `get_dataflow(agency, resource_id, version=None)` | `Dataflow` |
+| `get_data_structure(agency, resource_id, version=None)` | `DataStructureDefinition` |
+| `get_codelist(agency, resource_id, version=None)` | `Codelist` |
+| `get_schema(agency, resource_id, version=None)` | `Schema` |
+| `get_structures(artefact_type, agency="*", resource_id="*", version=None, *, references="none", detail="full")` | `StructureMessage` |
+| `get_availability(agency, resource_id, version=None, *, key=None, filters=None, start_period=None, end_period=None, updated_after=None, component_id=None, mode="exact")` | `AvailabilityConstraint` |
+| `get_data(agency, resource_id, version=None, *, key=None, filters=None, start_period=None, end_period=None, updated_after=None, as_of=None, first_n_observations=None, last_n_observations=None, attributes="dsd", measures="all", limit=None, offset=None)` | `PandasDataset` |
+
+`filters` maps a component id to one value or to a sequence of values.
+`updated_after` and `as_of` are timezone-aware `datetime` objects.
+
+### Writing structures
+
+| Method | Returns |
+|---|---|
+| `submit_structures(artefacts)` | `SubmissionReceipt` |
+| `replace_structure(artefact)` | `SubmissionReceipt` |
+| `delete_structure(artefact_type, agency, resource_id, version)` | `SubmissionReceipt` |
+
+There is no method that writes data.
+
+## Results
+
+### `PandasDataset`, from `get_data`
+
+| Field | What it holds |
+|---|---|
+| `.data` | A pandas `DataFrame`: one row per observation, one column per component of the dataflow. Column names are the component ids. |
+| `.structure` | The dataflow's `Schema`, the same object `get_schema` returns. |
+| `.attributes` | A `dict` with one key per dataset-level attribute. |
+
+### `SubmissionReceipt`, from a write
+
+| Field | Type |
+|---|---|
+| `.status_code` | `int` |
+| `.url` | `str` |
+| `.server_message` | `str` or `None` |
+
+### The pysdmx types
+
+`Dataflow`, `DataStructureDefinition`, `Codelist`, `Schema`, `StructureMessage`,
+`AvailabilityConstraint` and `PandasDataset` are pysdmx classes, and
+`ApiVersion` and `DataFormat` are pysdmx enumerations. `py_xcore` re-exports
+them so that one import is enough.
+
+The promise covers three things about them: that each name can be imported
+from `py_xcore`, which method returns which type, and the three
+`PandasDataset` fields above. Their other fields and methods belong to pysdmx
+and follow the pysdmx version you have installed. To hold that version still,
+install with the `constraints.txt` attached to each release: see
+[Installation](01-installation.qmd).
+
+## Errors
+
+Every failure a read is expected to end in is a `PyXcoreError`. The classes,
+and which one is raised when, are listed in the
+[quick start](02-quick-start.qmd#errors).
+
+| Covered | Detail |
+|---|---|
+| `PyXcoreError` | The base. Catching it catches every class below. |
+| `QueryError` | The client refused the request. Also a `ValueError`. |
+| `ServiceError` | The service or the network failed the request. Has `.status_code` (`int` or `None`), `.url` (`str`) and `.server_message` (`str` or `None`). |
+| `ServiceNotFoundError`, `ServiceBadRequestError`, `ServicePartialSuccessError`, `ServiceNotImplementedError`, `ServiceInternalError`, `ServiceUnavailableError` | Each stays a `ServiceError`. |
+| `ServiceUnauthorizedError`, `ServiceForbiddenError`, `ServiceConflictError` | Each stays a `ServiceBadRequestError`. |
+
+Each class is also the matching `pysdmx.errors` class, so `except
+pysdmx.errors.NotFound` keeps working.
+
+## What a wrapper usually needs
+
+A wrapper that only reads data relies on this much:
+
+```{python}
+#| eval: false
+from importlib.metadata import version
+
+from py_xcore import PyXcoreError, QueryError, ServiceError, XcoreClient
+
+print(version("py-xcore"))
+
+client = XcoreClient("https://idpms-qa.worldbank.org/disseminate/sdmx")
+try:
+    dataset = client.get_data(
+        "WB.DEC", "DF_WDI_POPULATION", key="KEN.POP._T._T._T.PS.A", start_period="2015"
+    )
+    frame = dataset.data
+except QueryError as err:
+    print("the request was wrong:", err)
+except ServiceError as err:
+    print("the service failed:", err.status_code, err.url, err.server_message)
+except PyXcoreError as err:
+    print("the request failed:", err)
+finally:
+    client.close()
+```
+
+## Towards 1.0.0
+
+`py_xcore` stays on `0.x` while this page is still moving. `1.0.0` follows once
+it has settled; `RELEASING.md` in the repository holds the conditions. From
+then on a breaking change raises the major number, so the version alone says
+whether an upgrade can break you.

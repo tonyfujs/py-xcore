@@ -349,6 +349,8 @@ validation of structure messages.
 
 ## Where to next
 
+- [Public interface](04-public-interface.qmd) lists what you may rely on when
+  you build on `py_xcore`, and how a breaking change is announced.
 - The [API reference](../reference/index.html) documents every public name.
 - `docs/api/DEVIATIONS.md` in the repository lists what the xcore service does
   differently from SDMX 3.0, and `docs/upstream/` what the client works around.
