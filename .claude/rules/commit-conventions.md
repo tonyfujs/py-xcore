@@ -62,6 +62,12 @@ BREAKING CHANGE: greet() is removed. Call salute(), which takes the same
 arguments and returns the same type.
 ```
 
+`user_guide/04-public-interface.qmd` lists what users may rely on. A change that
+can break code using that page is breaking, whatever its size, and
+`tests/test_public_interface.py` fails until the page and its recorded copy
+are updated. An addition to the page (a new name, a new argument with a
+default) is a plain `feat`.
+
 Always say in the footer what the caller must do differently. "This is breaking"
 without a migration path pushes the work onto every user.
 

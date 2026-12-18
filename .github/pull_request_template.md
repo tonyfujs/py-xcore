@@ -22,7 +22,8 @@ version bump — so `feat:` vs `fix:` vs `chore:` matters here.
 - [ ] New or changed public functions have tests, including failure paths
 - [ ] New or changed public functions have Google-style docstrings
 - [ ] Docs updated if behaviour or the public API changed
-- [ ] Breaking changes are marked as such and explained above
+- [ ] Breaking changes are marked as such and explained above — any change that
+      can break code using `user_guide/04-public-interface.qmd` is one
 
 ## Notes for reviewers
 

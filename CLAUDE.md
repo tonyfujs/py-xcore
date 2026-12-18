@@ -165,7 +165,8 @@ docs/openapi/, docs/sdmx-api/, docs/sdmx-json/
 
 great-docs.yml    — docs site config; reference.sections lists the public API
 index.qmd         — docs landing page
-user_guide/*.qmd  — narrative documentation
+user_guide/*.qmd  — narrative documentation; 04-public-interface.qmd is the
+                    list of what users may rely on
 SKILL.md          — API summary published for AI agents consuming this package
 ```
 
@@ -259,6 +260,9 @@ same way and add the `# vX.Y.Z` comment.
 - Do not add `# type: ignore` or `# noqa` to silence a real problem. Fix it, or
   explain the exemption in a comment.
 - Do not skip tests for new public functions.
+- Do not change anything `user_guide/04-public-interface.qmd` lists without
+  updating that page and `tests/test_public_interface.py`, and without marking
+  the commit as breaking when code using the old interface can break.
 - Do not add a workaround for a service or pysdmx defect without a register
   entry (`docs/api/DEVIATIONS.md` or `docs/upstream/pysdmx-issues.md`) and a
   `# WORKAROUND(<id>)` marker; `tests/test_workarounds.py` enforces both.
