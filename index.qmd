@@ -10,7 +10,7 @@ pagetitle: "Py xcore — Python client to the SDMX xcore API"
 ## Get started
 
 ```bash
-pip install git+https://github.com/WB-DECIS/py-xcore.git
+pip install git+https://github.com/tonyfujs/py-xcore.git
 ```
 
 ```python
@@ -60,4 +60,4 @@ control — so an agent can read the API accurately rather than guessing at it.
 ## License
 
 Released under the MIT licence. See
-[LICENSE](https://github.com/WB-DECIS/py-xcore/blob/main/LICENSE).
+[LICENSE](https://github.com/tonyfujs/py-xcore/blob/main/LICENSE).

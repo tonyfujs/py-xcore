@@ -26,6 +26,29 @@ Merge to `main`. That is the release.
 If there are no `feat:`, `fix:` or `perf:` commits since the last tag, the run
 succeeds and does nothing. That is the expected outcome of a docs-only merge.
 
+## Published tags never move
+
+Other projects install py-xcore from the address of a release tag, for example
+`https://github.com/tonyfujs/py-xcore/archive/refs/tags/v0.7.0.zip`, and pin
+it. That address has to serve the same code for good.
+
+- A published `v*` tag is never moved, re-created or deleted, and neither are
+  its GitHub Release and the files attached to it. This holds for `v0.7.0` and
+  every later tag.
+- A release that turns out to be wrong is fixed by a new release. Say so in
+  the bad release's notes; do not delete it.
+- The repository stays public. Its official home is
+  `https://github.com/tonyfujs/py-xcore`.
+- If the repository moves to another owner, it moves by a GitHub transfer,
+  never by a fresh copy: a transfer keeps the old tag addresses redirecting, a
+  copy does not. Announce the move in an issue before it happens, and leave
+  the old name unused afterwards, because creating a repository under it
+  breaks the redirect.
+
+A tag ruleset on `v*` that blocks updates and deletions makes the first rule
+hold by itself (Settings, Rules, Rulesets). The release workflow only ever
+creates tags, so the ruleset does not get in its way.
+
 ## What each commit type does
 
 | Commit | Version effect | In the changelog? |

@@ -5,7 +5,7 @@
 **Do not open a public issue for a security vulnerability.**
 
 Report it privately through GitHub's
-[private vulnerability reporting](https://github.com/WB-DECIS/py-xcore/security/advisories/new)
+[private vulnerability reporting](https://github.com/tonyfujs/py-xcore/security/advisories/new)
 — Security → Advisories → *Report a vulnerability*. If that is not available to
 you, email tonyfujs@gmail.com instead.
 

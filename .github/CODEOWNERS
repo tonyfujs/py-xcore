@@ -1,7 +1,7 @@
 # Every pull request gets a review request routed automatically.
 # Syntax: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
 #
-# Replace the owner below with a team (e.g. @WB-DECIS/maintainers) once
+# Replace the owner below with a team (e.g. @your-org/maintainers) once
 # one exists — teams survive people changing roles, individuals do not.
 * @tonyfujs
 

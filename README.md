@@ -1,7 +1,7 @@
 # Py xcore
 
-[![CI](https://github.com/WB-DECIS/py-xcore/actions/workflows/ci.yml/badge.svg)](https://github.com/WB-DECIS/py-xcore/actions/workflows/ci.yml)
-[![Docs](https://github.com/WB-DECIS/py-xcore/actions/workflows/docs.yml/badge.svg)](https://wb-decis.github.io/py-xcore/)
+[![CI](https://github.com/tonyfujs/py-xcore/actions/workflows/ci.yml/badge.svg)](https://github.com/tonyfujs/py-xcore/actions/workflows/ci.yml)
+[![Docs](https://github.com/tonyfujs/py-xcore/actions/workflows/docs.yml/badge.svg)](https://tonyfujs.github.io/py-xcore/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Python client to the SDMX xcore API
@@ -14,7 +14,14 @@ Python client to the SDMX xcore API
 ## Installation
 
 ```bash
-pip install git+https://github.com/WB-DECIS/py-xcore.git
+pip install git+https://github.com/tonyfujs/py-xcore.git
+```
+
+To install one release rather than the newest commit, name its tag. No Git is
+needed for the zip form:
+
+```bash
+pip install "https://github.com/tonyfujs/py-xcore/archive/refs/tags/v0.7.0.zip"
 ```
 
 ## Usage
@@ -35,7 +42,7 @@ dataset.data.head()
 ```
 
 `XcoreClient` is the profile for the xcore service; `SdmxClient` targets any
-conforming SDMX-REST 2.x service. See the [quick start](https://wb-decis.github.io/py-xcore/user-guide/quick-start.html).
+conforming SDMX-REST 2.x service. See the [quick start](https://tonyfujs.github.io/py-xcore/user-guide/quick-start.html).
 
 ### Maintaining structures
 
@@ -68,7 +75,7 @@ The gateway in front of xcore refuses `PUT` and `DELETE` whatever the
 credentials (`D-63`). `replace_structure` works around it: it checks that the
 artefact exists, then submits it by `POST`, which xcore treats as a replacement.
 `delete_structure` raises `ServiceForbiddenError` until the gateway is fixed.
-See [Maintaining structures](https://wb-decis.github.io/py-xcore/user-guide/maintaining-structures.html).
+See [Maintaining structures](https://tonyfujs.github.io/py-xcore/user-guide/maintaining-structures.html).
 
 Dataset writes are not available yet. xcore is not yet configured to load or
 update data through its API (`POST /data/…` answers `400 Unknown method: post for
@@ -79,7 +86,7 @@ data loads.
 ## Documentation
 
 Full documentation, including the API reference, is at
-<https://wb-decis.github.io/py-xcore/>.
+<https://tonyfujs.github.io/py-xcore/>.
 
 The site also publishes `llms.txt` and `llms-full.txt` for AI agents.
 
@@ -191,11 +198,16 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and
 
 ## Repository home
 
-The badges, package URLs and documentation links in this repository point at
-**`WB-DECIS/py-xcore`**, which is the intended home. The git remote is currently a
-personal fork, so until the transfer happens the badges render from a repository
-that does not exist yet and the published docs live elsewhere. This is deliberate,
-not drift — please do not "fix" the URLs.
+The official home of py-xcore is **<https://github.com/tonyfujs/py-xcore>**. The
+code, the issues, the releases and their tags live there, and the package
+metadata, the badges and the documentation links all point to it.
+
+Published release tags (`v0.7.0` and later) and their release files stay public
+and are never moved or deleted, so an address such as
+`https://github.com/tonyfujs/py-xcore/archive/refs/tags/v0.7.0.zip` always
+serves the same code. If the repository ever moves to another owner, it moves
+by a GitHub transfer, which keeps the old addresses redirecting, and the move
+is announced in an issue here first. See [RELEASING.md](RELEASING.md).
 
 ## License
 

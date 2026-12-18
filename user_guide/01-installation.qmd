@@ -15,7 +15,14 @@ Py xcore requires **Python 3.11 or newer**.
 This package is not published to PyPI. Install it from the repository:
 
 ```bash
-pip install git+https://github.com/WB-DECIS/py-xcore.git
+pip install git+https://github.com/tonyfujs/py-xcore.git
+```
+
+To install one release rather than the newest commit, name its tag. The zip
+form needs no Git:
+
+```bash
+pip install "https://github.com/tonyfujs/py-xcore/archive/refs/tags/v0.7.0.zip"
 ```
 
 Check that it worked:
@@ -46,7 +53,7 @@ Clone the repository and let [uv](https://docs.astral.sh/uv/) build the
 environment from the committed lockfile:
 
 ```bash
-git clone https://github.com/WB-DECIS/py-xcore.git
+git clone https://github.com/tonyfujs/py-xcore.git
 cd py-xcore
 make install
 ```

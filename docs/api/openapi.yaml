@@ -256,7 +256,7 @@ info:
 
   contact:
     name: py-xcore maintainers
-    url: https://github.com/WB-DECIS/py-xcore/issues
+    url: https://github.com/tonyfujs/py-xcore/issues
   license:
     name: MIT
     identifier: MIT
