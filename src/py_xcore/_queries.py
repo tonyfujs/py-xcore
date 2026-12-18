@@ -321,9 +321,10 @@ def check_codes(key: str | None, filters: Filters | None, schema: Schema) -> Non
     Call it after :func:`check_key` and :func:`check_filters`, which settle
     that the key has no more parts than the dataflow has dimensions and that
     every filter names a component. A key part that is empty or ``*`` is a
-    wildcard. A filter value that starts with an operator (``ne:``, ``sw:``,
-    ...) is a pattern or a bound and is not checked, and neither is a value
-    for a component that has no code list.
+    wildcard. A filter value is sent verbatim, where ``,`` joins alternatives,
+    so each alternative is checked on its own. One that starts with an
+    operator (``ne:``, ``sw:``, ...) is a pattern or a bound and is not
+    checked, and neither is a value for a component that has no code list.
 
     Args:
         key: One dot-separated key, or several joined by ``,``, if any.
@@ -347,7 +348,13 @@ def check_codes(key: str | None, filters: Filters | None, schema: Schema) -> Non
             _check_component_codes(dimension, parts, codes, f"key {key!r}")
     for component, value in (filters or {}).items():
         supplied = [value] if isinstance(value, str) else list(value)
-        plain = [item for item in supplied if not item.startswith(FILTER_OPERATORS)]
+        # A value is sent verbatim, and there a ``,`` joins alternatives.
+        operands = [operand for item in supplied for operand in item.split(",")]
+        plain = [
+            operand
+            for operand in operands
+            if operand and not operand.startswith(FILTER_OPERATORS)
+        ]
         _check_component_codes(component, plain, codes, f"filters[{component!r}]")
 
 

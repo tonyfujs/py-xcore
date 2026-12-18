@@ -243,7 +243,8 @@ which codes and years do hold data.
 
 Two kinds of value are not checked, because they are not codes: a value for a
 component that has no code list, and a filter value that starts with an SDMX
-operator, such as `{"REF_AREA": "sw:K"}` or `{"SEX": "ne:_T"}`.
+operator, such as `{"REF_AREA": "sw:K"}` or `{"SEX": "ne:_T"}`. Codes joined
+by a comma in one string, `{"REF_AREA": "KEN,UGA"}`, are checked one by one.
 
 ## Work with the frame
 

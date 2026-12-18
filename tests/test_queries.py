@@ -249,6 +249,19 @@ class TestCheckCodes:
     ) -> None:
         _queries.check_codes(None, {"REF_AREA": value}, schema)
 
+    def test_check_codes_accepts_codes_joined_by_a_comma(self, schema) -> None:
+        _queries.check_codes(None, {"REF_AREA": "ASIKHM001,ASIKHM002"}, schema)
+
+    def test_check_codes_checks_each_code_joined_by_a_comma(self, schema) -> None:
+        with pytest.raises(UnknownCodeError, match="REF_AREA: 'NOPE'") as info:
+            _queries.check_codes(None, {"REF_AREA": "ASIKHM001,NOPE"}, schema)
+        assert info.value.codes == ("NOPE",)
+
+    def test_check_codes_leaves_an_operator_among_joined_values_alone(
+        self, schema
+    ) -> None:
+        _queries.check_codes(None, {"REF_AREA": "ASIKHM001,sw:ASI"}, schema)
+
     def test_check_codes_leaves_an_uncoded_component_alone(self, schema) -> None:
         _queries.check_codes(None, {"SOURCE": "anything"}, schema)
 
