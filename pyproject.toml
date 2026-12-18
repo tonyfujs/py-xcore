@@ -29,6 +29,10 @@ classifiers = [
 # 1.20-1.22 shipped (P-14, P-15), and the test suite runs against this release.
 # `json` is what `validate=True` needs; reading with validation off has not
 # needed it since pysdmx 1.22 (P-02).
+# No upper bounds, on purpose. A bound is added only when the weekly drift run
+# (`make drift`, upstream-drift.yml) shows that a release breaks the client,
+# and it is removed when the client is fixed. To install the exact versions a
+# release was tested with, use that release's constraints.txt (RELEASING.md).
 dependencies = [
     "httpx>=0.28",
     "pysdmx[data,json]>=1.23",
