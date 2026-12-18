@@ -8,6 +8,22 @@ underneath it.
 
 <!-- version list -->
 
+## v0.8.0 (2026-12-18)
+
+### Bug Fixes
+
+- Declare only the python versions that install
+  ([`494e61c`](https://github.com/tonyfujs/py-xcore/commit/494e61cf64d5ab154e89d569998b4974d3e50300))
+
+- Keep the partial item scheme refusal a plain ValueError
+  ([`e5d8efe`](https://github.com/tonyfujs/py-xcore/commit/e5d8efe0dd5fa85c94445d2a41b1c79afa21ee98))
+
+### Features
+
+- Raise py-xcore errors for refused queries
+  ([`c85a97d`](https://github.com/tonyfujs/py-xcore/commit/c85a97d84ba797f3f68f6daa7ed9a466f47e9f18))
+
+
 ## v0.7.0 (2026-12-08)
 
 ### Features

@@ -1,7 +1,7 @@
 [project]
 name = "py-xcore"
 # Managed by python-semantic-release — never hand-edit. See RELEASING.md.
-version = "0.7.0"
+version = "0.8.0"
 description = "Python client to the SDMX xcore API"
 readme = "README.md"
 # The upper bound is the first CPython release the runtime dependencies cannot
