@@ -4,7 +4,14 @@ name = "py-xcore"
 version = "0.7.0"
 description = "Python client to the SDMX xcore API"
 readme = "README.md"
-requires-python = ">=3.11"
+# The upper bound is the first CPython release the runtime dependencies cannot
+# be installed on, and nothing more: `pysdmx[data]` requires `pyarrow<26.0`,
+# and pyarrow 26.0.0 is the first release with CPython 3.15 wheels (P-21 in
+# docs/upstream/pysdmx-issues.md). With the bound, pip and uv on 3.15 refuse
+# the package with their one-line "requires a different Python" message;
+# without it they accept it and then try to build pyarrow from source.
+# `make python-next` says when the bound can move, and reads it from this line.
+requires-python = ">=3.11,<3.15"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Tony FUJS", email = "tonyfujs@gmail.com" }]

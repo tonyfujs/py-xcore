@@ -37,3 +37,24 @@ jobs:
       # differ.
       - name: Unit tests over the newest pysdmx release
         run: make drift
+
+  # requires-python stops below the first CPython release the runtime
+  # dependencies cannot be installed on (P-21 in docs/upstream/pysdmx-issues.md).
+  # This job goes red on the day they can, which is the signal to move the
+  # bound, and also when the declared range itself stops installing. It is a
+  # job of its own so that a failing canary above cannot hide it.
+  python-next:
+    name: Runtime dependencies on the next CPython release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          # No cache: the point of the run is what the index publishes today.
+          enable-cache: false
+          python-version: "3.13"
+      - name: Resolve the runtime dependencies either side of the Python bound
+        run: make python-next
