@@ -8,6 +8,17 @@ underneath it.
 
 <!-- version list -->
 
+## v0.9.0 (2026-12-18)
+
+### Features
+
+- Check each code of a comma-joined filter value
+  ([`4cf94e1`](https://github.com/tonyfujs/py-xcore/commit/4cf94e1454b1895d680d177f5a259977562825d5))
+
+- Reject codes the dataflow does not have
+  ([`5439b39`](https://github.com/tonyfujs/py-xcore/commit/5439b3945c46245b3a8678b6bc58d9da5d2a153e))
+
+
 ## v0.8.0 (2026-12-18)
 
 ### Bug Fixes
