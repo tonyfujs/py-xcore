@@ -11,6 +11,7 @@ deletable.
 
 | Workaround | Answers | Location | Removed when |
 |---|---|---|---|
+| Use the id as the name when a dataflow has neither `name` nor `names` | P-23 | `_decode.keep_structure_arrays` | pysdmx can recover an unnamed dataflow without losing the list |
 | Data is requested as SDMX-CSV 2.0, and SDMX-JSON data formats are refused at construction | P-01 | `SdmxClient.__init__` | pysdmx reads SDMX-JSON data messages |
 | Structures are read with `validate=False` by default | P-03, D-32, D-39 | `SdmxClient.__init__` default | pysdmx detects the format structurally and the service declares the version it emits |
 | `metadataStructures` (and every array the client does not consume) is removed from a structure message before decoding | P-04 | `XcoreClient._prepare_structure_message` | pysdmx defaults the optional metadata-attribute fields |

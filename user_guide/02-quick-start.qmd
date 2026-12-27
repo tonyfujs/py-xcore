@@ -31,6 +31,8 @@ for flow in client.get_dataflows(agency="WB.DEC"):
 ```
 
 With no argument, `get_dataflows()` lists the dataflows of every agency.
+If xcore omits both `name` and `names`, `XcoreClient` uses the dataflow id
+as its name and logs a warning identifying the agency, id and version.
 
 Each short URN reads `Dataflow=AGENCY:ID(VERSION)`: the agency, dataflow id and
 version that the calls below take as their first three arguments.
