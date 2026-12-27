@@ -79,6 +79,21 @@ def keep_structure_arrays(
             ", ".join(dropped),
         )
     decoded["data"] = {name: value for name, value in data.items() if name in keep}
+    # WORKAROUND(P-23): one unnamed dataflow prevents pysdmx reading the list.
+    flows = decoded["data"].get("dataflows")
+    if isinstance(flows, list):
+        for flow in flows:
+            if not isinstance(flow, dict) or "name" in flow or "names" in flow:
+                continue
+            identifier = flow.get("id")
+            if isinstance(identifier, str) and identifier:
+                flow["name"] = identifier
+                logger.warning(
+                    "Using id as name for unnamed dataflow %s:%s(%s)",
+                    flow.get("agencyID"),
+                    identifier,
+                    flow.get("version"),
+                )
     return json.dumps(decoded).encode("utf-8")
 
 

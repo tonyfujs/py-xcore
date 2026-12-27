@@ -928,6 +928,42 @@ class TestXcoreWrites:
 
 
 class TestXcorePrepareStructureMessage:
+    @pytest.mark.parametrize("agency", ["*", "TN1"])
+    def test_get_dataflows_keeps_named_and_unnamed_entries(
+        self, xcore_client, fake_service, caplog, agency
+    ) -> None:
+        message = json.loads(example_bytes("structure-dataflow.json"))
+        flows = message["data"]["dataflows"]
+        flows.append(
+            {
+                key: value
+                for key, value in flows[0].items()
+                if key not in {"name", "names"}
+            }
+        )
+        flows[1]["id"] = "UNNAMED"
+        fake_service.structure_body = json.dumps(message).encode()
+
+        result = xcore_client.get_dataflows(agency)
+
+        assert [(flow.id, flow.name) for flow in result] == [
+            ("MILLED_RICE", "Milled rice"),
+            ("UNNAMED", "UNNAMED"),
+        ]
+        assert "TN1:UNNAMED(1.0)" in caplog.text
+
+    def test_get_dataflows_still_rejects_a_missing_id(
+        self, xcore_client, fake_service
+    ) -> None:
+        message = json.loads(example_bytes("structure-dataflow.json"))
+        flow = message["data"]["dataflows"][0]
+        for key in ("name", "names", "id"):
+            del flow[key]
+        fake_service.structure_body = json.dumps(message).encode()
+
+        with pytest.raises(ServiceInternalError):
+            xcore_client.get_dataflows()
+
     def test_filters_structure_arrays_pysdmx_cannot_decode(
         self, xcore_client, fake_service
     ) -> None:

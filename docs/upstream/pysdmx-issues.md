@@ -42,6 +42,7 @@ xcore QA service and validate against those schemas
 | P-19 | `MaintainableArtefact` is not exported from `pysdmx.model` | improvement | open | imports it from `pysdmx.model.__base` |
 | P-20 | The SDMX-CSV readers accept only `,` as the field separator and `.` as the decimal separator | gap | open | asks for data in English (`Accept-Language: en`) |
 | P-22 | A malformed SDMX-CSV body raises `pandas.errors.ParserError`, not a pysdmx error | bug | open | converts it to `Invalid`, so it surfaces as `ServiceInternalError` |
+| P-23 | One unnamed dataflow prevents reading the entire list | improvement | open | uses the id as a fallback name in the xcore profile |
 
 ---
 
@@ -860,3 +861,21 @@ also have to know which library does the parsing.
 `Invalid` in its place, so a truncated or corrupted data response surfaces as
 `ServiceInternalError` like any other unusable answer. Without it, `get_data`
 raised an exception outside the documented set.
+
+### P-23 — one unnamed dataflow prevents reading the entire list · improvement
+
+**Reproduction:** In `docs/api/examples/structure-dataflow.json`, copy the
+dataflow, change the copy's id and remove its `name` and `names`. Read the
+message with `read_sdmx` and `validate=False`.
+
+**Observed:** The structure reader raises `Invalid`. The underlying
+`msgspec.ValidationError` reports a missing `name` at `$.data.dataflows[1]`.
+The named entry is inaccessible too.
+
+**Suggested improvement:** Allow callers to opt into using the id as a
+fallback display name and report the affected entry.
+
+**Impact on py_xcore:** In [#60](https://github.com/tonyfujs/py-xcore/issues/60),
+one unnamed test entry hid the Poverty and Inequality Platform dataflow.
+`XcoreClient` supplies the id and logs a warning before decoding.
+`SdmxClient` retains the default reader behaviour.
